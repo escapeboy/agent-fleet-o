@@ -13,7 +13,7 @@ class ComparePagesTest extends TestCase
 {
     // No RefreshDatabase — every page under test is a pure render.
 
-    private const SLUGS = ['langgraph', 'crewai', 'n8n', 'dify', 'flowise', 'ai-agent-control-planes'];
+    private const SLUGS = ['langgraph', 'crewai', 'n8n', 'dify', 'flowise', 'openhands', 'ai-agent-control-planes'];
 
     /**
      * @return array<string, array{string}>
@@ -26,6 +26,7 @@ class ComparePagesTest extends TestCase
             'n8n' => ['n8n'],
             'dify' => ['dify'],
             'flowise' => ['flowise'],
+            'openhands' => ['openhands'],
             'ai-agent-control-planes' => ['ai-agent-control-planes'],
         ];
     }
@@ -139,6 +140,35 @@ class ComparePagesTest extends TestCase
             $response->getContent(),
         );
         $response->assertSee('When Dify is the better fit');
+    }
+
+    public function test_openhands_page_renders_h1_table_and_states_no_prices(): void
+    {
+        $h1 = config('comparisons.openhands.h1');
+        $this->assertIsString($h1);
+
+        $response = $this->get('/compare/openhands');
+        $response->assertOk();
+        $html = $response->getContent();
+
+        $this->assertMatchesRegularExpression(
+            '#<h1[^>]*>\s*'.preg_quote(e($h1), '#').'\s*</h1>#',
+            $html,
+        );
+        $response->assertSee('When OpenHands is the better fit');
+        $this->assertSame(3, substr_count($html, '<th scope="col"'));
+
+        preg_match_all('#<tr>\s*<th scope="row"[^>]*>.*?</th>(.*?)</tr>#s', $html, $rows);
+        $this->assertCount(8, $rows[1]);
+        foreach ($rows[1] as $cells) {
+            preg_match_all('#<td[^>]*>(.*?)</td>#s', $cells, $tds);
+            $this->assertCount(2, $tds[1]);
+            $this->assertSame('See their docs', trim($tds[1][1]));
+        }
+
+        $this->assertSame(1, preg_match('#<main[^>]*>(.*)</main>#s', $html, $m));
+        $text = html_entity_decode(strip_tags($m[1]), ENT_QUOTES | ENT_HTML5);
+        $this->assertDoesNotMatchRegularExpression('/[$€£]\s?\d/u', $text);
     }
 
     #[DataProvider('slugProvider')]

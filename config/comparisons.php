@@ -328,6 +328,62 @@ return [
         ],
     ],
 
+    'openhands' => [
+        'tool_name' => 'OpenHands',
+        'meta_title' => 'FleetQ vs OpenHands: an OpenHands alternative',
+        'meta_description' => 'FleetQ vs OpenHands: how a self-hosted control plane with approvals, tool rules, budget caps and an audit trail sits around AI coding agents.',
+        'keywords' => 'openhands alternative, openhands enterprise alternative, fleetq vs openhands, coding agent governance, self-hosted ai agents',
+        'h1' => 'FleetQ vs OpenHands: governing coding agents in production',
+        'intro' => [
+            'OpenHands is an open-source project for AI coding agents, with an enterprise offering on top. FleetQ is a self-hosted control plane for running AI agents in production, including coding agents such as Claude Code and Codex: every run gets an approval inbox, a budget, an audit trail and access through an MCP server.',
+            'If you are looking for an OpenHands alternative, it helps to separate the agent that writes code from the layer that decides what that agent may do. This page explains where FleetQ fits and points you to the OpenHands docs for the details of their product.',
+        ],
+        'short_answer' => [
+            'pick_tool' => 'Pick OpenHands if its own approach to coding agents matches how your team works and fits the tools you already use. Its docs describe its current features, licensing and pricing best, so read them alongside this page.',
+            'pick_fleetq' => 'Pick FleetQ if you need the operational layer around agents: approvals you can answer from Slack or Telegram, per-tool rules, hard budget limits with auto-pause, a full activity log and bring-your-own keys, all self-hosted under AGPL-3.0.',
+        ],
+        'table' => $table(),
+        'together' => null,
+        'sections' => [
+            [
+                'heading' => 'Where they differ',
+                'paragraphs' => [
+                    'A coding agent is where the work happens: it reads a repository, edits files and runs commands. A control plane is where you decide who may start that agent, which tools it may call, what it may spend, which of its actions need a person to sign off and how you can audit what happened later. FleetQ focuses on the second job.',
+                    'FleetQ can run local Claude Code and Codex agents next to its own agents, crews and visual workflows. For Claude Code, each agent gets its own permission settings: reading files is always allowed, edits are limited to the run\'s working directory, shell access can be switched off per agent and tools on the agent\'s deny list are blocked.',
+                ],
+            ],
+            [
+                'heading' => 'What FleetQ adds around coding agents',
+                'paragraphs' => [
+                    'Every MCP tool can carry its own rule: Auto-approve, Require approval or Always deny. Actions that need a person wait in an approval inbox with SLA enforcement and escalation. FleetQ can also post each new approval to your team\'s own Slack or Telegram channel, with Approve and Reject links that open a confirmation page, so reviewers can answer without opening the dashboard.',
+                    'Spend is reserved and settled against a credit ledger with pessimistic locks, so a runaway loop pauses itself instead of draining your provider account, and projects can carry their own budget caps. Every change is written to an activity log that you can search and filter.',
+                    'You bring your own keys for Anthropic, OpenAI and Google, or point agents at local models through Ollama, LM Studio or vLLM. You can self-host the Community Edition under AGPL-3.0 with Docker Compose, without a sales call.',
+                ],
+            ],
+            [
+                'heading' => 'How to choose',
+                'paragraphs' => [
+                    'Start from the problem you have today. If you need a coding agent and want to compare how different projects write and test code, look at each agent on its own terms. If you already run coding agents and now need reviewers, operators and finance to trust them, a control plane saves you from building that layer yourself.',
+                    'This table only lists what we could confirm for FleetQ. OpenHands changes over time, so check its own docs for current features, licensing and pricing before you decide.',
+                ],
+            ],
+        ],
+        'faqs' => [
+            [
+                'question' => 'Is FleetQ an OpenHands alternative?',
+                'answer' => 'For governing coding agents in production, yes. FleetQ runs local Claude Code and Codex agents with per-agent permission settings, per-tool approval rules, budget caps and an activity log. For the coding agent itself, compare the OpenHands docs.',
+            ],
+            [
+                'question' => 'Can I self-host FleetQ?',
+                'answer' => 'Yes. The FleetQ Community Edition is AGPL-3.0 licensed and runs on your own servers with Docker Compose, free of charge and without a sales call.',
+            ],
+            [
+                'question' => 'Can reviewers approve agent actions from Slack or Telegram?',
+                'answer' => 'Yes. FleetQ can post each new approval to your team\'s own Slack or Telegram channel with Approve and Reject links. Each link opens a confirmation page before the decision is recorded.',
+            ],
+        ],
+    ],
+
     'ai-agent-control-planes' => [
         'tool_name' => 'Paperclip, Boomi and Speakeasy',
         'tools' => ['Paperclip', 'Boomi', 'Speakeasy'],
