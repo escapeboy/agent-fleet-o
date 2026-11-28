@@ -328,6 +328,72 @@ return [
         ],
     ],
 
+    'microsoft-agent-365' => [
+        'tool_name' => 'Microsoft Agent 365',
+        'meta_title' => 'FleetQ vs Microsoft Agent 365: an alternative compared',
+        'meta_description' => 'FleetQ vs Microsoft Agent 365: a self-hosted agent control plane with approvals in Slack or Telegram, budget caps, audit export and an MCP server.',
+        'keywords' => 'microsoft agent 365 alternative, agent 365 vs fleetq, fleetq vs agent 365, self-hosted ai agent governance, ai agent approvals, open source agent control plane',
+        'h1' => 'FleetQ vs Microsoft Agent 365: governing AI agents on your own terms',
+        'intro' => [
+            'Microsoft Agent 365 is Microsoft\'s product for registering and governing AI agents across Microsoft 365. FleetQ is a self-hosted control plane for running AI agents in production: every run gets an approval inbox, a budget, an audit trail and access through an MCP server, and it works with any model provider you choose.',
+            'If you are looking for a Microsoft Agent 365 alternative, this page explains what FleetQ covers and where each product fits. Microsoft\'s own docs describe the current features, licensing and pricing of Agent 365 best, so read them alongside this page.',
+        ],
+        // Optional dated notice shown under the intro. Left empty on purpose:
+        // the owner sets a dated line here only after checking Microsoft's
+        // own site on that date.
+        'notice' => null,
+        'short_answer' => [
+            'pick_tool' => 'Pick Microsoft Agent 365 if your organisation is standardised on Microsoft 365 and wants agent governance inside that stack, next to the identity, admin and compliance tools your team already uses there.',
+            'pick_fleetq' => 'Pick FleetQ if you need the operational layer around agents on your own servers: an approval inbox with SLAs, Approve and Reject links in your own Slack or Telegram, hard budget limits with auto-pause, audit log export, bring-your-own keys and an MCP server, all under AGPL-3.0.',
+        ],
+        'table' => $table(),
+        'together' => null,
+        'sections' => [
+            [
+                'heading' => 'Where they differ',
+                'paragraphs' => [
+                    'A governance product built into a large office suite starts from the suite: its users, its admin center and its data. A self-hosted control plane starts from the agents themselves: who may run them, what they may spend, which of their actions need a person to sign off and how you can audit what happened later. FleetQ focuses on that second job and does not assume any one vendor\'s stack.',
+                    'FleetQ also ships its own agents, crews and a visual workflow builder with branching, loops and human tasks. Signals from webhooks, email, RSS and chat tools can start a run, and results go out by email, Slack, Telegram or webhook.',
+                ],
+            ],
+            [
+                'heading' => 'Approvals where your team already talks',
+                'paragraphs' => [
+                    'Risky actions wait in an approval inbox with SLA enforcement and escalation when nobody answers in time. When a new approval arrives, FleetQ can post it to your team\'s own Slack or Telegram channel with Approve and Reject buttons. Each button is a signed link that opens a short confirm page, so a reviewer can decide from their phone without hunting through a dashboard, and nothing is approved by accident.',
+                    'Only the channels your team has connected are used, and a channel that fails never blocks the approval itself: it still waits in the inbox.',
+                ],
+            ],
+            [
+                'heading' => 'Budgets, audit and models',
+                'paragraphs' => [
+                    'Spend is reserved and settled against a credit ledger with pessimistic locks, so a runaway loop pauses itself instead of draining your provider account, and projects can carry their own budget caps. Every change is written to an activity log that you can search, filter and export as CSV or JSON Lines for your compliance tools.',
+                    'You bring your own keys for Anthropic, OpenAI and Google, or point agents at local models through Ollama, LM Studio or vLLM. The REST API and the built-in MCP server let scripts, IDE assistants and other agents start runs and read results, while the same approval, budget and audit rules apply to every call.',
+                ],
+            ],
+            [
+                'heading' => 'How to choose',
+                'paragraphs' => [
+                    'Start from where your agents run and who must answer for them. If your agents live inside Microsoft 365 and your admins already manage everything there, a product built into that stack is a natural fit. If you run agents on several model providers or local models, want the code and data on your own servers, and need approvals, budgets and audit export that do not depend on one vendor\'s suite, a self-hosted control plane saves you from building that layer yourself.',
+                    'On pricing, the FleetQ Community Edition is free to self-host, and FleetQ Cloud is free to start with paid tiers. Compare how each product charges for the way your team works. This table only lists what we could confirm for FleetQ, so check Microsoft\'s docs for the current features, licensing and pricing of Agent 365.',
+                ],
+            ],
+        ],
+        'faqs' => [
+            [
+                'question' => 'Is FleetQ a Microsoft Agent 365 alternative?',
+                'answer' => 'For teams that want to govern agents on their own servers, yes. FleetQ gives every agent run an approval inbox, budget limits with auto-pause, an exportable audit log and an MCP server, and it works with any model provider.',
+            ],
+            [
+                'question' => 'Can reviewers approve agent actions from Slack or Telegram?',
+                'answer' => 'Yes. FleetQ can post each new approval to your team\'s own Slack or Telegram channel with Approve and Reject buttons. Each button opens a signed confirm page, and the approval also stays in the FleetQ inbox.',
+            ],
+            [
+                'question' => 'Can I self-host FleetQ?',
+                'answer' => 'Yes. The FleetQ Community Edition is AGPL-3.0 licensed and runs on your own servers with Docker Compose, free of charge.',
+            ],
+        ],
+    ],
+
     'ai-agent-control-planes' => [
         'tool_name' => 'Paperclip, Boomi and Speakeasy',
         'tools' => ['Paperclip', 'Boomi', 'Speakeasy'],
