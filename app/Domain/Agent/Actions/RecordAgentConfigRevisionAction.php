@@ -14,7 +14,7 @@ class RecordAgentConfigRevisionAction
     private const TRACKED_KEYS = [
         'name', 'role', 'goal', 'backstory', 'taste', 'personality',
         'provider', 'model', 'config', 'capabilities', 'constraints',
-        'budget_cap_credits', 'evaluation_enabled', 'evaluation_model', 'evaluation_criteria',
+        'budget_cap_credits', 'budget_period', 'evaluation_enabled', 'evaluation_model', 'evaluation_criteria',
     ];
 
     /**

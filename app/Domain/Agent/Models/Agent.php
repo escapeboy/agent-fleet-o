@@ -31,6 +31,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 
 /**
  * @property string|null $team_id
@@ -48,6 +49,8 @@ use Illuminate\Support\Carbon;
  * @property array|null $charter
  * @property int|null $budget_cap_credits
  * @property int $budget_spent_credits
+ * @property string|null $budget_period
+ * @property Carbon|null $budget_period_started_at
  * @property int|null $max_credits_per_call
  * @property int $cost_per_1k_input
  * @property int $cost_per_1k_output
@@ -83,6 +86,8 @@ class Agent extends Model
         'constraints',
         'budget_cap_credits',
         'budget_spent_credits',
+        'budget_period',
+        'budget_period_started_at',
         'max_credits_per_call',
         'evaluation_enabled',
         'evaluation_sample_rate',
@@ -138,6 +143,7 @@ class Agent extends Model
             'cost_per_1k_output' => 'integer',
             'budget_cap_credits' => 'integer',
             'budget_spent_credits' => 'integer',
+            'budget_period_started_at' => 'datetime',
             'max_credits_per_call' => 'integer',
             'evaluation_enabled' => 'boolean',
             'evaluation_sample_rate' => 'float',
@@ -287,7 +293,7 @@ class Agent extends Model
             return true;
         }
 
-        return $this->budget_spent_credits < $this->budget_cap_credits;
+        return $this->effectiveBudgetSpentCredits() < $this->budget_cap_credits;
     }
 
     public function budgetRemainingCredits(): ?int
@@ -296,7 +302,90 @@ class Agent extends Model
             return null;
         }
 
-        return max(0, $this->budget_cap_credits - $this->budget_spent_credits);
+        return max(0, $this->budget_cap_credits - $this->effectiveBudgetSpentCredits());
+    }
+
+    /**
+     * Start of the current budget period in UTC, or null for a lifetime cap.
+     */
+    public function currentBudgetPeriodStart(): ?Carbon
+    {
+        return match ($this->budget_period) {
+            'daily' => Carbon::now('UTC')->startOfDay(),
+            'monthly' => Carbon::now('UTC')->startOfMonth(),
+            default => null,
+        };
+    }
+
+    /**
+     * When the current budget period ends (UTC), or null for a lifetime cap.
+     */
+    public function resetsAt(): ?Carbon
+    {
+        $start = $this->currentBudgetPeriodStart();
+        if ($start === null) {
+            return null;
+        }
+
+        return $this->budget_period === 'monthly'
+            ? $start->copy()->addMonthNoOverflow()
+            : $start->copy()->addDay();
+    }
+
+    /**
+     * Spend that counts against the cap: spend recorded in an earlier period counts as 0.
+     */
+    public function effectiveBudgetSpentCredits(): int
+    {
+        if ($this->isBudgetSpendStale()) {
+            return 0;
+        }
+
+        return (int) $this->budget_spent_credits;
+    }
+
+    /**
+     * Add spend to the agent's budget counter under a row lock. When a periodic
+     * budget has rolled over since the last spend, the counter starts again from 0.
+     */
+    public function recordBudgetSpend(int $credits): void
+    {
+        $locked = DB::transaction(function () use ($credits) {
+            $locked = self::withoutGlobalScopes()->lockForUpdate()->where('id', $this->id)->first();
+            if ($locked === null) {
+                return null;
+            }
+
+            if ($locked->isBudgetSpendStale()) {
+                $locked->forceFill([
+                    'budget_spent_credits' => $credits,
+                    'budget_period_started_at' => $locked->currentBudgetPeriodStart(),
+                ])->save();
+            } else {
+                $locked->increment('budget_spent_credits', $credits);
+            }
+
+            return $locked;
+        });
+
+        if ($locked instanceof self) {
+            $this->setRawAttributes(array_merge($this->getAttributes(), [
+                'budget_spent_credits' => $locked->getAttributes()['budget_spent_credits'] ?? null,
+                'budget_period_started_at' => $locked->getAttributes()['budget_period_started_at'] ?? null,
+            ]));
+            $this->syncOriginalAttributes(['budget_spent_credits', 'budget_period_started_at']);
+        }
+    }
+
+    private function isBudgetSpendStale(): bool
+    {
+        $periodStart = $this->currentBudgetPeriodStart();
+        if ($periodStart === null) {
+            return false;
+        }
+
+        return $this->budget_period_started_at === null
+            || $this->budget_period_started_at->lt($periodStart);
     }
 
     /**

@@ -51,6 +51,9 @@ class AgentUpdateTool extends Tool
                 ->description('Override LLM model name (e.g. claude-sonnet-4-5, gpt-4o)'),
             'budget_cap_credits' => $schema->integer()
                 ->description('Per-agent budget cap in credits. Set to 0 to remove cap.'),
+            'budget_period' => $schema->string()
+                ->description('When the budget cap resets: daily (UTC midnight) or monthly (UTC start of month). Pass empty string for a lifetime cap that never resets.')
+                ->enum(['', 'daily', 'monthly']),
             'data_classification' => $schema->string()
                 ->description('Data classification level: public, internal, confidential, restricted. Confidential and restricted agents are routed to local-only providers.')
                 ->enum(['public', 'internal', 'confidential', 'restricted']),
@@ -101,6 +104,7 @@ class AgentUpdateTool extends Tool
             'provider' => 'nullable|string',
             'model' => 'nullable|string',
             'budget_cap_credits' => 'nullable|integer|min:0',
+            'budget_period' => 'nullable|string|in:,daily,monthly',
             'data_classification' => 'nullable|string|in:public,internal,confidential,restricted',
             'tool_profile' => 'nullable|string',
             'environment' => 'nullable|string|in:,minimal,coding,browsing,restricted',
@@ -165,6 +169,11 @@ class AgentUpdateTool extends Tool
         // budget_cap_credits: allow explicit 0 (removes cap) so we handle separately
         if (array_key_exists('budget_cap_credits', $validated) && $validated['budget_cap_credits'] !== null) {
             $data['budget_cap_credits'] = $validated['budget_cap_credits'] === 0 ? null : $validated['budget_cap_credits'];
+        }
+
+        // budget_period: empty string switches back to a lifetime cap
+        if (array_key_exists('budget_period', $validated) && $validated['budget_period'] !== null) {
+            $data['budget_period'] = $validated['budget_period'] === '' ? null : $validated['budget_period'];
         }
 
         // sandbox_profile: parse JSON string; "null" string clears the profile
@@ -276,7 +285,7 @@ class AgentUpdateTool extends Tool
         }
 
         if (empty($data)) {
-            return $this->invalidArgumentError('No fields to update. Provide at least one of: name, role, goal, backstory, personality, provider, model, budget_cap_credits, tool_profile, environment, execution_tier, reasoning_effort, use_tool_search, tool_search_top_k, sandbox_profile, thinking_budget, knowledge_base_id, evaluation_enabled, evaluation_sample_rate, heartbeat_definition.');
+            return $this->invalidArgumentError('No fields to update. Provide at least one of: name, role, goal, backstory, personality, provider, model, budget_cap_credits, budget_period, tool_profile, environment, execution_tier, reasoning_effort, use_tool_search, tool_search_top_k, sandbox_profile, thinking_budget, knowledge_base_id, evaluation_enabled, evaluation_sample_rate, heartbeat_definition.');
         }
 
         // Eval-gate (eve borrow): when enabled and an eval dataset is configured,

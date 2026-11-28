@@ -67,6 +67,9 @@ class AgentDetailPage extends Component
 
     public ?int $editBudgetCap = null;
 
+    /** '' = lifetime cap, 'daily' or 'monthly' = cap resets at the UTC day/month start. */
+    public string $editBudgetPeriod = '';
+
     public ?int $editMaxCreditsPerCall = null;
 
     public array $editFallbackChain = [];
@@ -270,6 +273,7 @@ class AgentDetailPage extends Component
         $this->editProvider = $this->agent->provider;
         $this->editModel = $this->agent->model;
         $this->editBudgetCap = $this->agent->budget_cap_credits;
+        $this->editBudgetPeriod = $this->agent->budget_period ?? '';
         $this->editMaxCreditsPerCall = Schema::hasColumn('agents', 'max_credits_per_call')
             ? $this->agent->max_credits_per_call
             : null;
@@ -359,6 +363,7 @@ class AgentDetailPage extends Component
             'editReasoningEffort' => ['nullable', Rule::enum(ReasoningEffort::class)],
             'editUseToolSearch' => ['nullable', 'boolean'],
             'editToolSearchTopK' => ['nullable', 'integer', 'min:1', 'max:20'],
+            'editBudgetPeriod' => 'nullable|in:daily,monthly',
         ]);
 
         $config = $this->agent->config ?? [];
@@ -448,6 +453,7 @@ class AgentDetailPage extends Component
             'provider' => $this->editProvider,
             'model' => $this->editModel,
             'budget_cap_credits' => $this->editBudgetCap,
+            'budget_period' => $this->editBudgetPeriod ?: null,
             'tool_profile' => $this->editToolProfile ?: null,
             // max_credits_per_call only applied when the cloud column exists.
         ];
