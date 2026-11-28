@@ -13,7 +13,7 @@ class ComparePagesTest extends TestCase
 {
     // No RefreshDatabase — every page under test is a pure render.
 
-    private const SLUGS = ['langgraph', 'crewai', 'n8n', 'dify', 'flowise', 'ai-agent-control-planes'];
+    private const SLUGS = ['langgraph', 'crewai', 'n8n', 'dify', 'flowise', 'openlegion', 'ai-agent-control-planes'];
 
     /**
      * @return array<string, array{string}>
@@ -26,6 +26,7 @@ class ComparePagesTest extends TestCase
             'n8n' => ['n8n'],
             'dify' => ['dify'],
             'flowise' => ['flowise'],
+            'openlegion' => ['openlegion'],
             'ai-agent-control-planes' => ['ai-agent-control-planes'],
         ];
     }
@@ -75,6 +76,30 @@ class ComparePagesTest extends TestCase
 
         $this->assertSame(3, substr_count($html, '<th scope="col"'));
         $this->assertStringContainsString('When LangGraph is the better fit', $html);
+    }
+
+    public function test_openlegion_page_states_only_checked_facts(): void
+    {
+        $html = $this->get('/compare/openlegion')->assertOk()->getContent();
+
+        $this->assertStringContainsString('When OpenLegion is the better fit', $html);
+        $this->assertSame(3, substr_count($html, '<th scope="col"'));
+
+        $table = config('comparisons.openlegion.table');
+        $this->assertIsArray($table);
+        $this->assertCount(8, $table);
+        foreach ($table as $row) {
+            $this->assertSame('See their docs', $row['tool']);
+        }
+
+        $this->assertNull(config('comparisons.openlegion.notice'));
+        $this->assertStringNotContainsString('data-compare-notice', $html);
+
+        $this->assertSame(1, preg_match('#<main[^>]*>(.*)</main>#s', $html, $m));
+        $text = html_entity_decode(strip_tags($m[1]), ENT_QUOTES | ENT_HTML5);
+        $this->assertDoesNotMatchRegularExpression('/[$€£]\s?\d/u', $text);
+        $this->assertStringNotContainsStringIgnoringCase('PolyForm', $text);
+        $this->assertStringNotContainsStringIgnoringCase('microVM', $text);
     }
 
     public function test_flowise_page_links_to_flowise_migration_steps(): void
