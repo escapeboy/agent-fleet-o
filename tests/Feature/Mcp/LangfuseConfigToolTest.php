@@ -21,7 +21,8 @@ class LangfuseConfigToolTest extends TestCase
     {
         parent::setUp();
 
-        $user = User::factory()->create();
+        // In cloud mode `update` is limited to super admins; agent-fleet runs this suite in cloud mode.
+        $user = User::factory()->create(['is_super_admin' => true]);
         $team = Team::factory()->create(['owner_id' => $user->id]);
         $user->update(['current_team_id' => $team->id]);
         $this->actingAs($user);
@@ -84,6 +85,33 @@ class LangfuseConfigToolTest extends TestCase
         $stored = (array) GlobalSetting::get('langfuse_config');
         $this->assertFalse($stored['enabled']);
         $this->assertSame('pk-existing', $stored['public_key']);
+    }
+
+    public function test_update_is_denied_to_non_super_admin_in_cloud_mode(): void
+    {
+        config(['app.deployment_mode' => 'cloud']);
+        auth()->user()->forceFill(['is_super_admin' => false])->save();
+
+        $data = $this->decode((new LangfuseConfigTool)->handle(new Request([
+            'action' => 'update',
+            'enabled' => true,
+        ])));
+
+        $this->assertArrayHasKey('error', $data);
+        $this->assertNull(GlobalSetting::get('langfuse_config'));
+    }
+
+    public function test_update_stores_values_in_cloud_mode_for_super_admin(): void
+    {
+        config(['app.deployment_mode' => 'cloud']);
+
+        $data = $this->decode((new LangfuseConfigTool)->handle(new Request([
+            'action' => 'update',
+            'enabled' => true,
+        ])));
+
+        $this->assertTrue($data['success']);
+        $this->assertTrue($data['enabled']);
     }
 
     public function test_update_rejects_non_https_host(): void
