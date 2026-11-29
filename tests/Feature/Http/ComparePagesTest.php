@@ -13,7 +13,14 @@ class ComparePagesTest extends TestCase
 {
     // No RefreshDatabase — every page under test is a pure render.
 
-    private const SLUGS = ['langgraph', 'crewai', 'n8n', 'dify', 'flowise', 'openhands', 'ai-agent-control-planes'];
+    private const SLUGS = ['langgraph', 'crewai', 'n8n', 'dify', 'flowise', 'openhands', 'microsoft-agent-365', 'ai-agent-control-planes'];
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->withoutVite();
+    }
 
     /**
      * @return array<string, array{string}>
@@ -27,6 +34,7 @@ class ComparePagesTest extends TestCase
             'dify' => ['dify'],
             'flowise' => ['flowise'],
             'openhands' => ['openhands'],
+            'microsoft-agent-365' => ['microsoft-agent-365'],
             'ai-agent-control-planes' => ['ai-agent-control-planes'],
         ];
     }
@@ -76,6 +84,37 @@ class ComparePagesTest extends TestCase
 
         $this->assertSame(3, substr_count($html, '<th scope="col"'));
         $this->assertStringContainsString('When LangGraph is the better fit', $html);
+    }
+
+    public function test_microsoft_agent_365_page_states_no_competitor_prices(): void
+    {
+        $html = $this->get('/compare/microsoft-agent-365')->assertOk()->getContent();
+
+        $this->assertSame(1, preg_match('#<main[^>]*>(.*)</main>#s', $html, $m));
+        $text = html_entity_decode(strip_tags($m[1]), ENT_QUOTES | ENT_HTML5);
+
+        $this->assertDoesNotMatchRegularExpression('/[$€£]\s?\d/u', $text);
+        $this->assertDoesNotMatchRegularExpression('/\bper[\s-]user\b/iu', $text);
+    }
+
+    public function test_microsoft_agent_365_page_keeps_two_column_table_and_names_chat_approvals(): void
+    {
+        $html = $this->get('/compare/microsoft-agent-365')->assertOk()->getContent();
+
+        $this->assertSame(3, substr_count($html, '<th scope="col"'));
+        $this->assertStringContainsString('When Microsoft Agent 365 is the better fit', $html);
+
+        $table = config('comparisons.microsoft-agent-365.table');
+        $this->assertIsArray($table);
+        $this->assertCount(8, $table);
+        foreach ($table as $row) {
+            $this->assertSame('See their docs', $row['tool']);
+        }
+
+        $this->assertStringContainsString('Slack', $html);
+        $this->assertStringContainsString('Telegram', $html);
+        $this->assertStringContainsString('Approve', $html);
+        $this->assertStringNotContainsStringIgnoringCase('one-click', $html);
     }
 
     public function test_flowise_page_links_to_flowise_migration_steps(): void
