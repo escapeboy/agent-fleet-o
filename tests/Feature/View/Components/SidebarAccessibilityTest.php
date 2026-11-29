@@ -24,12 +24,7 @@ class SidebarAccessibilityTest extends TestCase
         parent::setUp();
 
         $user = User::factory()->create();
-        $this->team = Team::create([
-            'name' => 'Sidebar Test',
-            'slug' => 'sidebar-test',
-            'owner_id' => $user->id,
-            'settings' => [],
-        ]);
+        $this->team = Team::factory()->create(['owner_id' => $user->id]);
         $user->update(['current_team_id' => $this->team->id]);
         $this->team->users()->attach($user, ['role' => 'owner']);
         $this->actingAs($user);
@@ -37,7 +32,7 @@ class SidebarAccessibilityTest extends TestCase
 
     private function renderBaseSidebar(): string
     {
-        return view()->file(dirname(__DIR__, 4).'/resources/views/components/sidebar.blade.php')->render();
+        return view()->file(resource_path('views/components/sidebar.blade.php'))->render();
     }
 
     public function test_rail_buttons_control_their_flyout_panels(): void
@@ -62,8 +57,32 @@ class SidebarAccessibilityTest extends TestCase
         $html = $this->renderBaseSidebar();
 
         // Fleet rail, Monitor rail, mobile Fleet, mobile Monitor.
-        $this->assertSame(4, substr_count($html, '<span class="sr-only">1 pending approval</span>'));
+        $this->assertSame(4, preg_match_all('/<span (?:id="[^"]+" )?class="sr-only">1 pending approval<\/span>/', $html));
         $this->assertSame(4, preg_match_all('/<span class="absolute[^"]*rounded-full bg-red-500[^"]*" aria-hidden="true"><\/span>/', $html));
+    }
+
+    public function test_rail_buttons_reference_pending_text_since_aria_label_overrides_content(): void
+    {
+        ApprovalRequest::create([
+            'team_id' => $this->team->id,
+            'status' => ApprovalStatus::Pending,
+            'context' => ['summary' => 'Pending one'],
+        ]);
+
+        $html = $this->renderBaseSidebar();
+
+        foreach (['fleet', 'monitor'] as $group) {
+            $this->assertStringContainsString('aria-describedby="sidebar-rail-'.$group.'-pending"', $html);
+            $this->assertStringContainsString('<span id="sidebar-rail-'.$group.'-pending" class="sr-only">1 pending approval</span>', $html);
+        }
+    }
+
+    public function test_rail_buttons_render_collapsed_before_alpine_initialises(): void
+    {
+        $html = $this->renderBaseSidebar();
+
+        $this->assertSame(count(self::GROUPS), substr_count($html, 'aria-expanded="false" :aria-expanded='));
+        $this->assertStringNotContainsString('aria-describedby', $html);
     }
 
     public function test_no_pending_text_without_pending_approvals(): void

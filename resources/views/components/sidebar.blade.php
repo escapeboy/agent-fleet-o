@@ -12,6 +12,7 @@
         ? \App\Domain\Evolution\Models\EvolutionProposal::where('status', 'pending')->count()
         : 0;
     $monitorAlert = $pendingCount > 0;
+    $pendingLabel = $pendingCount.' pending '.Str::plural('approval', $pendingCount);
 @endphp
 
 {{-- Click-outside overlay (desktop only — closes flyout when clicking main content) --}}
@@ -39,11 +40,12 @@
                 class="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors
                        {{ $activeRailGroup === 'fleet' ? 'text-white' : 'text-gray-400 hover:bg-(--color-sidebar-hover)/60 hover:text-white' }}"
                 title="Fleet" aria-label="Fleet"
-                aria-controls="sidebar-panel-fleet" :aria-expanded="nav === 'fleet'">
+                aria-controls="sidebar-panel-fleet" aria-expanded="false" :aria-expanded="nav === 'fleet'"
+                @if($pendingCount > 0) aria-describedby="sidebar-rail-fleet-pending" @endif>
             <i class="fas fa-house h-5 w-5"></i>
             @if($pendingCount > 0)
                 <span class="absolute right-1.5 top-1.5 h-[7px] w-[7px] rounded-full bg-red-500 ring-1 ring-(--color-sidebar)" aria-hidden="true"></span>
-                <span class="sr-only">{{ $pendingCount }} pending {{ Str::plural('approval', $pendingCount) }}</span>
+                <span id="sidebar-rail-fleet-pending" class="sr-only">{{ $pendingLabel }}</span>
             @endif
         </button>
 
@@ -53,7 +55,7 @@
                 class="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors
                        {{ $activeRailGroup === 'build' ? 'text-white' : 'text-gray-400 hover:bg-(--color-sidebar-hover)/60 hover:text-white' }}"
                 title="Build" aria-label="Build"
-                aria-controls="sidebar-panel-build" :aria-expanded="nav === 'build'">
+                aria-controls="sidebar-panel-build" aria-expanded="false" :aria-expanded="nav === 'build'">
             <i class="fas fa-wrench h-5 w-5"></i>
         </button>
 
@@ -66,11 +68,12 @@
                 class="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors
                        {{ $activeRailGroup === 'monitor' ? 'text-white' : 'text-gray-400 hover:bg-(--color-sidebar-hover)/60 hover:text-white' }}"
                 title="Monitor" aria-label="Monitor"
-                aria-controls="sidebar-panel-monitor" :aria-expanded="nav === 'monitor'">
+                aria-controls="sidebar-panel-monitor" aria-expanded="false" :aria-expanded="nav === 'monitor'"
+                @if($monitorAlert) aria-describedby="sidebar-rail-monitor-pending" @endif>
             <i class="fas fa-tower-cell h-5 w-5"></i>
             @if($monitorAlert)
                 <span class="absolute right-1.5 top-1.5 h-[7px] w-[7px] rounded-full bg-red-500 ring-1 ring-(--color-sidebar)" aria-hidden="true"></span>
-                <span class="sr-only">{{ $pendingCount }} pending {{ Str::plural('approval', $pendingCount) }}</span>
+                <span id="sidebar-rail-monitor-pending" class="sr-only">{{ $pendingLabel }}</span>
             @endif
         </button>
 
@@ -80,7 +83,7 @@
                 class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors
                        {{ $activeRailGroup === 'marketplace' ? 'text-white' : 'text-gray-400 hover:bg-(--color-sidebar-hover)/60 hover:text-white' }}"
                 title="Marketplace" aria-label="Marketplace"
-                aria-controls="sidebar-panel-marketplace" :aria-expanded="nav === 'marketplace'">
+                aria-controls="sidebar-panel-marketplace" aria-expanded="false" :aria-expanded="nav === 'marketplace'">
             <i class="fas fa-bag-shopping h-5 w-5"></i>
         </button>
 
@@ -90,7 +93,7 @@
                 class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors
                        {{ $activeRailGroup === 'settings' ? 'text-white' : 'text-gray-400 hover:bg-(--color-sidebar-hover)/60 hover:text-white' }}"
                 title="Settings" aria-label="Settings"
-                aria-controls="sidebar-panel-settings" :aria-expanded="nav === 'settings'">
+                aria-controls="sidebar-panel-settings" aria-expanded="false" :aria-expanded="nav === 'settings'">
             <i class="fas fa-gear h-5 w-5"></i>
         </button>
 
@@ -284,7 +287,7 @@
         <span class="text-[10px] font-medium">Fleet</span>
         @if($pendingCount > 0)
             <span class="absolute right-2 top-1 h-[7px] w-[7px] rounded-full bg-red-500" aria-hidden="true"></span>
-            <span class="sr-only">{{ $pendingCount }} pending {{ Str::plural('approval', $pendingCount) }}</span>
+            <span class="sr-only">{{ $pendingLabel }}</span>
         @endif
     </a>
 
@@ -302,7 +305,7 @@
         <span class="text-[10px] font-medium">Monitor</span>
         @if($monitorAlert)
             <span class="absolute right-2 top-1 h-[7px] w-[7px] rounded-full bg-red-500" aria-hidden="true"></span>
-            <span class="sr-only">{{ $pendingCount }} pending {{ Str::plural('approval', $pendingCount) }}</span>
+            <span class="sr-only">{{ $pendingLabel }}</span>
         @endif
     </a>
 

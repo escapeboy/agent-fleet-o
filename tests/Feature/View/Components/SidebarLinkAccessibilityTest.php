@@ -36,4 +36,10 @@ class SidebarLinkAccessibilityTest extends TestCase
 
         $this->assertMatchesRegularExpression('/<i class="[^"]*fa-bolt[^"]*" aria-hidden="true"><\/i>/', $html);
     }
+
+    public function test_unknown_or_missing_icon_renders_no_icon_element(): void
+    {
+        $this->assertStringNotContainsString('<i ', Blade::render('<x-sidebar-link href="/x" icon="not-an-icon">A</x-sidebar-link>'));
+        $this->assertStringNotContainsString('<i ', Blade::render('<x-sidebar-link href="/x">A</x-sidebar-link>'));
+    }
 }
