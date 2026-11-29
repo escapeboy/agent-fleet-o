@@ -32,7 +32,7 @@ class SidebarAccessibilityTest extends TestCase
 
     private function renderBaseSidebar(): string
     {
-        return view()->file(resource_path('views/components/sidebar.blade.php'))->render();
+        return view()->file(dirname(__DIR__, 4).'/resources/views/components/sidebar.blade.php')->render();
     }
 
     public function test_rail_buttons_control_their_flyout_panels(): void
