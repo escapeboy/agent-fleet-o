@@ -2,20 +2,25 @@
 
 namespace App\Domain\Agent\Models;
 
+use App\Domain\Audit\Models\AuditEntry;
+use App\Domain\Audit\Services\OcsfMapper;
 use App\Domain\Credential\Concerns\RedactsSecretsBeforePersist;
 use App\Domain\Experiment\Models\Experiment;
 use App\Domain\Shared\Traits\BelongsToTeam;
 use App\Domain\Skill\Models\Skill;
+use App\Models\User;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Log;
 
 /**
  * @property string $id
  * @property string $agent_id
  * @property string|null $experiment_id
  * @property string|null $team_id
+ * @property string|null $triggered_by_user_id
  * @property string $status
  * @property array|null $input
  * @property array|null $output
@@ -53,7 +58,43 @@ class AgentExecution extends Model
         'error_message',
         'extracted_skill_id',
         'workspace_contract',
+        'triggered_by_user_id',
     ];
+
+    protected static function booted(): void
+    {
+        // Every person-triggered run gets an audit entry. Scheduled and
+        // system runs (null triggered_by_user_id) are not audited here.
+        static::created(function (AgentExecution $execution): void {
+            if ($execution->triggered_by_user_id === null) {
+                return;
+            }
+
+            try {
+                $ocsf = OcsfMapper::classify('agent.run');
+                AuditEntry::create([
+                    'team_id' => $execution->team_id,
+                    'user_id' => $execution->triggered_by_user_id,
+                    'event' => 'agent.run',
+                    'ocsf_class_uid' => $ocsf['class_uid'],
+                    'ocsf_severity_id' => $ocsf['severity_id'],
+                    'subject_type' => AgentExecution::class,
+                    'subject_id' => $execution->id,
+                    'properties' => [
+                        'agent_id' => $execution->agent_id,
+                        'status' => $execution->status,
+                        'experiment_id' => $execution->experiment_id,
+                    ],
+                    'created_at' => now(),
+                ]);
+            } catch (\Throwable $e) {
+                Log::warning('AgentExecution: failed to write agent.run audit entry', [
+                    'execution_id' => $execution->id,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        });
+    }
 
     /**
      * @return list<string>
@@ -88,6 +129,14 @@ class AgentExecution extends Model
     public function experiment(): BelongsTo
     {
         return $this->belongsTo(Experiment::class);
+    }
+
+    /**
+     * The person who started this run manually; null for scheduled/system runs.
+     */
+    public function triggeredBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'triggered_by_user_id');
     }
 
     public function extractedSkill(): BelongsTo

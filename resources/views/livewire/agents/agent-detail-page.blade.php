@@ -1116,6 +1116,7 @@
                             <th class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Duration</th>
                             <th class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Cost</th>
                             <th class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Time</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Run by</th>
                             <th class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Feedback</th>
                         </tr>
                     </thead>
@@ -1134,6 +1135,7 @@
                                 <td class="px-6 py-4 text-sm text-gray-500">{{ $exec->duration_ms ? number_format($exec->duration_ms) . 'ms' : '-' }}</td>
                                 <td class="px-6 py-4 text-sm text-gray-500">{{ $exec->cost_credits }} credits</td>
                                 <td class="px-6 py-4 text-sm text-gray-500">{{ $exec->created_at->diffForHumans() }}</td>
+                                <td class="px-6 py-4 text-sm text-gray-500">{{ $exec->triggered_by_user_id !== null ? ($exec->triggeredBy?->name ?? 'System') : 'System' }}</td>
                                 <td class="px-6 py-4">
                                     <div x-data="{ open: false, comment: '' }">
                                         <div class="flex items-center gap-2">
@@ -1178,7 +1180,7 @@
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="6" class="px-6 py-8 text-center text-sm text-gray-400">No executions yet</td>
+                                <td colspan="7" class="px-6 py-8 text-center text-sm text-gray-400">No executions yet</td>
                             </tr>
                         @endforelse
                     </tbody>
