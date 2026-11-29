@@ -3,6 +3,7 @@
 namespace Tests\Feature\Domain\Agent;
 
 use App\Domain\Agent\Actions\ExecuteAgentAction;
+use App\Domain\Agent\Enums\AgentStatus;
 use App\Domain\Agent\Jobs\ExecuteAgentHeartbeatJob;
 use App\Domain\Agent\Models\Agent;
 use App\Domain\Agent\Models\AgentExecution;
@@ -88,6 +89,16 @@ class ExecuteAgentHeartbeatJobTriggeredByTest extends TestCase
         $execution = $this->latestExecution();
         $this->assertNotNull($execution);
         $this->assertNull($execution->triggered_by_user_id);
+    }
+
+    public function test_degraded_agent_heartbeat_is_skipped(): void
+    {
+        $this->agent->update(['status' => AgentStatus::Degraded]);
+
+        $job = new ExecuteAgentHeartbeatJob($this->agent->id, $this->team->id, 'Manual check-in', $this->user->id);
+        $job->handle(app(ExecuteAgentAction::class));
+
+        $this->assertNull($this->latestExecution());
     }
 
     public function test_manual_heartbeat_stores_triggering_user(): void

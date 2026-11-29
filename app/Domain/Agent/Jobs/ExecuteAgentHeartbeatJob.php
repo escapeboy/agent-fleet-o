@@ -3,6 +3,7 @@
 namespace App\Domain\Agent\Jobs;
 
 use App\Domain\Agent\Actions\ExecuteAgentAction;
+use App\Domain\Agent\Enums\AgentStatus;
 use App\Domain\Agent\Models\Agent;
 use Illuminate\Contracts\Queue\ShouldBeUniqueUntilProcessing;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -55,7 +56,8 @@ class ExecuteAgentHeartbeatJob implements ShouldBeUniqueUntilProcessing, ShouldQ
             return;
         }
 
-        if (! $agent->status->isAvailable()) {
+        // Only Active agents get heartbeats (AgentStatus has no isActive()).
+        if ($agent->status !== AgentStatus::Active) {
             Log::info('ExecuteAgentHeartbeatJob: agent inactive, skipping', [
                 'agent_id' => $this->agentId,
                 'status' => $agent->status->value,
