@@ -58,7 +58,6 @@ use App\Infrastructure\AI\Models\LlmRequestLog;
 use App\Infrastructure\AI\Services\PhoenixTraceContext;
 use App\Infrastructure\AI\Services\ProviderResolver;
 use App\Support\LlmDefaults;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Pipeline;
 use Illuminate\Support\Str;
@@ -583,12 +582,9 @@ class ExecuteAgentAction
             $durationMs = (int) ((hrtime(true) - $startTime) / 1_000_000);
             $costCredits = $response->usage->costCredits;
 
-            // Serialise concurrent budget increments for the same agent with a row-level lock.
-            // Must use the freshly-locked instance returned by first() — not the outer $agent.
-            DB::transaction(function () use ($agent, $costCredits) {
-                $locked = Agent::withoutGlobalScopes()->lockForUpdate()->where('id', $agent->id)->first();
-                $locked->increment('budget_spent_credits', $costCredits);
-            });
+            // Serialise concurrent budget increments for the same agent with a row-level lock
+            // (resets the counter first when a daily/monthly budget period has rolled over).
+            $agent->recordBudgetSpend($costCredits);
 
             $execution = AgentExecution::create([
                 'agent_id' => $agent->id,
@@ -634,10 +630,7 @@ class ExecuteAgentAction
 
             // Attribute budget spend to the agent
             if ($costCredits > 0) {
-                DB::transaction(function () use ($agent, $costCredits) {
-                    $locked = Agent::withoutGlobalScopes()->lockForUpdate()->where('id', $agent->id)->first();
-                    $locked->increment('budget_spent_credits', $costCredits);
-                });
+                $agent->recordBudgetSpend((int) $costCredits);
             }
 
             $execution = AgentExecution::create([
@@ -837,10 +830,7 @@ class ExecuteAgentAction
                 }
             }
 
-            DB::transaction(function () use ($agent, $costCredits) {
-                $locked = Agent::withoutGlobalScopes()->lockForUpdate()->where('id', $agent->id)->first();
-                $locked->increment('budget_spent_credits', $costCredits);
-            });
+            $agent->recordBudgetSpend($costCredits);
 
             $qualityDetails = ['tier' => $tierConfig['tier']->value];
             if ($schemaEval !== null) {
@@ -1237,10 +1227,7 @@ class ExecuteAgentAction
             $durationMs = (int) ((hrtime(true) - $startTime) / 1_000_000);
 
             // Track agent budget spend (locked to prevent concurrent over-spend)
-            DB::transaction(function () use ($agent, $totalCost) {
-                $locked = Agent::withoutGlobalScopes()->lockForUpdate()->where('id', $agent->id)->first();
-                $locked->increment('budget_spent_credits', $totalCost);
-            });
+            $agent->recordBudgetSpend((int) $totalCost);
 
             $execution = AgentExecution::create([
                 'agent_id' => $agent->id,
@@ -1265,10 +1252,7 @@ class ExecuteAgentAction
         } catch (\Throwable $e) {
             $durationMs = (int) ((hrtime(true) - $startTime) / 1_000_000);
 
-            DB::transaction(function () use ($agent, $totalCost) {
-                $locked = Agent::withoutGlobalScopes()->lockForUpdate()->where('id', $agent->id)->first();
-                $locked->increment('budget_spent_credits', $totalCost);
-            });
+            $agent->recordBudgetSpend((int) $totalCost);
 
             return $this->failExecution(
                 $agent, $teamId, $experimentId, $input,
