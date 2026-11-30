@@ -20,11 +20,9 @@ jobs:
   # Job 1: Code Quality (fast, no DB needed)
   # ─────────────────────────────────────────
   quality:
-    # Pull requests from forks never run on the self-hosted runner.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     name: Code Quality
-    runs-on: [self-hosted, ci]
-    container: localhost:5000/ci-php84-node:2404
+    runs-on: ubuntu-latest
+    container: shivammathur/node:2404@sha256:e701c38cc9f7168fa46c70c7dcce292249cbf6fd5a15b742b418918fd4306838
 
     steps:
       - uses: actions/checkout@v4
@@ -59,20 +57,13 @@ jobs:
       - name: PHPStan
         run: vendor/bin/phpstan analyse --memory-limit=2G
 
-      # Steps in the container run as root; hand the checkout back to the runner user (uid 1000).
-      - name: Hand the workspace back
-        if: always()
-        run: chown -R 1000:1000 "$GITHUB_WORKSPACE"
-
   # ─────────────────────────────────────────
   # Job 2: Test Suite (SQLite in-memory)
   # ─────────────────────────────────────────
   tests:
-    # Pull requests from forks never run on the self-hosted runner.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     name: Tests
-    runs-on: [self-hosted, ci]
-    container: localhost:5000/ci-php84-node:2404
+    runs-on: ubuntu-latest
+    container: shivammathur/node:2404@sha256:e701c38cc9f7168fa46c70c7dcce292249cbf6fd5a15b742b418918fd4306838
     needs: quality
 
     # Redis for the tests lives on the job network (host `redis`); nothing is published on the host.
@@ -144,19 +135,12 @@ jobs:
       - name: Run tests
         run: vendor/bin/phpunit
 
-      # Steps in the container run as root; hand the checkout back to the runner user (uid 1000).
-      - name: Hand the workspace back
-        if: always()
-        run: chown -R 1000:1000 "$GITHUB_WORKSPACE"
-
   # ─────────────────────────────────────────
   # Job 3: Frontend Build Verification
   # ─────────────────────────────────────────
   build:
-    # Pull requests from forks never run on the self-hosted runner.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     name: Build Assets
-    runs-on: [self-hosted, ci]
+    runs-on: ubuntu-latest
 
     steps:
       - uses: actions/checkout@v4
