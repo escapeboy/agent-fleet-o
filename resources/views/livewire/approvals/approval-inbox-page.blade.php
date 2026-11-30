@@ -31,12 +31,12 @@
 
     {{-- Status Tabs --}}
     <div class="mb-6 border-b border-gray-200">
-        <nav class="-mb-px flex gap-6 overflow-x-auto scrollbar-none">
+        <nav role="tablist" aria-label="Approval status" class="-mb-px flex gap-6 overflow-x-auto scrollbar-none">
             @php
                 $currentCounts = $activeView === 'actions' ? $proposalCounts : $counts;
             @endphp
             @foreach(['pending', 'approved', 'rejected', 'expired'] as $tab)
-                <button wire:click="$set('statusTab', '{{ $tab }}')"
+                <button wire:click="$set('statusTab', '{{ $tab }}')" role="tab" aria-selected="{{ $statusTab === $tab ? 'true' : 'false' }}"
                     class="whitespace-nowrap border-b-2 px-1 pb-3 text-sm font-medium transition
                     {{ $statusTab === $tab ? 'border-primary-500 text-primary-600' : 'border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700' }}">
                     {{ ucfirst($tab) }}
@@ -50,30 +50,13 @@
         @include('livewire.approvals.partials.action-proposals-list', ['unifiedActions' => $unifiedActions])
     @else
 
-    {{-- Rejection Modal --}}
-    @if($rejectingId)
-        <div class="mb-4 rounded-lg border border-red-200 bg-red-50 p-4">
-            <p class="text-sm font-medium text-red-800">Reject this approval?</p>
-            <x-form-textarea wire:model="rejectionReason" rows="2" placeholder="Reason for rejection (optional)"
-                class="mt-2 border-red-300 focus:border-red-500 focus:ring-red-500" />
-            <div class="mt-3 flex gap-2">
-                <button wire:click="confirmReject" class="rounded-lg bg-red-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-700">
-                    Confirm Reject
-                </button>
-                <button wire:click="cancelReject" class="rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-50">
-                    Cancel
-                </button>
-            </div>
-        </div>
-    @endif
-
     {{-- Approval Cards --}}
     <div class="space-y-4">
         @forelse($approvals as $approval)
             <div class="rounded-xl border border-gray-200 bg-white p-6">
                 <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between">
                     <div class="min-w-0 flex-1">
-                        <div class="flex items-center gap-3">
+                        <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
                             <a href="{{ route('experiments.show', $approval->experiment) }}"
                                 class="text-base font-medium text-primary-600 hover:text-primary-800">
                                 {{ $approval->experiment->title }}
@@ -276,8 +259,8 @@
                                         <p class="text-xs font-medium text-gray-700">Edit response before approving:</p>
                                         <x-form-textarea wire:model="editedChatbotContent" rows="4" />
                                         <div class="flex gap-2">
-                                            <button wire:click="approveWithEdit('{{ $approval->id }}')"
-                                                    class="rounded-lg bg-green-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-green-700">
+                                            <button wire:click="approveWithEdit('{{ $approval->id }}')" wire:loading.attr="disabled"
+                                                    class="rounded-lg bg-green-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-50">
                                                 Approve with Edits
                                             </button>
                                             <button wire:click="cancelEditChatbot"
@@ -318,23 +301,40 @@
 
                     @if($approval->status === \App\Domain\Approval\Enums\ApprovalStatus::Pending && ! $approval->isClarification() && ! $approval->isHumanTask())
                         <div class="mt-3 flex shrink-0 flex-row flex-wrap gap-2 sm:ml-4 sm:mt-0 sm:flex-col">
-                            <button wire:click="approve('{{ $approval->id }}')"
-                                class="rounded-lg bg-green-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-green-700">
+                            <button wire:click="approve('{{ $approval->id }}')" wire:loading.attr="disabled"
+                                class="rounded-lg bg-green-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-50">
                                 Approve
                             </button>
                             @if($approval->isChatbotResponse())
-                                <button wire:click="startEditChatbotResponse('{{ $approval->id }}')"
-                                    class="rounded-lg border border-blue-300 px-3 py-1.5 text-sm font-medium text-blue-700 hover:bg-blue-50">
+                                <button wire:click="startEditChatbotResponse('{{ $approval->id }}')" wire:loading.attr="disabled"
+                                    class="rounded-lg border border-blue-300 px-3 py-1.5 text-sm font-medium text-blue-700 hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50">
                                     Edit &amp; Approve
                                 </button>
                             @endif
-                            <button wire:click="openRejectModal('{{ $approval->id }}')"
-                                class="rounded-lg border border-red-300 px-3 py-1.5 text-sm font-medium text-red-700 hover:bg-red-50">
+                            <button wire:click="openRejectModal('{{ $approval->id }}')" wire:loading.attr="disabled"
+                                class="rounded-lg border border-red-300 px-3 py-1.5 text-sm font-medium text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50">
                                 Reject
                             </button>
                         </div>
                     @endif
                 </div>
+
+                {{-- Inline reject confirmation for this card --}}
+                @if($rejectingId === $approval->id)
+                    <div class="mt-4 rounded-lg border border-red-200 bg-red-50 p-4">
+                        <p class="text-sm font-medium text-red-800">Reject this approval?</p>
+                        <x-form-textarea wire:model="rejectionReason" rows="2" placeholder="Reason for rejection (optional)" autofocus
+                            class="mt-2 border-red-300 focus:border-red-500 focus:ring-red-500" />
+                        <div class="mt-3 flex gap-2">
+                            <button wire:click="confirmReject" wire:loading.attr="disabled" class="rounded-lg bg-red-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50">
+                                Confirm Reject
+                            </button>
+                            <button wire:click="cancelReject" class="rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-50">
+                                Cancel
+                            </button>
+                        </div>
+                    </div>
+                @endif
             </div>
         @empty
             <div class="rounded-xl border border-gray-200 bg-white p-12 text-center">

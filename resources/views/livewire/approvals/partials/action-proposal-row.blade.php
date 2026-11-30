@@ -134,8 +134,8 @@
                         hint="Edit the values the agent chose. Only parameters of this tool are accepted." />
                     @error('editedArgumentsJson') <p class="text-xs text-red-600">{{ $message }}</p> @enderror
                     <div class="flex gap-2">
-                        <button wire:click="approveProposalWithEdits"
-                            class="rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-700">
+                        <button wire:click="approveProposalWithEdits" wire:loading.attr="disabled"
+                            class="rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50">
                             <i class="fa-solid fa-check mr-1"></i>
                             Approve with these arguments
                         </button>
@@ -147,25 +147,44 @@
                 </div>
             @elseif($status === \App\Domain\Approval\Enums\ActionProposalStatus::Pending)
                 <div class="flex gap-2 border-t border-gray-100 pt-3">
-                    <button wire:click="approveProposal('{{ $p->id }}')"
-                        class="rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-700">
+                    <button wire:click="approveProposal('{{ $p->id }}')" wire:loading.attr="disabled"
+                        class="rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50">
                         <i class="fa-solid fa-check mr-1"></i>
                         Approve
                     </button>
                     @if($p->target_type === \App\Domain\Tool\Services\ToolApprovalGate::TARGET_TYPE)
-                        <button wire:click="openArgumentEdit('{{ $p->id }}')"
-                            class="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50">
+                        <button wire:click="openArgumentEdit('{{ $p->id }}')" wire:loading.attr="disabled"
+                            class="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50">
                             <i class="fa-solid fa-pen mr-1"></i>
                             Edit arguments
                         </button>
                     @endif
-                    <button wire:click="openProposalReject('{{ $p->id }}')"
-                        class="rounded-lg border border-red-300 bg-red-50 px-3 py-1.5 text-sm font-medium text-red-700 hover:bg-red-100">
+                    <button wire:click="openProposalReject('{{ $p->id }}')" wire:loading.attr="disabled"
+                        class="rounded-lg border border-red-300 bg-red-50 px-3 py-1.5 text-sm font-medium text-red-700 hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-50">
                         <i class="fa-solid fa-xmark mr-1"></i>
                         Reject
                     </button>
                 </div>
             @endif
+        </div>
+    @endif
+
+    {{-- Inline reject confirmation for this proposal (shown even when collapsed) --}}
+    @if($rejectingProposalId === $p->id)
+        <div class="border-t border-gray-100 px-4 pb-4 pt-3">
+            <div class="rounded-lg border border-red-200 bg-red-50 p-4">
+                <p class="text-sm font-medium text-red-800">Reject this action proposal?</p>
+                <x-form-textarea wire:model="proposalRejectionReason" rows="2" placeholder="Reason for rejection (required)" autofocus
+                    class="mt-2 border-red-300 focus:border-red-500 focus:ring-red-500" />
+                <div class="mt-3 flex gap-2">
+                    <button wire:click="confirmProposalReject" wire:loading.attr="disabled" class="rounded-lg bg-red-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50">
+                        Confirm Reject
+                    </button>
+                    <button wire:click="cancelProposalReject" class="rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-50">
+                        Cancel
+                    </button>
+                </div>
+            </div>
         </div>
     @endif
 </div>
