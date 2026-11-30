@@ -90,7 +90,7 @@
 
         @if($orgChartView === 'chart')
             <div @if($hasActiveExecution) wire:poll.5s @endif>
-                <x-crew-org-chart :crew="$crew" :members="$members" :active-agent-ids="$activeAgentIds" />
+                <x-crew-org-chart :crew="$crew" :members="$members" :active-agent-ids="$activeAgentIds" :summary="$orgChartSummary" />
             </div>
         @else
         <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
@@ -241,6 +241,11 @@
                                 @if($execution->quality_score)
                                     <span class="text-sm font-medium {{ $execution->quality_score >= 0.7 ? 'text-green-600' : 'text-yellow-600' }}">
                                         QA: {{ number_format($execution->quality_score * 100) }}%
+                                    </span>
+                                @elseif(data_get($execution->error_metadata, 'qa_error'))
+                                    <span class="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-700"
+                                          title="{{ data_get($execution->error_metadata, 'qa_error.message') }}">
+                                        QA unavailable
                                     </span>
                                 @endif
                             </div>

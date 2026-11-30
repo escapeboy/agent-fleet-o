@@ -42,16 +42,35 @@
 
     @if($isPending)
         <div class="flex gap-2 border-t border-gray-100 px-4 py-2">
-            <button wire:click="approve('{{ $approval->id }}')"
-                class="rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-700">
+            <button wire:click="approve('{{ $approval->id }}')" wire:loading.attr="disabled"
+                class="rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50">
                 <i class="fa-solid fa-check mr-1"></i>
                 Approve & Send
             </button>
-            <button wire:click="openRejectModal('{{ $approval->id }}')"
-                class="rounded-lg border border-red-300 bg-red-50 px-3 py-1.5 text-sm font-medium text-red-700 hover:bg-red-100">
+            <button wire:click="openRejectModal('{{ $approval->id }}')" wire:loading.attr="disabled"
+                class="rounded-lg border border-red-300 bg-red-50 px-3 py-1.5 text-sm font-medium text-red-700 hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-50">
                 <i class="fa-solid fa-xmark mr-1"></i>
                 Reject
             </button>
+        </div>
+    @endif
+
+    {{-- Inline reject confirmation for this outbound action --}}
+    @if($rejectingId === $approval->id)
+        <div class="border-t border-gray-100 px-4 pb-4 pt-3">
+            <div class="rounded-lg border border-red-200 bg-red-50 p-4">
+                <p class="text-sm font-medium text-red-800">Reject this outbound action?</p>
+                <x-form-textarea wire:model="rejectionReason" rows="2" placeholder="Reason for rejection (optional)" autofocus
+                    class="mt-2 border-red-300 focus:border-red-500 focus:ring-red-500" />
+                <div class="mt-3 flex gap-2">
+                    <button wire:click="confirmReject" wire:loading.attr="disabled" class="rounded-lg bg-red-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50">
+                        Confirm Reject
+                    </button>
+                    <button wire:click="cancelReject" class="rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-50">
+                        Cancel
+                    </button>
+                </div>
+            </div>
         </div>
     @endif
 </div>

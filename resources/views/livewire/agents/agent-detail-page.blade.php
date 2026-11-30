@@ -6,6 +6,22 @@
         </div>
     @endif
 
+    {{-- Bridge offline warning: agent runs through FleetQ Bridge but no bridge is connected --}}
+    @if($bridgeOffline)
+        <div class="mb-4 flex items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3">
+            <i class="fa-solid fa-plug-circle-exclamation text-lg shrink-0 text-amber-600"></i>
+            <div class="flex-1">
+                <p class="text-sm font-medium text-amber-800">FleetQ Bridge offline</p>
+                <p class="text-xs text-amber-700">
+                    This agent uses a local model through the bridge, and runs will be refused until a bridge is connected.
+                    <a href="{{ $bridgeDownloadUrl }}" target="_blank" rel="noopener" class="font-medium underline">Download the bridge</a>
+                    ·
+                    <a href="{{ route('team.settings') }}" class="font-medium underline">Check status in Team Settings</a>
+                </p>
+            </div>
+        </div>
+    @endif
+
     {{-- Tool loop warning badge: shown when recent executions average >= warning threshold --}}
     @if($avgSteps >= config('agent.tool_loop.warning_threshold', 8))
         <div class="mb-4 flex items-center gap-3 rounded-lg border border-yellow-200 bg-yellow-50 p-3">
@@ -65,6 +81,15 @@
                         hint="Leave empty for unlimited" />
                 </div>
 
+                <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <x-form-select wire:model="editBudgetPeriod" label="Budget Period" hint="When the budget cap resets"
+                        :error="$errors->first('editBudgetPeriod')">
+                        <option value="">Lifetime</option>
+                        <option value="daily">Daily (UTC)</option>
+                        <option value="monthly">Monthly (UTC)</option>
+                    </x-form-select>
+                </div>
+
                 @if(\Illuminate\Support\Facades\Schema::hasColumn('agents', 'max_credits_per_call'))
                 <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <x-form-input wire:model.number="editMaxCreditsPerCall" label="Max credits per call (override)" type="number" min="1"
@@ -114,6 +139,11 @@
                         </div>
                     @endif
                 </div>
+
+                <x-form-textarea wire:model="editCommandRules" label="Shell command rules" rows="4" mono
+                    placeholder="ask: git push"
+                    :error="$errors->first('editCommandRules') ?: null"
+                    hint="One rule per line as 'allow|ask|block: command prefix'. The longest matching prefix wins; chained commands are checked part by part; Block beats Ask beats Allow. Words match exactly, so 'rm -rf' does not cover 'rm -fr'. Enforcement in Claude Code runs is not yet applied." />
 
                 @if(!empty($providers[$editProvider]['local']))
                     <div class="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-800">
@@ -494,6 +524,9 @@
             <div class="rounded-xl border border-gray-200 bg-white p-4">
                 <div class="text-2xl font-bold text-gray-900">{{ $agent->budget_cap_credits ? number_format($agent->budgetRemainingCredits()) : 'Unlimited' }}</div>
                 <div class="text-sm text-gray-500">Budget Remaining</div>
+                @if($agent->resetsAt() !== null)
+                    <div class="text-xs text-gray-400" title="{{ $agent->resetsAt()->toIso8601String() }}">Resets {{ $agent->resetsAt()->diffForHumans() }}</div>
+                @endif
             </div>
         </div>
 

@@ -12,6 +12,7 @@
         ? \App\Domain\Evolution\Models\EvolutionProposal::where('status', 'pending')->count()
         : 0;
     $monitorAlert = $pendingCount > 0;
+    $pendingLabel = $pendingCount.' pending '.Str::plural('approval', $pendingCount);
 @endphp
 
 {{-- Click-outside overlay (desktop only — closes flyout when clicking main content) --}}
@@ -38,10 +39,13 @@
                 :class="nav === 'fleet' ? 'bg-(--color-sidebar-hover) text-white' : ''"
                 class="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors
                        {{ $activeRailGroup === 'fleet' ? 'text-white' : 'text-gray-400 hover:bg-(--color-sidebar-hover)/60 hover:text-white' }}"
-                title="Fleet" aria-label="Fleet">
+                title="Fleet" aria-label="Fleet"
+                aria-controls="sidebar-panel-fleet" aria-expanded="false" :aria-expanded="nav === 'fleet'"
+                @if($pendingCount > 0) aria-describedby="sidebar-rail-fleet-pending" @endif>
             <i class="fas fa-house h-5 w-5"></i>
             @if($pendingCount > 0)
-                <span class="absolute right-1.5 top-1.5 h-[7px] w-[7px] rounded-full bg-red-500 ring-1 ring-(--color-sidebar)"></span>
+                <span class="absolute right-1.5 top-1.5 h-[7px] w-[7px] rounded-full bg-red-500 ring-1 ring-(--color-sidebar)" aria-hidden="true"></span>
+                <span id="sidebar-rail-fleet-pending" class="sr-only">{{ $pendingLabel }}</span>
             @endif
         </button>
 
@@ -50,7 +54,8 @@
                 :class="nav === 'build' ? 'bg-(--color-sidebar-hover) text-white' : ''"
                 class="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors
                        {{ $activeRailGroup === 'build' ? 'text-white' : 'text-gray-400 hover:bg-(--color-sidebar-hover)/60 hover:text-white' }}"
-                title="Build" aria-label="Build">
+                title="Build" aria-label="Build"
+                aria-controls="sidebar-panel-build" aria-expanded="false" :aria-expanded="nav === 'build'">
             <i class="fas fa-wrench h-5 w-5"></i>
         </button>
 
@@ -62,10 +67,13 @@
                 :class="nav === 'monitor' ? 'bg-(--color-sidebar-hover) text-white' : ''"
                 class="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors
                        {{ $activeRailGroup === 'monitor' ? 'text-white' : 'text-gray-400 hover:bg-(--color-sidebar-hover)/60 hover:text-white' }}"
-                title="Monitor" aria-label="Monitor">
+                title="Monitor" aria-label="Monitor"
+                aria-controls="sidebar-panel-monitor" aria-expanded="false" :aria-expanded="nav === 'monitor'"
+                @if($monitorAlert) aria-describedby="sidebar-rail-monitor-pending" @endif>
             <i class="fas fa-tower-cell h-5 w-5"></i>
             @if($monitorAlert)
-                <span class="absolute right-1.5 top-1.5 h-[7px] w-[7px] rounded-full bg-red-500 ring-1 ring-(--color-sidebar)"></span>
+                <span class="absolute right-1.5 top-1.5 h-[7px] w-[7px] rounded-full bg-red-500 ring-1 ring-(--color-sidebar)" aria-hidden="true"></span>
+                <span id="sidebar-rail-monitor-pending" class="sr-only">{{ $pendingLabel }}</span>
             @endif
         </button>
 
@@ -74,7 +82,8 @@
                 :class="nav === 'marketplace' ? 'bg-(--color-sidebar-hover) text-white' : ''"
                 class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors
                        {{ $activeRailGroup === 'marketplace' ? 'text-white' : 'text-gray-400 hover:bg-(--color-sidebar-hover)/60 hover:text-white' }}"
-                title="Marketplace" aria-label="Marketplace">
+                title="Marketplace" aria-label="Marketplace"
+                aria-controls="sidebar-panel-marketplace" aria-expanded="false" :aria-expanded="nav === 'marketplace'">
             <i class="fas fa-bag-shopping h-5 w-5"></i>
         </button>
 
@@ -83,7 +92,8 @@
                 :class="nav === 'settings' ? 'bg-(--color-sidebar-hover) text-white' : ''"
                 class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors
                        {{ $activeRailGroup === 'settings' ? 'text-white' : 'text-gray-400 hover:bg-(--color-sidebar-hover)/60 hover:text-white' }}"
-                title="Settings" aria-label="Settings">
+                title="Settings" aria-label="Settings"
+                aria-controls="sidebar-panel-settings" aria-expanded="false" :aria-expanded="nav === 'settings'">
             <i class="fas fa-gear h-5 w-5"></i>
         </button>
 
@@ -108,7 +118,7 @@
     <div class="h-full w-[200px]">
 
         {{-- Fleet panel --}}
-        <div x-show="nav === 'fleet'" class="flex h-full flex-col py-3" style="display: none;">
+        <div id="sidebar-panel-fleet" x-show="nav === 'fleet'" class="flex h-full flex-col py-3" style="display: none;">
             <p class="mb-1 px-4 text-xs font-semibold uppercase tracking-wider text-gray-500">Fleet</p>
             <nav class="flex-1 overflow-y-auto px-2">
                 <x-sidebar-link href="{{ route('dashboard') }}" :active="request()->routeIs('dashboard')" icon="chart-bar">Dashboard</x-sidebar-link>
@@ -132,7 +142,7 @@
         </div>
 
         {{-- Build panel --}}
-        <div x-show="nav === 'build'" class="flex h-full flex-col py-3" style="display: none;">
+        <div id="sidebar-panel-build" x-show="nav === 'build'" class="flex h-full flex-col py-3" style="display: none;">
             <p class="mb-1 px-4 text-xs font-semibold uppercase tracking-wider text-gray-500">Build</p>
             <nav class="flex-1 overflow-y-auto px-2">
                 <x-sidebar-link href="{{ route('workflows.index') }}" :active="request()->routeIs('workflows.*') && !request()->routeIs('workflows.ops')" icon="arrow-path">Workflows</x-sidebar-link>
@@ -168,7 +178,7 @@
         </div>
 
         {{-- Monitor panel --}}
-        <div x-show="nav === 'monitor'" class="flex h-full flex-col py-3" style="display: none;">
+        <div id="sidebar-panel-monitor" x-show="nav === 'monitor'" class="flex h-full flex-col py-3" style="display: none;">
             <p class="mb-1 px-4 text-xs font-semibold uppercase tracking-wider text-gray-500">Monitor</p>
             <nav class="flex-1 overflow-y-auto px-2">
                 <x-sidebar-link href="{{ route('signals.index') }}" :active="request()->routeIs('signals.index')" icon="bolt">Signals</x-sidebar-link>
@@ -215,7 +225,7 @@
         </div>
 
         {{-- Marketplace panel --}}
-        <div x-show="nav === 'marketplace'" class="flex h-full flex-col py-3" style="display: none;">
+        <div id="sidebar-panel-marketplace" x-show="nav === 'marketplace'" class="flex h-full flex-col py-3" style="display: none;">
             <p class="mb-1 px-4 text-xs font-semibold uppercase tracking-wider text-gray-500">Marketplace</p>
             <nav class="flex-1 overflow-y-auto px-2">
                 <x-sidebar-link href="{{ route('app.marketplace.index') }}" :active="request()->routeIs('app.marketplace.*') && !request()->routeIs('app.marketplace.publish')" icon="shopping-bag">Browse</x-sidebar-link>
@@ -230,7 +240,7 @@
         </div>
 
         {{-- Settings panel --}}
-        <div x-show="nav === 'settings'" class="flex h-full flex-col py-3" style="display: none;">
+        <div id="sidebar-panel-settings" x-show="nav === 'settings'" class="flex h-full flex-col py-3" style="display: none;">
             <p class="mb-1 px-4 text-xs font-semibold uppercase tracking-wider text-gray-500">Settings</p>
             <nav class="flex-1 overflow-y-auto px-2">
                 <x-sidebar-link href="{{ route('tools.index') }}" :active="request()->routeIs('tools.*')" icon="wrench-screwdriver">Tools</x-sidebar-link>
@@ -276,7 +286,8 @@
         <i class="fas fa-house h-5 w-5"></i>
         <span class="text-[10px] font-medium">Fleet</span>
         @if($pendingCount > 0)
-            <span class="absolute right-2 top-1 h-[7px] w-[7px] rounded-full bg-red-500"></span>
+            <span class="absolute right-2 top-1 h-[7px] w-[7px] rounded-full bg-red-500" aria-hidden="true"></span>
+            <span class="sr-only">{{ $pendingLabel }}</span>
         @endif
     </a>
 
@@ -293,7 +304,8 @@
         <i class="fas fa-tower-cell h-5 w-5"></i>
         <span class="text-[10px] font-medium">Monitor</span>
         @if($monitorAlert)
-            <span class="absolute right-2 top-1 h-[7px] w-[7px] rounded-full bg-red-500"></span>
+            <span class="absolute right-2 top-1 h-[7px] w-[7px] rounded-full bg-red-500" aria-hidden="true"></span>
+            <span class="sr-only">{{ $pendingLabel }}</span>
         @endif
     </a>
 

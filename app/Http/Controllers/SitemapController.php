@@ -29,6 +29,12 @@ class SitemapController extends Controller
         'webauthn', 'account', 'authorize', 'continue', 'end-session',
     ];
 
+    /**
+     * Public pages whose first segment would otherwise match a denied
+     * `segment-*` prefix (e.g. /mcp-tools vs the `mcp` machine surface).
+     */
+    private const ALLOW_URIS = ['mcp-tools'];
+
     /** Paths that exist publicly but must not be indexed. */
     private const DENY_PATTERNS = [
         'login', 'register', 'logout', 'password', 'forgot', 'reset',
@@ -40,6 +46,8 @@ class SitemapController extends Controller
     {
         $urls = collect($this->routeUrls())
             ->merge($this->docsUrls())
+            ->merge($this->comparisonUrls())
+            ->merge($this->templateUrls())
             ->unique()
             ->sort()
             ->values();
@@ -76,6 +84,36 @@ class SitemapController extends Controller
             ->all();
     }
 
+    /**
+     * The parameterised /compare/{slug} route is skipped by routeUrls(), so
+     * its pages are listed from the config they are rendered from.
+     *
+     * @return list<string>
+     */
+    private function comparisonUrls(): array
+    {
+        return collect((array) config('comparisons', []))
+            ->filter(fn ($page, $slug) => $slug !== 'checked_on' && is_array($page))
+            ->keys()
+            ->map(fn ($slug) => url('/compare/'.$slug))
+            ->values()
+            ->all();
+    }
+
+    /**
+     * The parameterised /templates/{slug} route is skipped by routeUrls(), so
+     * its pages are listed from the config they are rendered from.
+     *
+     * @return list<string>
+     */
+    private function templateUrls(): array
+    {
+        return array_map(
+            fn (string $slug) => url('/templates/'.$slug),
+            AgentTemplatesPageController::slugs(),
+        );
+    }
+
     private function isPublicPage(RoutingRoute $route): bool
     {
         if (! in_array('GET', $route->methods(), true)) {
@@ -97,6 +135,10 @@ class SitemapController extends Controller
         // (api.json, llms.txt, sitemap.xml, livewire.js) — never a page.
         if (str_contains(basename($uri), '.')) {
             return false;
+        }
+
+        if (in_array($uri, self::ALLOW_URIS, true)) {
+            return ! $this->requiresAuth($route);
         }
 
         $firstSegment = explode('/', $uri)[0];

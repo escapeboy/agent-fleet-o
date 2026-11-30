@@ -27,10 +27,13 @@
                 <p class="mx-auto mt-4 max-w-2xl text-lg text-gray-600">
                     Browse community-built AI skills, agents, and workflows. Install with one click.
                 </p>
+                <p class="mt-3 text-sm text-gray-500">
+                    <a href="{{ route('templates.index') }}" class="font-medium text-primary-600 hover:text-primary-700">Or start from a built-in agent template</a>
+                </p>
             </div>
 
             {{-- Search & Filters --}}
-            <div class="mt-10" x-data="{ search: '{{ request('search', '') }}', type: '{{ request('type', '') }}', sort: '{{ request('sort', '-install_count') }}' }">
+            <div class="mt-10" x-data="{ search: @js(request('search', '')), type: @js(request('type', '')), sort: @js(request('sort', '-install_count')) }">
                 <form method="GET" action="{{ route('marketplace.index') }}" class="flex flex-wrap items-center gap-4">
                     {{-- Search --}}
                     <div class="relative flex-1 min-w-[200px]">

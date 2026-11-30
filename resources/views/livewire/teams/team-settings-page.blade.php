@@ -649,6 +649,23 @@
     </div>
     @endif
 
+    {{-- Data Privacy --}}
+    <div class="rounded-lg border border-gray-200 bg-white p-6">
+        <h2 class="mb-1 text-lg font-semibold text-gray-900">Data Privacy</h2>
+        <p class="mb-4 text-sm text-gray-500">
+            When on, email addresses, IBANs and card numbers in prompts are replaced by placeholders such as
+            <code class="rounded bg-gray-100 px-1 text-xs">[EMAIL_1]</code> before each cloud AI provider call.
+            Local, self-hosted and Bridge models are skipped. The model's answers will contain the placeholders,
+            not the original values. Tool results inside a tool loop are not masked.
+        </p>
+        <div class="flex items-center gap-4">
+            <x-form-checkbox wire:model="piiRedactionEnabled" label="Mask personal data before sending to cloud AI providers" />
+        </div>
+        <button wire:click="savePrivacySettings" class="mt-4 rounded-lg bg-primary-600 px-4 py-2 text-sm font-medium text-white hover:bg-primary-700">
+            Save
+        </button>
+    </div>
+
     <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
     {{-- FleetQ Bridge --}}
     <div class="rounded-lg border border-gray-200 bg-white p-6">
@@ -661,7 +678,7 @@
                 <div class="rounded-lg {{ $conn->isActive() ? 'bg-green-50' : 'bg-gray-50' }} p-4" wire:key="bridge-{{ $conn->id }}">
                     <div class="flex items-center justify-between">
                         <div class="min-w-0 flex-1"
-                             x-data="{ editing: false, name: '{{ e($conn->label ?? '') }}' }">
+                             x-data="{ editing: false, name: @js($conn->label ?? '') }">
                             <div x-show="!editing" class="flex items-center gap-2">
                                 <span class="inline-block h-2 w-2 rounded-full {{ $conn->isActive() ? 'bg-green-500' : 'bg-gray-400' }}"></span>
                                 <span class="font-medium {{ $conn->isActive() ? 'text-green-900' : 'text-gray-700' }}">
@@ -1180,6 +1197,41 @@
 
         <button wire:click="saveSessionTtl" class="mt-4 rounded-lg bg-primary-600 px-4 py-2 text-sm font-medium text-white hover:bg-primary-700">
             Save Session TTL
+        </button>
+    </div>
+
+    {{-- Team spend limit --}}
+    <div class="rounded-lg border border-gray-200 bg-white p-6">
+        <h2 class="mb-1 text-lg font-semibold text-gray-900">Team spend limit</h2>
+        <p class="mb-4 text-sm text-gray-500">Credits per day / per calendar month across all agents, crews and the assistant. Empty = no limit. Owners are warned at 80%; AI calls stop at 100%. While a limit is set, calls to models without a known price are blocked unless you allow them below.</p>
+
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <x-form-input
+                wire:model="teamSpendCapDaily"
+                label="Daily limit (credits)"
+                type="number"
+                min="1"
+                max="10000000"
+                hint="Empty = no daily limit."
+            />
+
+            <x-form-input
+                wire:model="teamSpendCapMonthly"
+                label="Monthly limit (credits)"
+                type="number"
+                min="1"
+                max="10000000"
+                hint="Empty = no monthly limit."
+            />
+        </div>
+
+        <div class="mt-4">
+            <x-form-checkbox wire:model="teamSpendCapAllowUnpriced" label="Allow models without a known price" />
+            <p class="mt-1 text-xs text-gray-500">Calls to models with no price (for example local or newly added models) count as 0 credits. While a limit is set they are blocked unless this is ticked.</p>
+        </div>
+
+        <button wire:click="saveTeamSpendCap" class="mt-4 rounded-lg bg-primary-600 px-4 py-2 text-sm font-medium text-white hover:bg-primary-700">
+            Save Spend Limit
         </button>
     </div>
 

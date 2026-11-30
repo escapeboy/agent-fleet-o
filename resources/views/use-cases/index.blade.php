@@ -15,7 +15,11 @@
                 '@type' => 'WebPage',
                 'name'  => $uc['heading'],
                 'url'   => route('use-cases.show', $slug),
-            ])->values()->all(),
+            ])->values()->prepend([
+                '@type' => 'WebPage',
+                'name'  => 'Human approval and budget limits for AI agents',
+                'url'   => route('use-cases.human-approval-budgets'),
+            ])->all(),
         ];
         @endphp
         <script type="application/ld+json">{!! json_encode($jsonLd, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT) !!}</script>
@@ -69,6 +73,9 @@
                     <a href="{{ route('marketplace.index') }}" class="inline-flex items-center gap-2 rounded-xl border border-gray-300 bg-white px-6 py-3 text-sm font-semibold text-gray-700 shadow-sm hover:bg-gray-50 transition-colors">
                         Browse Marketplace
                     </a>
+                    <a href="{{ route('templates.index') }}" class="inline-flex items-center gap-2 rounded-xl border border-gray-300 bg-white px-6 py-3 text-sm font-semibold text-gray-700 shadow-sm hover:bg-gray-50 transition-colors">
+                        Browse Agent Templates
+                    </a>
                 </div>
             </div>
         </div>
@@ -79,6 +86,23 @@
         <div class="mx-auto max-w-7xl px-6 lg:px-8">
             <h2 class="text-2xl font-bold text-gray-900 text-center mb-3">Browse Use Cases by Function</h2>
             <p class="text-gray-500 text-center mb-12 max-w-xl mx-auto">Each use case comes with a ready-made workflow you can deploy, customize, or use as a starting point.</p>
+
+            <a
+                href="{{ route('use-cases.human-approval-budgets') }}"
+                class="group mb-5 flex flex-col sm:flex-row sm:items-center gap-4 rounded-2xl border border-gray-200 border-t-2 border-t-green-400 bg-white p-6 shadow-sm hover:shadow-lg transition-all duration-300 ease-out"
+            >
+                <span class="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-green-50 flex-shrink-0">
+                    <i class="fa-solid fa-shield-halved text-lg text-green-600"></i>
+                </span>
+                <div class="flex-1">
+                    <span class="block text-sm font-semibold text-gray-900">Human approval and budget limits for AI agents</span>
+                    <span class="block mt-1 text-xs text-gray-600 leading-relaxed">Put spending caps, approval gates and an audit trail around agents before they run in production.</span>
+                </div>
+                <span class="flex items-center gap-1 text-xs font-medium text-green-700 group-hover:gap-2 transition-all">
+                    Read the guide
+                    <i class="fa-solid fa-arrow-right text-xs"></i>
+                </span>
+            </a>
 
             <div
                 x-data="{ shown: false }"
@@ -137,6 +161,7 @@
             <div class="mx-auto max-w-2xl text-center mb-12">
                 <h2 class="text-2xl font-bold text-gray-900 mb-3">One Platform, Any Workflow</h2>
                 <p class="text-gray-500 text-base">FleetQ gives you the building blocks to automate any repeatable business process with AI agents — without writing infrastructure code.</p>
+                <p class="mt-3 text-sm text-gray-500">Weighing other tools? <a href="{{ route('compare.index') }}" class="font-medium text-primary-600 hover:text-primary-700">See how FleetQ compares to LangGraph, CrewAI, n8n, Dify and Flowise</a>.</p>
             </div>
             <div
                 x-data="{ shown: false }"
@@ -170,7 +195,7 @@
     {{-- CTA --}}
     <x-landing.cta
         heading="Ready to ship your first automated workflow?"
-        subtext="Deploy in minutes on your own server. MIT licensed. No vendor lock-in."
+        subtext="Deploy in minutes on your own server. AGPL-3.0 licensed. No vendor lock-in."
         ctaLabel="Get started free"
         ctaHref="{{ route('register') }}"
         secondaryLabel="Read the docs"

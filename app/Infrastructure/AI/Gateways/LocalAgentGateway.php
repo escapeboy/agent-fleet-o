@@ -3,6 +3,7 @@
 namespace App\Infrastructure\AI\Gateways;
 
 use App\Domain\Agent\Models\Agent;
+use App\Domain\Approval\Actions\CreatePermissionDenialProposalsAction;
 use App\Domain\Audit\Models\AuditEntry;
 use App\Domain\Shared\Models\Team;
 use App\Domain\Tool\Enums\ToolStatus;
@@ -10,16 +11,21 @@ use App\Infrastructure\AI\Contracts\AiGatewayInterface;
 use App\Infrastructure\AI\DTOs\AiRequestDTO;
 use App\Infrastructure\AI\DTOs\AiResponseDTO;
 use App\Infrastructure\AI\DTOs\AiUsageDTO;
+use App\Infrastructure\AI\Exceptions\LocalAgentErrorResultException;
+use App\Infrastructure\AI\Exceptions\LocalAgentRateLimitException;
 use App\Infrastructure\AI\Exceptions\VpsLocalAgentException;
+use App\Infrastructure\AI\Services\AgentToolAllowlistContext;
 use App\Infrastructure\AI\Services\ClaudeCodeMcpConfigBuilder;
 use App\Infrastructure\AI\Services\ClaudeCodeVpsConcurrencyCap;
 use App\Infrastructure\AI\Services\ClaudeCodeVpsGate;
+use App\Infrastructure\AI\Services\ClaudeSessionContext;
 use App\Infrastructure\AI\Services\LocalAgentDiscovery;
 use App\Infrastructure\AI\Services\RunSecretVault;
 use App\Infrastructure\AI\Services\SecretProxyInjector;
 use App\Infrastructure\AI\Services\TranscriptIngestor;
 use App\Infrastructure\Sandbox\WriteJail;
 use App\Models\User;
+use Carbon\CarbonImmutable;
 use GuzzleHttp\Client as GuzzleClient;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -66,57 +72,195 @@ class LocalAgentGateway implements AiGatewayInterface
         // instead of running with the empty default config.
         $mcpConfig = $agentKey === 'claude-code' ? $this->buildAgentMcpConfig($request) : null;
 
-        // Claude Code assistant: use array-based Process for proper system prompt
-        // separation via --system-prompt-file flag (avoids ARG_MAX when tool list is large).
-        if ($agentKey === 'claude-code' && $isAssistant) {
-            $systemPromptFile = $workdir.'/system-prompt.txt';
-            file_put_contents($systemPromptFile, $request->systemPrompt);
-            $args = LocalAgentPromptBuilder::buildClaudeCodeAssistantArgs($binaryPath, $request->systemPrompt, $request->model, $systemPromptFile, $mcpConfig);
-            $prompt = $request->userPrompt;
-            $env = getenv();
-            unset($env['CLAUDECODE']);
-
-            Log::debug("LocalAgentGateway: executing {$agentKey} (assistant mode)", [
-                'model' => $request->model,
-                'prompt_length' => strlen($prompt),
-                'system_prompt_length' => strlen($request->systemPrompt),
-                'timeout' => $timeout,
-                'mcp_servers' => array_keys($mcpConfig['mcpServers'] ?? []),
-            ]);
-
-            $startTime = hrtime(true);
-            $process = new Process($args, $workdir, $env, $prompt, $timeout);
-            $process->run();
-        } else {
-            $prompt = LocalAgentPromptBuilder::buildPrompt($request);
-            $usesStdin = LocalAgentPromptBuilder::readsFromStdin($agentKey);
-            $command = LocalAgentPromptBuilder::buildCommand(
-                $agentKey, $binaryPath, $request->model, $request->purpose,
-                $usesStdin ? null : $prompt,
+        // Claude Code runs in dontAsk mode: only the tools in this allow list
+        // (scoped to the agent and its working directory) may be used.
+        $permissionSettings = null;
+        if ($agentKey === 'claude-code') {
+            $permissionAgent = $request->agentId
+                ? rescue(fn () => Agent::withoutGlobalScopes()->find($request->agentId), null, false)
+                : null;
+            $permissionSettings = app(ClaudeCodeSettingsBuilder::class)->forAgent(
+                $permissionAgent instanceof Agent ? $permissionAgent : null,
+                $workdir,
                 $mcpConfig,
             );
-
-            Log::debug("LocalAgentGateway: executing {$agentKey}", [
-                'command' => $command,
-                'model' => $request->model,
-                'prompt_length' => strlen($prompt),
-                'timeout' => $timeout,
-                'stdin' => $usesStdin,
-            ]);
-
-            $startTime = hrtime(true);
-            $process = Process::fromShellCommandline(
-                $command, $workdir, null,
-                $usesStdin ? $prompt : null,
-                $timeout,
-            );
-            $process->run();
         }
+
+        // Everything except the Claude Code assistant runs as a shell command.
+        if ($agentKey !== 'claude-code' || ! $isAssistant) {
+            return $this->completeShellCommand($agentKey, $config, $request, $binaryPath, $workdir, $timeout, $mcpConfig, $permissionSettings);
+        }
+
+        // Claude Code assistant: use array-based Process for proper system prompt
+        // separation via --system-prompt-file flag (avoids ARG_MAX when tool list is large).
+        $systemPromptFile = $workdir.'/system-prompt.txt';
+        file_put_contents($systemPromptFile, $request->systemPrompt);
+        $args = LocalAgentPromptBuilder::buildClaudeCodeAssistantArgs($binaryPath, $request->systemPrompt, $request->model, $systemPromptFile, $mcpConfig, $permissionSettings);
+        $prompt = $request->userPrompt;
+        $env = getenv();
+        unset($env['CLAUDECODE']);
+
+        Log::debug("LocalAgentGateway: executing {$agentKey} (assistant mode)", [
+            'model' => $request->model,
+            'prompt_length' => strlen($prompt),
+            'system_prompt_length' => strlen($request->systemPrompt),
+            'timeout' => $timeout,
+            'mcp_servers' => array_keys($mcpConfig['mcpServers'] ?? []),
+        ]);
+
+        $startTime = hrtime(true);
+        $process = new Process($args, $workdir, $env, $prompt, $timeout);
+        $process->run();
 
         $latencyMs = (int) ((hrtime(true) - $startTime) / 1_000_000);
 
+        return $this->responseFromProcess($process, $agentKey, $request, $prompt, $latencyMs)
+            ?? $this->throwProcessFailure($process, $agentKey, $config);
+    }
+
+    /**
+     * Direct host execution of a non-assistant local agent via a shell command.
+     *
+     * For Claude Code crew-task runs (purpose agent.workflow_step with an active
+     * ClaudeSessionContext for the agent) the session is persisted, and a stored
+     * session is resumed when its hash (system prompt, working directory, model)
+     * is unchanged. A failed resume falls back to one fresh persisted run.
+     *
+     * @param  array<string, mixed>  $config
+     * @param  array<string, mixed>|null  $mcpConfig
+     * @param  array<string, mixed>|null  $permissionSettings
+     */
+    private function completeShellCommand(
+        string $agentKey,
+        array $config,
+        AiRequestDTO $request,
+        string $binaryPath,
+        string $workdir,
+        mixed $timeout,
+        ?array $mcpConfig,
+        ?array $permissionSettings,
+    ): AiResponseDTO {
+        $sessionContext = app(ClaudeSessionContext::class);
+        $sessionEligible = $agentKey === 'claude-code'
+            && $request->purpose === 'agent.workflow_step'
+            && $sessionContext->activeFor($request->agentId);
+
+        if (! $sessionEligible) {
+            [$response, $process] = $this->runShellCommand($agentKey, $binaryPath, $request, $workdir, $timeout, $mcpConfig, $permissionSettings);
+
+            return $response ?? $this->throwProcessFailure($process, $agentKey, $config);
+        }
+
+        $hash = ClaudeSessionContext::hash($request->systemPrompt, $workdir, $request->model);
+        $storedSessionId = $sessionContext->storedSessionId;
+        $response = null;
+
+        if ($storedSessionId !== null && $sessionContext->storedHash === $hash) {
+            Log::debug('LocalAgentGateway: resuming Claude Code session', [
+                'agent_id' => $request->agentId,
+                'session_id' => $storedSessionId,
+            ]);
+
+            [$response, $process] = $this->runShellCommand(
+                $agentKey, $binaryPath, $request, $workdir, $timeout, $mcpConfig, $permissionSettings,
+                resumeSessionId: $storedSessionId,
+            );
+
+            if ($response === null) {
+                Log::warning('LocalAgentGateway: resuming Claude Code session failed, starting a fresh session', [
+                    'agent_id' => $request->agentId,
+                    'session_id' => $storedSessionId,
+                    'exit_code' => $process->getExitCode(),
+                    'stderr' => substr($process->getErrorOutput(), 0, 500),
+                ]);
+            }
+        } else {
+            Log::debug('LocalAgentGateway: starting a fresh Claude Code session', [
+                'agent_id' => $request->agentId,
+                'reason' => $storedSessionId === null ? 'no_stored_session' : 'hash_mismatch',
+            ]);
+        }
+
+        if ($response === null) {
+            [$response, $process] = $this->runShellCommand(
+                $agentKey, $binaryPath, $request, $workdir, $timeout, $mcpConfig, $permissionSettings,
+                persistSession: true,
+            );
+            $response ??= $this->throwProcessFailure($process, $agentKey, $config);
+        }
+
+        $sessionId = LocalAgentOutputParser::sessionId($response->parsedOutput);
+        if ($sessionId !== null) {
+            $sessionContext->record($sessionId, $hash);
+        }
+
+        return $response;
+    }
+
+    /**
+     * Build and run the shell command for a local agent. Returns the response,
+     * or null when the process failed without recoverable output, together
+     * with the process so the caller can report the failure.
+     *
+     * When resuming a Claude Code session only the user prompt is sent, since
+     * the system prompt is already part of the resumed session.
+     *
+     * @param  array<string, mixed>|null  $mcpConfig
+     * @param  array<string, mixed>|null  $permissionSettings
+     * @return array{0: AiResponseDTO|null, 1: Process}
+     */
+    private function runShellCommand(
+        string $agentKey,
+        string $binaryPath,
+        AiRequestDTO $request,
+        string $workdir,
+        mixed $timeout,
+        ?array $mcpConfig,
+        ?array $permissionSettings,
+        bool $persistSession = false,
+        ?string $resumeSessionId = null,
+    ): array {
+        $prompt = $resumeSessionId !== null
+            ? $request->userPrompt
+            : LocalAgentPromptBuilder::buildPrompt($request);
+        $usesStdin = LocalAgentPromptBuilder::readsFromStdin($agentKey);
+        $command = LocalAgentPromptBuilder::buildCommand(
+            $agentKey, $binaryPath, $request->model, $request->purpose,
+            $usesStdin ? null : $prompt,
+            $mcpConfig,
+            $permissionSettings,
+            $persistSession,
+            $resumeSessionId,
+        );
+
+        Log::debug("LocalAgentGateway: executing {$agentKey}", [
+            'command' => $command,
+            'model' => $request->model,
+            'prompt_length' => strlen($prompt),
+            'timeout' => $timeout,
+            'stdin' => $usesStdin,
+        ]);
+
+        $startTime = hrtime(true);
+        $process = Process::fromShellCommandline(
+            $command, $workdir, null,
+            $usesStdin ? $prompt : null,
+            $timeout,
+        );
+        $process->run();
+
+        $latencyMs = (int) ((hrtime(true) - $startTime) / 1_000_000);
+
+        return [$this->responseFromProcess($process, $agentKey, $request, $prompt, $latencyMs), $process];
+    }
+
+    /**
+     * Turn a finished process into a response. Returns null when the process
+     * failed and its stdout holds no recoverable content.
+     */
+    private function responseFromProcess(Process $process, string $agentKey, AiRequestDTO $request, string $prompt, int $latencyMs): ?AiResponseDTO
+    {
         if (! $process->isSuccessful()) {
-            $stderr = $process->getErrorOutput();
             $stdout = $process->getOutput();
             $exitCode = $process->getExitCode();
 
@@ -127,9 +271,15 @@ class LocalAgentGateway implements AiGatewayInterface
                     'stdout_length' => strlen($stdout),
                 ]);
 
+                $this->assertNoAgentError($agentKey, $this->discovery->agentConfig($agentKey) ?? [], $stdout);
+
                 try {
                     $parsed = LocalAgentOutputParser::parseOutput($agentKey, $stdout);
                     if ($parsed['content'] !== '') {
+                        if ($agentKey === 'claude-code') {
+                            $this->maybeProposePermissionGrants($parsed['structured'], $request);
+                        }
+
                         return new AiResponseDTO(
                             content: $parsed['content'],
                             parsedOutput: $parsed['structured'],
@@ -148,25 +298,16 @@ class LocalAgentGateway implements AiGatewayInterface
                 }
             }
 
-            Log::error("LocalAgentGateway: {$agentKey} failed", [
-                'exit_code' => $exitCode,
-                'stderr' => substr($stderr, 0, 1000),
-                'stdout_preview' => substr($stdout, 0, 500),
-            ]);
-
-            $diagnosticMsg = $stderr ?: 'No error output';
-            if (empty($stderr) && $stdout !== '') {
-                $diagnosticMsg = 'stdout: '.substr($stdout, 0, 300);
-            }
-
-            throw new RuntimeException(
-                "Local agent '{$config['name']}' failed (exit code {$exitCode}): "
-                .substr($diagnosticMsg, 0, 500),
-            );
+            return null;
         }
 
         $output = $process->getOutput();
+        $this->assertNoAgentError($agentKey, $this->discovery->agentConfig($agentKey) ?? [], $output);
         $parsed = LocalAgentOutputParser::parseOutput($agentKey, $output);
+
+        if ($agentKey === 'claude-code') {
+            $this->maybeProposePermissionGrants($parsed['structured'], $request);
+        }
 
         return new AiResponseDTO(
             content: $parsed['content'],
@@ -179,6 +320,69 @@ class LocalAgentGateway implements AiGatewayInterface
             provider: $request->provider,
             model: $request->model,
             latencyMs: $latencyMs,
+        );
+    }
+
+    /**
+     * Throw when a Claude Code result reports an error (is_error, an error_*
+     * subtype or a reached usage limit), so the error text is never returned
+     * as the agent's answer. Other agents are not checked.
+     *
+     * @param  array<string, mixed>  $config
+     */
+    private function assertNoAgentError(string $agentKey, array $config, string $output): void
+    {
+        if (! str_starts_with($agentKey, 'claude-code')) {
+            return;
+        }
+
+        $error = LocalAgentOutputParser::detectError($output);
+        if ($error === null) {
+            return;
+        }
+
+        $name = (string) ($config['name'] ?? $agentKey);
+
+        if ($error['rate_limited']) {
+            $resetsAt = $error['resets_at'] !== null ? CarbonImmutable::createFromTimestampUTC($error['resets_at']) : null;
+
+            Log::warning("LocalAgentGateway: {$agentKey} hit its usage limit", [
+                'agent_key' => $agentKey,
+                'limit_type' => $error['rate_limit_type'],
+                'resets_at' => $resetsAt?->toIso8601String(),
+            ]);
+
+            throw new LocalAgentRateLimitException($name, $error['subtype'], $error['message'], $resetsAt, $error['rate_limit_type']);
+        }
+
+        throw new LocalAgentErrorResultException($name, $error['subtype'], $error['message']);
+    }
+
+    /**
+     * Log a failed local agent process and throw.
+     *
+     * @param  array<string, mixed>  $config
+     */
+    private function throwProcessFailure(Process $process, string $agentKey, array $config): never
+    {
+        $stderr = $process->getErrorOutput();
+        $stdout = $process->getOutput();
+        $exitCode = $process->getExitCode();
+
+        Log::error("LocalAgentGateway: {$agentKey} failed", [
+            'exit_code' => $exitCode,
+            'stderr' => substr($stderr, 0, 1000),
+            'stdout_preview' => substr($stdout, 0, 500),
+        ]);
+
+        $diagnosticMsg = $stderr ?: 'No error output';
+        if (empty($stderr) && $stdout !== '') {
+            $diagnosticMsg = 'stdout: '.substr($stdout, 0, 300);
+        }
+
+        throw new RuntimeException(
+            "Local agent '{$config['name']}' failed (exit code {$exitCode}): "
+            .substr($diagnosticMsg, 0, 500),
         );
     }
 
@@ -246,6 +450,41 @@ class LocalAgentGateway implements AiGatewayInterface
         } catch (\Throwable $e) {
             Log::warning('LocalAgentGateway: transcript ingest failed, swallowing', [
                 'source' => $source,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    /**
+     * Turn the tool calls Claude Code denied in dontAsk mode into approval
+     * proposals, so a person can grant them to the agent. Fire-and-forget: the
+     * agent's response never fails because of this.
+     *
+     * @param  array<mixed>|null  $structured
+     */
+    private function maybeProposePermissionGrants(?array $structured, AiRequestDTO $request): void
+    {
+        $agentId = $request->agentId;
+        $teamId = $request->teamId;
+        if ($agentId === null || $agentId === '' || $teamId === null || $teamId === '') {
+            return;
+        }
+
+        $denials = LocalAgentOutputParser::permissionDenials($structured);
+        if ($denials === []) {
+            return;
+        }
+
+        try {
+            app(CreatePermissionDenialProposalsAction::class)->execute(
+                $teamId,
+                $agentId,
+                $denials,
+                $request->experimentId,
+            );
+        } catch (\Throwable $e) {
+            Log::warning('LocalAgentGateway: creating permission grant proposals failed, swallowing', [
+                'agent_id' => $request->agentId,
                 'error' => $e->getMessage(),
             ]);
         }
@@ -327,6 +566,8 @@ class LocalAgentGateway implements AiGatewayInterface
             $prompt = $request->userPrompt;
         } else {
             $prompt = LocalAgentPromptBuilder::buildPrompt($request);
+            // claude-code-vps still uses --dangerously-skip-permissions; moving this
+            // path to --permission-mode dontAsk is a follow-up.
             $args = array_merge(
                 [$binaryPath],
                 $config['execute_flags'] ?? ['-p', '--output-format', 'stream-json', '--verbose', '--dangerously-skip-permissions'],
@@ -388,6 +629,10 @@ class LocalAgentGateway implements AiGatewayInterface
             );
         }
 
+        // Read-only git snapshot of the checkout so the audit entry can list
+        // the files/commits the run changed. Null when not a git repo.
+        $gitBefore = ($isRepoBuild && ! $isAssistant) ? $this->takeGitSnapshot($cwd) : null;
+
         $startTime = hrtime(true);
         $exitCode = null;
         $stderr = '';
@@ -422,6 +667,8 @@ class LocalAgentGateway implements AiGatewayInterface
                 $this->maybeIngestTranscript($stdout, $request, 'claude-code-vps');
             }
 
+            $this->assertNoAgentError($agentKey, $config, $stdout);
+
             return new AiResponseDTO(
                 content: $parsed['content'],
                 parsedOutput: $parsed['structured'],
@@ -440,7 +687,41 @@ class LocalAgentGateway implements AiGatewayInterface
             }
             $cap->release($teamId, $slotToken);
             $this->removeEphemeralWorkdir($workdir);
-            $this->recordVpsAudit($request, $user, $team, $exitCode, $startTime, $stderr, $isAssistant ? null : $stdout);
+            $gitChanges = $gitBefore !== null ? $this->diffGitSnapshot($gitBefore, $cwd) : [];
+            $this->recordVpsAudit($request, $user, $team, $exitCode, $startTime, $stderr, $isAssistant ? null : $stdout, $gitChanges);
+        }
+    }
+
+    /**
+     * @return array{head: string, dirty: list<string>}|null
+     */
+    private function takeGitSnapshot(string $dir): ?array
+    {
+        try {
+            return app(GitWorkdirSnapshot::class)->take($dir);
+        } catch (\Throwable $e) {
+            Log::warning('LocalAgentGateway: git snapshot before VPS run failed', [
+                'error' => $e->getMessage(),
+            ]);
+
+            return null;
+        }
+    }
+
+    /**
+     * @param  array{head: string, dirty: list<string>}  $before
+     * @return array<string, mixed>
+     */
+    private function diffGitSnapshot(array $before, string $dir): array
+    {
+        try {
+            return app(GitWorkdirSnapshot::class)->diff($before, $dir);
+        } catch (\Throwable $e) {
+            Log::warning('LocalAgentGateway: git snapshot diff after VPS run failed', [
+                'error' => $e->getMessage(),
+            ]);
+
+            return [];
         }
     }
 
@@ -608,7 +889,11 @@ class LocalAgentGateway implements AiGatewayInterface
      *   - `executeViaBridge()` (forwards in the POST body for the bridge to
      *     materialize on the host where the CLI actually runs)
      *
-     * Returns null when the agent has no attached MCP tools — callers should
+     * When a crew member tool_allowlist is set for the agent in
+     * AgentToolAllowlistContext, only the allowlisted tools are included.
+     *
+     * Returns null when the agent has no attached MCP tools (or none left
+     * after the crew allowlist) — callers should
      * leave the empty default in place so behavior matches the pre-MCP
      * codepath.
      *
@@ -635,6 +920,18 @@ class LocalAgentGateway implements AiGatewayInterface
                 ->where('tools.status', ToolStatus::Active->value)
                 ->get();
 
+            // Crew member tool_allowlist: keep only the allowlisted tools.
+            $allowed = app(AgentToolAllowlistContext::class)->allowedToolIdsFor($request->agentId);
+            if ($allowed !== null) {
+                $before = $tools->count();
+                $tools = $tools->filter(fn ($t) => in_array($t->id, $allowed, true))->values();
+
+                Log::debug('LocalAgentGateway: crew tool allowlist applied to Claude Code MCP config', [
+                    'agent_id' => $request->agentId,
+                    'removed' => $before - $tools->count(),
+                ]);
+            }
+
             if ($tools->isEmpty()) {
                 return null;
             }
@@ -652,6 +949,9 @@ class LocalAgentGateway implements AiGatewayInterface
         }
     }
 
+    /**
+     * @param  array<string, mixed>  $gitChanges
+     */
     private function recordVpsAudit(
         AiRequestDTO $request,
         ?User $user,
@@ -660,6 +960,7 @@ class LocalAgentGateway implements AiGatewayInterface
         int $startTime,
         string $stderr,
         ?string $streamJson = null,
+        array $gitChanges = [],
     ): void {
         // audit_entries.team_id is NOT NULL (multi-tenancy invariant). When the
         // VPS invocation happened outside any team context (super-admin shell,
@@ -705,6 +1006,13 @@ class LocalAgentGateway implements AiGatewayInterface
                     ]);
                 }
             }
+
+            // Repo builds only: changed_files [{path, source: worktree|commit}],
+            // new_commits [sha] and *_truncated flags from GitWorkdirSnapshot.
+            // Paths and shas only — never file contents or diffs. A file that
+            // was already dirty before the run and edited again without a
+            // commit is not reported.
+            $properties = array_merge($properties, $gitChanges);
 
             AuditEntry::create([
                 'team_id' => $team->id,
@@ -810,6 +1118,8 @@ class LocalAgentGateway implements AiGatewayInterface
                     'stderr' => substr($stderr, 0, 500),
                 ]);
 
+                $this->assertNoAgentError($agentKey, $config, $stdout);
+
                 try {
                     $parsed = LocalAgentOutputParser::parseOutput($agentKey, $stdout);
                     if ($parsed['content'] !== '') {
@@ -854,6 +1164,8 @@ class LocalAgentGateway implements AiGatewayInterface
         $output = $data['output'] ?? '';
 
         $this->maybeIngestTranscript($output, $request, 'bridge_agent');
+
+        $this->assertNoAgentError($agentKey, $config, $output);
 
         $parsed = LocalAgentOutputParser::parseOutput($agentKey, $output);
 
@@ -1013,6 +1325,7 @@ class LocalAgentGateway implements AiGatewayInterface
             ]);
 
             if ($fullOutput !== '') {
+                $this->assertNoAgentError($agentKey, $config, $fullOutput);
                 $parsed = LocalAgentOutputParser::parseOutput($agentKey, $fullOutput);
                 if ($parsed['content'] !== '') {
                     return new AiResponseDTO(
@@ -1056,6 +1369,8 @@ class LocalAgentGateway implements AiGatewayInterface
                     'output_length' => strlen($recoveryOutput),
                 ]);
 
+                $this->assertNoAgentError($agentKey, $config, $recoveryOutput);
+
                 try {
                     $parsed = LocalAgentOutputParser::parseOutput($agentKey, $recoveryOutput);
                     if ($parsed['content'] !== '') {
@@ -1098,6 +1413,8 @@ class LocalAgentGateway implements AiGatewayInterface
         $finalOutput = $stdout !== '' ? $stdout : trim($fullOutput);
 
         $this->maybeIngestTranscript($finalOutput, $request, 'bridge_agent');
+
+        $this->assertNoAgentError($agentKey, $config, $finalOutput);
 
         $parsed = LocalAgentOutputParser::parseOutput($agentKey, $finalOutput);
 

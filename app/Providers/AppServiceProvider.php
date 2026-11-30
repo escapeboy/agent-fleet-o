@@ -26,6 +26,7 @@ use App\Domain\Approval\Listeners\DispatchActionProposalExecution;
 use App\Domain\Audit\Listeners\LogExperimentTransition;
 use App\Domain\Audit\Listeners\LogIntegrationExecution;
 use App\Domain\Audit\Listeners\LogSafetyViolation;
+use App\Domain\Audit\Models\AuditEntry;
 use App\Domain\Budget\Listeners\PauseOnBudgetExceeded;
 use App\Domain\Chatbot\Contracts\ChatbotFeedbackRecorderInterface;
 use App\Domain\Chatbot\Contracts\ChatbotResponderInterface;
@@ -137,6 +138,7 @@ use App\Domain\Skill\Models\SkillExecution;
 use App\Domain\Tool\Services\McpHandleRegistry;
 use App\Domain\Webhook\Listeners\SendWebhookOnAgentSessionEnded;
 use App\Domain\Webhook\Listeners\SendWebhookOnAgentSessionNeedsInput;
+use App\Domain\Webhook\Listeners\SendWebhookOnAuditEntryCreated;
 use App\Domain\Webhook\Listeners\SendWebhookOnExperimentTransition;
 use App\Domain\Webhook\Listeners\SendWebhookOnProjectRunComplete;
 use App\Domain\Website\Drivers\VercelDeploymentDriver;
@@ -162,6 +164,8 @@ use App\Infrastructure\AI\Middleware\SafetyClassifier;
 use App\Infrastructure\AI\Middleware\SchemaValidation;
 use App\Infrastructure\AI\Middleware\SemanticCache;
 use App\Infrastructure\AI\Middleware\UsageTracking;
+use App\Infrastructure\AI\Services\AgentToolAllowlistContext;
+use App\Infrastructure\AI\Services\ClaudeSessionContext;
 use App\Infrastructure\AI\Services\EmbeddingService;
 use App\Infrastructure\Auth\CompatibleSanctumGuard;
 use App\Infrastructure\Auth\ScopedPersonalAccessToken;
@@ -207,6 +211,7 @@ use Laravel\Pennant\Events\FeatureUpdated;
 use Laravel\Pennant\Feature;
 use Laravel\Pulse\Http\Middleware\Authorize;
 use Laravel\Reverb\Events\MessageReceived;
+use Laravel\Sanctum\PersonalAccessToken;
 use Laravel\Sanctum\Sanctum;
 use Laravel\Sentinel\Http\Middleware\SentinelMiddleware;
 use Livewire\Livewire;
@@ -220,6 +225,11 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        // Keep this in register(): when called from boot(), the first boot in a
+        // process answers GET /docs/api.json with a live-generated spec and ignores
+        // the stored file, which OpenApiSpecRouteTest's first-boot test catches.
+        Scramble::ignoreDefaultRoutes();
+
         // 'mcp.team_id' is bound per-request by McpTeamBinding middleware (HTTP MCP)
         // or BootstrapsMcpAuth trait (stdio MCP). Outside MCP context the binding
         // is intentionally absent so callers fall back to auth()->user()->current_team_id
@@ -302,6 +312,12 @@ class AppServiceProvider extends ServiceProvider
 
         // Commit provenance context — scoped so it is flushed between queue jobs/requests
         $this->app->scoped(GitProvenanceContext::class);
+
+        // Crew member tool allowlist for local agents — scoped so it is flushed between queue jobs/requests
+        $this->app->scoped(AgentToolAllowlistContext::class);
+
+        // Crew task Claude Code session (resume on retry) — scoped so it is flushed between queue jobs/requests
+        $this->app->scoped(ClaudeSessionContext::class);
 
         // OpenTelemetry tracer provider — no-op tracer when OTEL_ENABLED=false (zero overhead)
         $this->app->singleton(FleetTracerProvider::class);
@@ -697,6 +713,11 @@ class AppServiceProvider extends ServiceProvider
             app(SendWebhookOnAgentSessionEnded::class)->handle($session);
         });
 
+        // SIEM stream: opt-in audit.entry.created with the OCSF record of each team entry.
+        AuditEntry::created(function (AuditEntry $entry): void {
+            SendWebhookOnAuditEntryCreated::queueFor($entry);
+        });
+
         // Sub-experiment orchestration: check parent when child reaches terminal state
         Event::listen(ExperimentTransitioned::class, CheckParentExperimentCompletion::class);
 
@@ -845,7 +866,19 @@ class AppServiceProvider extends ServiceProvider
                 return Limit::perMinute(10)->by($request->ip());
             }
 
-            return Limit::perMinute(60)->by($user->currentAccessToken()->id ?? $user->id);
+            $token = $user->currentAccessToken();
+
+            // Only a persisted Sanctum token that explicitly lists 'automation'
+            // gets the higher limit. tokenCan() is not used because it also
+            // matches the '*' wildcard; session (transient) and Passport tokens
+            // are not PersonalAccessToken instances and keep the normal limit.
+            if ($token instanceof PersonalAccessToken && in_array('automation', (array) $token->abilities, true)) {
+                return Limit::perMinute(max(1, (int) config('api.automation_rate_limit_per_minute', 240)))
+                    ->by('automation:'.$token->id);
+            }
+
+            return Limit::perMinute(max(1, (int) config('api.rate_limit_per_minute', 60)))
+                ->by($token->id ?? $user->id);
         });
 
         // Scramble API documentation — only document /api/v1 routes
@@ -873,15 +906,15 @@ class AppServiceProvider extends ServiceProvider
         });
 
         // Serve the OpenAPI JSON spec from a pre-generated file when available.
-        // The file is written by `php artisan scramble:export --path=public/api.json`
-        // which runs on every deploy and weekly via the scheduler.
-        // Falls back to live generation when the file doesn't exist yet.
-        Scramble::ignoreDefaultRoutes();
+        // The scheduler's weekly `scramble:export` writes storage/app/openapi/api.json.
+        // Order: that file, then a legacy public/api.json if one is still present,
+        // then live generation when neither file can be used.
         Scramble::registerUiRoute(path: 'docs/api');
         \Illuminate\Support\Facades\Route::get('docs/api.json', function (Generator $generator) {
-            $cached = public_path('api.json');
-            if (file_exists($cached)) {
-                return response(file_get_contents($cached), 200, ['Content-Type' => 'application/json']);
+            foreach ([storage_path('app/openapi/api.json'), public_path('api.json')] as $cached) {
+                if (is_file($cached) && is_readable($cached)) {
+                    return response(file_get_contents($cached), 200, ['Content-Type' => 'application/json']);
+                }
             }
             $config = Scramble::getGeneratorConfig('default');
 

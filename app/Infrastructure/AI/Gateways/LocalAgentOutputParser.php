@@ -111,6 +111,136 @@ final class LocalAgentOutputParser
     }
 
     /**
+     * Detect a Claude Code result that reports an error: the last `result`
+     * event has is_error true or an error_* subtype. A reached usage limit is
+     * flagged as rate limited (a rejected rate_limit_event, or the result text
+     * says the limit was reached), with the reset epoch when it is known.
+     * Returns null when there is no result event or the result succeeded.
+     *
+     * @return array{subtype: string, message: string, rate_limited: bool, resets_at: ?int, rate_limit_type: ?string}|null
+     */
+    public static function detectError(string $rawOutput): ?array
+    {
+        $rawOutput = trim($rawOutput);
+        if ($rawOutput === '') {
+            return null;
+        }
+
+        $json = json_decode($rawOutput, true);
+        $events = is_array($json) ? [$json] : [];
+
+        if ($events === []) {
+            foreach (explode("\n", $rawOutput) as $line) {
+                $decoded = json_decode(trim($line), true);
+                if (is_array($decoded)) {
+                    $events[] = $decoded;
+                }
+            }
+        }
+
+        $result = null;
+        $rateLimitEvent = null;
+        foreach ($events as $event) {
+            $type = $event['type'] ?? null;
+            if ($type === 'result') {
+                $result = $event;
+            } elseif ($type === 'rate_limit_event') {
+                $rateLimitEvent = $event;
+            }
+        }
+
+        if ($result === null) {
+            return null;
+        }
+
+        $subtype = is_string($result['subtype'] ?? null) ? $result['subtype'] : '';
+        if (($result['is_error'] ?? null) !== true && ! str_starts_with($subtype, 'error')) {
+            return null;
+        }
+
+        $text = is_string($result['result'] ?? null) ? $result['result'] : '';
+        $info = is_array($rateLimitEvent['rate_limit_info'] ?? null) ? $rateLimitEvent['rate_limit_info'] : [];
+
+        $rateLimited = ($info['status'] ?? null) === 'rejected'
+            || preg_match('/usage limit reached|hit your limit/i', $text) === 1;
+
+        $resetsAt = null;
+        $limitType = null;
+        if ($rateLimited) {
+            if (is_int($info['resetsAt'] ?? null)) {
+                $resetsAt = $info['resetsAt'];
+            } elseif (preg_match('/\|(\d{10})\b/', $text, $m) === 1) {
+                $resetsAt = (int) $m[1];
+            }
+            $limitType = is_string($info['rateLimitType'] ?? null) ? $info['rateLimitType'] : null;
+        }
+
+        return [
+            'subtype' => $subtype !== '' ? $subtype : 'error',
+            'message' => $text !== '' ? $text : ($subtype !== '' ? $subtype : 'error'),
+            'rate_limited' => $rateLimited,
+            'resets_at' => $resetsAt,
+            'rate_limit_type' => $limitType,
+        ];
+    }
+
+    /**
+     * The Claude Code session id from a parsed result (the JSON result object
+     * or the stream-json result event), or null when it is missing or does not
+     * look like a session id.
+     *
+     * @param  array<mixed>|null  $structured
+     */
+    public static function sessionId(?array $structured): ?string
+    {
+        $sessionId = $structured['session_id'] ?? null;
+
+        if (! is_string($sessionId) || $sessionId === '' || strlen($sessionId) > 100) {
+            return null;
+        }
+
+        return preg_match('/^[A-Za-z0-9._-]+$/', $sessionId) === 1 ? $sessionId : null;
+    }
+
+    public const MAX_PERMISSION_DENIALS = 20;
+
+    /**
+     * The tool calls Claude Code denied in dontAsk mode, read from
+     * `permission_denials` of a parsed result (the JSON result object or the
+     * stream-json result event). Entries without a string tool_name are
+     * skipped; a missing or non-array tool_input becomes []. At most
+     * MAX_PERMISSION_DENIALS entries are returned.
+     *
+     * @param  array<mixed>|null  $structured
+     * @return list<array{tool_name: string, tool_input: array<mixed>}>
+     */
+    public static function permissionDenials(?array $structured): array
+    {
+        $raw = $structured['permission_denials'] ?? null;
+        if (! is_array($raw)) {
+            return [];
+        }
+
+        $denials = [];
+        foreach ($raw as $entry) {
+            if (count($denials) >= self::MAX_PERMISSION_DENIALS) {
+                break;
+            }
+            if (! is_array($entry)) {
+                continue;
+            }
+            $name = $entry['tool_name'] ?? null;
+            if (! is_string($name) || $name === '') {
+                continue;
+            }
+            $input = $entry['tool_input'] ?? null;
+            $denials[] = ['tool_name' => $name, 'tool_input' => is_array($input) ? $input : []];
+        }
+
+        return $denials;
+    }
+
+    /**
      * Extract content from a parsed JSON result.
      *
      * @return array{content: string, structured: array|null}
@@ -391,10 +521,11 @@ final class LocalAgentOutputParser
      * [raw, unquoted] or null on an unterminated quote. A word ends at
      * whitespace or ; | & < > ( ) outside quotes; an empty raw word means the
      * command starts with such an operator or is exhausted.
+     * CommandRule and CommandRuleMatcher reuse it to split shell commands.
      *
      * @return array{0: string, 1: string}|null
      */
-    private static function nextShellWord(string $s, int &$pos, int $len): ?array
+    public static function nextShellWord(string $s, int &$pos, int $len): ?array
     {
         while ($pos < $len && ctype_space($s[$pos])) {
             $pos++;

@@ -124,6 +124,13 @@ class TeamSettingsPage extends Component
     // Session TTL
     public int $maxSessionDurationMinutes = 0;
 
+    // Team-wide AI spend limit (credits; empty = no limit)
+    public string $teamSpendCapDaily = '';
+
+    public string $teamSpendCapMonthly = '';
+
+    public bool $teamSpendCapAllowUnpriced = false;
+
     // MCP tool preferences
     public string $mcpToolProfile = 'full';
 
@@ -150,6 +157,9 @@ class TeamSettingsPage extends Component
     public ?bool $lastProbeOk = null;
 
     public ?string $lastProbeMessage = null;
+
+    // Data privacy — mask PII before cloud provider calls
+    public bool $piiRedactionEnabled = false;
 
     // API token form
     public string $tokenName = '';
@@ -178,6 +188,7 @@ class TeamSettingsPage extends Component
         $this->approvalTimeoutHours = (int) ($settings['approval_timeout_hours'] ?? GlobalSetting::get('approval_timeout_hours', 48));
         $this->chatbotEnabled = (bool) ($settings['chatbot_enabled'] ?? false);
         $this->formatGuide = (string) ($settings['format_guide'] ?? '');
+        $this->piiRedactionEnabled = (bool) ($settings['pii_redaction_enabled'] ?? config('ai_safety.pii_redaction.default', false));
 
         // Billing & limits — only meaningful in cloud builds (columns may not exist in community).
         if (Schema::hasColumn('teams', 'max_credits_per_call')) {
@@ -204,6 +215,9 @@ class TeamSettingsPage extends Component
         $this->experimentTtlMinutes = (int) ($settings['experiment_ttl_minutes'] ?? config('experiments.default_ttl_minutes', 120));
         $this->allowedModelsInput = implode("\n", $team->allowed_models ?? []);
         $this->maxSessionDurationMinutes = (int) ($settings['max_session_duration_minutes'] ?? 0);
+        $this->teamSpendCapDaily = isset($settings['spend_cap_daily_credits']) ? (string) $settings['spend_cap_daily_credits'] : '';
+        $this->teamSpendCapMonthly = isset($settings['spend_cap_monthly_credits']) ? (string) $settings['spend_cap_monthly_credits'] : '';
+        $this->teamSpendCapAllowUnpriced = ($settings['spend_cap_allow_unpriced_models'] ?? false) === true;
 
         // Bridge routing preferences
         $bridgeSettings = $settings['bridge'] ?? [];
@@ -463,6 +477,18 @@ class TeamSettingsPage extends Component
         session()->flash('message', 'Chatbot settings saved.');
     }
 
+    public function savePrivacySettings(): void
+    {
+        $this->authorize('manage-team', auth()->user()->currentTeam);
+
+        $team = auth()->user()->currentTeam;
+        $settings = $team->settings ?? [];
+        $settings['pii_redaction_enabled'] = $this->piiRedactionEnabled;
+        $team->update(['settings' => $settings]);
+
+        session()->flash('message', 'Data privacy settings saved.');
+    }
+
     /**
      * @return list<array<string, mixed>>
      */
@@ -558,6 +584,39 @@ class TeamSettingsPage extends Component
         $team->update(['settings' => $settings]);
 
         session()->flash('message', 'Session TTL saved.');
+    }
+
+    public function saveTeamSpendCap(): void
+    {
+        $this->authorize('manage-team', auth()->user()->currentTeam);
+
+        $values = [];
+        foreach (['teamSpendCapDaily', 'teamSpendCapMonthly'] as $property) {
+            $raw = trim($this->{$property});
+
+            if ($raw === '') {
+                $values[$property] = null;
+
+                continue;
+            }
+
+            if (! ctype_digit($raw) || (int) $raw < 1 || (int) $raw > 10_000_000) {
+                $this->addError($property, 'Enter a whole number of credits from 1 to 10,000,000, or leave empty for no limit.');
+
+                return;
+            }
+
+            $values[$property] = (int) $raw;
+        }
+
+        $team = auth()->user()->currentTeam;
+        $settings = $team->settings ?? [];
+        $settings['spend_cap_daily_credits'] = $values['teamSpendCapDaily'];
+        $settings['spend_cap_monthly_credits'] = $values['teamSpendCapMonthly'];
+        $settings['spend_cap_allow_unpriced_models'] = (bool) $this->teamSpendCapAllowUnpriced;
+        $team->update(['settings' => $settings]);
+
+        session()->flash('message', 'Team spend limit saved.');
     }
 
     public function saveCreditsLimits(): void

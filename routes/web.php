@@ -2,15 +2,20 @@
 
 use App\Http\Controllers\AgentCardController;
 use App\Http\Controllers\AgentSkillsController;
+use App\Http\Controllers\AgentTemplatesPageController;
 use App\Http\Controllers\Api\V1\AgentManifestController;
 use App\Http\Controllers\ApiCatalogController;
+use App\Http\Controllers\ApprovalChatLinkController;
 use App\Http\Controllers\ArtifactPreviewController;
+use App\Http\Controllers\AuditLogExportController;
 use App\Http\Controllers\AuthMdController;
+use App\Http\Controllers\ComparisonsController;
 use App\Http\Controllers\DocsController;
 use App\Http\Controllers\EmailTemplatePreviewController;
 use App\Http\Controllers\IntegrationOAuthController;
 use App\Http\Controllers\LlmsTxtController;
 use App\Http\Controllers\MarketplacePageController;
+use App\Http\Controllers\McpToolCatalogController;
 use App\Http\Controllers\PrometheusMetricsController;
 use App\Http\Controllers\PublicExperimentController;
 use App\Http\Controllers\PublicReleaseController;
@@ -381,7 +386,23 @@ Route::view('/terms', 'legal.terms')->name('legal.terms');
 
 // Use cases pages (public, SEO)
 Route::view('/use-cases', 'use-cases.index')->name('use-cases.index');
+Route::view('/use-cases/human-approval-and-budgets-for-ai-agents', 'use-cases.human-approval-and-budgets')->name('use-cases.human-approval-budgets');
 Route::get('/use-cases/{slug}', UseCasesController::class)->name('use-cases.show');
+
+// Public agent template gallery (no auth, SEO)
+Route::get('/templates', [AgentTemplatesPageController::class, 'index'])->name('templates.index');
+Route::get('/templates/{slug}', [AgentTemplatesPageController::class, 'show'])
+    ->where('slug', '[a-z0-9\-]+')
+    ->name('templates.show');
+
+// Comparison pages (public, SEO)
+Route::view('/compare', 'compare.index')->name('compare.index');
+Route::get('/compare/{slug}', ComparisonsController::class)
+    ->whereIn('slug', ['langgraph', 'crewai', 'n8n', 'dify', 'flowise', 'microsoft-agent-365', 'ai-agent-control-planes'])
+    ->name('compare.show');
+
+// Public MCP tool catalog (SEO)
+Route::get('/mcp-tools', McpToolCatalogController::class)->name('mcp-tools.index');
 
 // Public marketplace storefront (Blade + Alpine.js, no auth)
 Route::controller(MarketplacePageController::class)->prefix('marketplace')->name('marketplace.')->group(function () {
@@ -533,6 +554,13 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/metrics/time-horizon', TimeHorizonPage::class)->name('metrics.time-horizon');
 
     Route::get('/approvals', ApprovalInboxPage::class)->name('approvals.index');
+    // Signed Approve / Reject links posted to the team's Slack / Telegram channel.
+    Route::get('/approvals/{approval}/chat/{decision}', [ApprovalChatLinkController::class, 'show'])
+        ->middleware(['signed', 'throttle:30,1'])
+        ->name('approvals.chat-link.show');
+    Route::post('/approvals/{approval}/chat/{decision}', [ApprovalChatLinkController::class, 'decide'])
+        ->middleware(['signed', 'throttle:30,1'])
+        ->name('approvals.chat-link.decide');
     Route::get('/evaluation', EvaluationPage::class)->name('evaluation.index');
     Route::get('/evaluation/compare', EvaluationCompareRunsPage::class)->name('evaluation.compare');
     Route::get('/evaluation/drift', DriftSignalsPage::class)->name('evaluation.drift');
@@ -541,6 +569,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/evolution', EvolutionListPage::class)->name('evolution.index');
     Route::get('/telegram/bots', TelegramBotsPage::class)->name('telegram.bots');
     Route::get('/health', HealthPage::class)->name('health');
+    Route::get('/audit/export', AuditLogExportController::class)->middleware('throttle:10,1')->name('audit.export');
     Route::get('/audit', AuditLogPage::class)->name('audit');
     Route::get('/compliance/eu-ai-act', EuAiActReportPage::class)->name('compliance.eu-ai-act');
     Route::get('/settings', GlobalSettingsPage::class)->name('settings');

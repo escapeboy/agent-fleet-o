@@ -34,6 +34,7 @@ use App\Domain\Agent\Services\ToolRecoveryOrchestrator;
 use App\Domain\Agent\Services\WorkspaceContractWriter;
 use App\Domain\Approval\Enums\ApprovalStatus;
 use App\Domain\Approval\Models\ApprovalRequest;
+use App\Domain\Bridge\Services\BridgeRouter;
 use App\Domain\Credential\Actions\ResolveProjectCredentialsAction;
 use App\Domain\Experiment\Actions\TransitionExperimentAction;
 use App\Domain\Experiment\Enums\ExperimentStatus;
@@ -52,11 +53,11 @@ use App\Domain\Tool\Services\BashSidecarClient;
 use App\Infrastructure\AI\Contracts\AiGatewayInterface;
 use App\Infrastructure\AI\DTOs\AiRequestDTO;
 use App\Infrastructure\AI\Enums\ReasoningEffort;
+use App\Infrastructure\AI\Exceptions\BridgeNotConnectedException;
 use App\Infrastructure\AI\Models\LlmRequestLog;
 use App\Infrastructure\AI\Services\PhoenixTraceContext;
 use App\Infrastructure\AI\Services\ProviderResolver;
 use App\Support\LlmDefaults;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Pipeline;
 use Illuminate\Support\Str;
@@ -245,6 +246,12 @@ class ExecuteAgentAction
 
         if (! $agent->hasBudgetRemaining()) {
             return $this->failExecution($agent, $teamId, $experimentId, $input, 'Agent budget cap reached');
+        }
+
+        // Refuse bridge-backed runs up front when no FleetQ Bridge is connected.
+        $bridgeError = $this->guardBridgeAvailability($agent, $teamId);
+        if ($bridgeError !== null) {
+            return $this->failExecution($agent, $teamId, $experimentId, $input, $bridgeError);
         }
 
         // Plugin hook: allow plugins to inspect/mutate context or cancel execution
@@ -575,12 +582,9 @@ class ExecuteAgentAction
             $durationMs = (int) ((hrtime(true) - $startTime) / 1_000_000);
             $costCredits = $response->usage->costCredits;
 
-            // Serialise concurrent budget increments for the same agent with a row-level lock.
-            // Must use the freshly-locked instance returned by first() — not the outer $agent.
-            DB::transaction(function () use ($agent, $costCredits) {
-                $locked = Agent::withoutGlobalScopes()->lockForUpdate()->where('id', $agent->id)->first();
-                $locked->increment('budget_spent_credits', $costCredits);
-            });
+            // Serialise concurrent budget increments for the same agent with a row-level lock
+            // (resets the counter first when a daily/monthly budget period has rolled over).
+            $agent->recordBudgetSpend($costCredits);
 
             $execution = AgentExecution::create([
                 'agent_id' => $agent->id,
@@ -626,10 +630,7 @@ class ExecuteAgentAction
 
             // Attribute budget spend to the agent
             if ($costCredits > 0) {
-                DB::transaction(function () use ($agent, $costCredits) {
-                    $locked = Agent::withoutGlobalScopes()->lockForUpdate()->where('id', $agent->id)->first();
-                    $locked->increment('budget_spent_credits', $costCredits);
-                });
+                $agent->recordBudgetSpend((int) $costCredits);
             }
 
             $execution = AgentExecution::create([
@@ -713,6 +714,15 @@ class ExecuteAgentAction
             }
             if (! empty($input['context'])) {
                 $userPromptParts[] = "## Context from Previous Steps\n".json_encode($input['context'], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+            }
+            // Retry feedback goes into the turn message, never the system prompt,
+            // so the system prompt (and a resumed Claude Code session) stays stable.
+            if (! empty($input['previous_feedback'])) {
+                $feedbackPart = "## Feedback from previous attempt\n".json_encode($input['previous_feedback'], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+                if (! empty($input['retry_instructions']) && is_string($input['retry_instructions'])) {
+                    $feedbackPart .= "\n\n".$input['retry_instructions'];
+                }
+                $userPromptParts[] = $feedbackPart;
             }
 
             $team = Team::find($teamId);
@@ -820,10 +830,7 @@ class ExecuteAgentAction
                 }
             }
 
-            DB::transaction(function () use ($agent, $costCredits) {
-                $locked = Agent::withoutGlobalScopes()->lockForUpdate()->where('id', $agent->id)->first();
-                $locked->increment('budget_spent_credits', $costCredits);
-            });
+            $agent->recordBudgetSpend($costCredits);
 
             $qualityDetails = ['tier' => $tierConfig['tier']->value];
             if ($schemaEval !== null) {
@@ -1220,10 +1227,7 @@ class ExecuteAgentAction
             $durationMs = (int) ((hrtime(true) - $startTime) / 1_000_000);
 
             // Track agent budget spend (locked to prevent concurrent over-spend)
-            DB::transaction(function () use ($agent, $totalCost) {
-                $locked = Agent::withoutGlobalScopes()->lockForUpdate()->where('id', $agent->id)->first();
-                $locked->increment('budget_spent_credits', $totalCost);
-            });
+            $agent->recordBudgetSpend((int) $totalCost);
 
             $execution = AgentExecution::create([
                 'agent_id' => $agent->id,
@@ -1248,10 +1252,7 @@ class ExecuteAgentAction
         } catch (\Throwable $e) {
             $durationMs = (int) ((hrtime(true) - $startTime) / 1_000_000);
 
-            DB::transaction(function () use ($agent, $totalCost) {
-                $locked = Agent::withoutGlobalScopes()->lockForUpdate()->where('id', $agent->id)->first();
-                $locked->increment('budget_spent_credits', $totalCost);
-            });
+            $agent->recordBudgetSpend((int) $totalCost);
 
             return $this->failExecution(
                 $agent, $teamId, $experimentId, $input,
@@ -1337,6 +1338,42 @@ class ExecuteAgentAction
             'execution' => $execution,
             'output' => ['awaiting_clarification' => true, 'question' => $question],
         ];
+    }
+
+    /**
+     * Return an error message when the agent's resolved provider runs through
+     * FleetQ Bridge, it has no fallback chain, and the team has no active
+     * bridge connection (connected or within the reconnect grace period).
+     */
+    private function guardBridgeAvailability(Agent $agent, string $teamId): ?string
+    {
+        try {
+            $provider = $this->providerResolver->resolve(agent: $agent, team: Team::find($teamId))['provider'];
+        } catch (\Throwable) {
+            // Resolution errors (model allowlist, data classification, ...) are
+            // surfaced by the normal execution path, which stores a failed run.
+            return null;
+        }
+
+        if (! BridgeNotConnectedException::usesBridge($provider)) {
+            return null;
+        }
+
+        if (! empty($agent->config['fallback_chain'] ?? null)) {
+            return null;
+        }
+
+        if (app(BridgeRouter::class)->activeConnections($teamId)->isNotEmpty()) {
+            return null;
+        }
+
+        Log::info('ExecuteAgentAction: refused run, FleetQ Bridge not connected', [
+            'agent_id' => $agent->id,
+            'team_id' => $teamId,
+            'provider' => $provider,
+        ]);
+
+        return BridgeNotConnectedException::notConnected()->getMessage();
     }
 
     /**

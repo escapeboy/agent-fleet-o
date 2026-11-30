@@ -7,10 +7,12 @@ use App\Http\Middleware\BypassAuth;
 use App\Http\Middleware\EnsureTermsAccepted;
 use App\Http\Middleware\NegotiateMarkdown;
 use App\Http\Middleware\ResolveWebsiteByDomain;
+use App\Http\Middleware\RestrictSentryFixTokens;
 use App\Http\Middleware\SecurityHeaders;
 use App\Http\Middleware\SentryContextWebMiddleware;
 use App\Http\Middleware\SetCurrentTeam;
 use App\Http\Middleware\SetPostgresRlsContext;
+use App\Infrastructure\AI\Exceptions\BridgeNotConnectedException;
 use App\Infrastructure\AI\Exceptions\VpsLocalAgentException;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
@@ -81,6 +83,7 @@ $app = Application::configure(basePath: dirname(__DIR__))
         $middleware->appendToGroup('web', SentryContextWebMiddleware::class);
         $middleware->appendToGroup('api', ApplyTenantTracer::class);
         $middleware->appendToGroup('api', SentryContextWebMiddleware::class);
+        $middleware->appendToGroup('api', RestrictSentryFixTokens::class);
         $middleware->statefulApi();
         $middleware->alias([
             'scope' => CheckToken::class,
@@ -94,9 +97,11 @@ $app = Application::configure(basePath: dirname(__DIR__))
         // OAuthServerException: legit 401 to unauthenticated MCP probers.
         // VpsLocalAgentException::concurrencyCapReached: business-as-usual
         // throttling — FallbackAiGateway routes to the next provider.
+        // BridgeNotConnectedException: a missing bridge is a user setup state, not a defect.
         $exceptions->dontReport([
             OAuthServerException::class,
             VpsLocalAgentException::class,
+            BridgeNotConnectedException::class,
             CommandNotFoundException::class,
         ]);
 
@@ -152,7 +157,8 @@ $app = Application::configure(basePath: dirname(__DIR__))
                 $response['errors'] = $e->errors();
             }
 
-            return response()->json($response, $status);
+            // Keep the exception's own headers (e.g. Retry-After / X-RateLimit-* on 429).
+            return response()->json($response, $status, $e instanceof HttpExceptionInterface ? $e->getHeaders() : []);
         });
     })->create();
 

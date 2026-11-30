@@ -7,6 +7,7 @@ use App\Domain\Agent\Actions\DryRunAgentAction;
 use App\Domain\Agent\Actions\ExportAgentWorkspaceAction;
 use App\Domain\Agent\Actions\RecordAgentConfigRevisionAction;
 use App\Domain\Agent\DTOs\AgentHeartbeatTask;
+use App\Domain\Agent\DTOs\CommandRule;
 use App\Domain\Agent\Enums\AgentEnvironment;
 use App\Domain\Agent\Enums\AgentStatus;
 use App\Domain\Agent\Enums\FeedbackRating;
@@ -21,6 +22,7 @@ use App\Domain\AgentChatProtocol\Actions\PublishAgentManifestAction;
 use App\Domain\AgentChatProtocol\Actions\RevokeAgentManifestAction;
 use App\Domain\AgentChatProtocol\Actions\RotateAgentChatSecretAction;
 use App\Domain\AgentChatProtocol\Enums\AgentChatVisibility;
+use App\Domain\Bridge\Services\BridgeRouter;
 use App\Domain\Budget\Services\CostCalculator;
 use App\Domain\GitRepository\Models\GitRepository;
 use App\Domain\Knowledge\Models\KnowledgeBase;
@@ -31,6 +33,7 @@ use App\Domain\Tool\Enums\ToolApprovalMode;
 use App\Domain\Tool\Models\Tool;
 use App\Domain\Tool\Models\ToolSearchLog;
 use App\Infrastructure\AI\Enums\ReasoningEffort;
+use App\Infrastructure\AI\Exceptions\BridgeNotConnectedException;
 use App\Infrastructure\AI\Services\ProviderResolver;
 use App\Support\LlmDefaults;
 use Cron\CronExpression;
@@ -64,6 +67,9 @@ class AgentDetailPage extends Component
     public string $editModel = '';
 
     public ?int $editBudgetCap = null;
+
+    /** '' = lifetime cap, 'daily' or 'monthly' = cap resets at the UTC day/month start. */
+    public string $editBudgetPeriod = '';
 
     public ?int $editMaxCreditsPerCall = null;
 
@@ -110,6 +116,9 @@ class AgentDetailPage extends Component
     public bool $editUseToolSearch = false;
 
     public int $editToolSearchTopK = 5;
+
+    /** Shell command rules, one "allow|ask|block: prefix" per line. */
+    public string $editCommandRules = '';
 
     /** @var array<string> */
     public array $editKnowledgeBaseIds = [];
@@ -268,6 +277,7 @@ class AgentDetailPage extends Component
         $this->editProvider = $this->agent->provider;
         $this->editModel = $this->agent->model;
         $this->editBudgetCap = $this->agent->budget_cap_credits;
+        $this->editBudgetPeriod = $this->agent->budget_period ?? '';
         $this->editMaxCreditsPerCall = Schema::hasColumn('agents', 'max_credits_per_call')
             ? $this->agent->max_credits_per_call
             : null;
@@ -292,6 +302,10 @@ class AgentDetailPage extends Component
         $this->editReasoningEffort = $this->agent->config['reasoning_effort'] ?? 'none';
         $this->editUseToolSearch = (bool) ($this->agent->config['use_tool_search'] ?? false);
         $this->editToolSearchTopK = (int) ($this->agent->config['tool_search_top_k'] ?? 5);
+        $this->editCommandRules = implode("\n", array_map(
+            fn (CommandRule $rule): string => $rule->toLine(),
+            CommandRule::listFromConfig($this->agent->config),
+        ));
         $this->editKnowledgeBaseIds = $this->agent->knowledgeBases()->pluck('knowledge_bases.id')->map(fn ($id) => (string) $id)->toArray();
         $this->editEvaluationEnabled = (bool) $this->agent->evaluation_enabled;
         $this->editEvaluationSampleRate = $this->agent->evaluation_sample_rate;
@@ -357,9 +371,41 @@ class AgentDetailPage extends Component
             'editReasoningEffort' => ['nullable', Rule::enum(ReasoningEffort::class)],
             'editUseToolSearch' => ['nullable', 'boolean'],
             'editToolSearchTopK' => ['nullable', 'integer', 'min:1', 'max:20'],
+            'editBudgetPeriod' => 'nullable|in:daily,monthly',
         ]);
 
+        $commandRules = [];
+        $lineNumber = 0;
+        foreach (preg_split('/\r\n|\r|\n/', $this->editCommandRules) ?: [] as $line) {
+            $lineNumber++;
+            $line = trim($line);
+            if ($line === '') {
+                continue;
+            }
+            try {
+                $commandRules[] = CommandRule::fromLine($line);
+            } catch (\InvalidArgumentException $e) {
+                $this->addError('editCommandRules', "Line {$lineNumber}: ".$e->getMessage());
+
+                return;
+            }
+        }
+        if (count($commandRules) > 100) {
+            $this->addError('editCommandRules', 'At most 100 command rules are allowed.');
+
+            return;
+        }
+
         $config = $this->agent->config ?? [];
+
+        $ruleArrays = array_map(fn (CommandRule $rule): array => $rule->toArray(), $commandRules);
+        $defaultArrays = array_map(fn (CommandRule $rule): array => $rule->toArray(), CommandRule::defaults());
+        if ($ruleArrays === $defaultArrays) {
+            unset($config['command_rules']);
+        } else {
+            $config['command_rules'] = $ruleArrays;
+        }
+
         $filteredChain = array_filter(
             $this->editFallbackChain,
             fn ($entry) => ! empty($entry['provider']) && ! empty($entry['model']),
@@ -446,6 +492,7 @@ class AgentDetailPage extends Component
             'provider' => $this->editProvider,
             'model' => $this->editModel,
             'budget_cap_credits' => $this->editBudgetCap,
+            'budget_period' => $this->editBudgetPeriod ?: null,
             'tool_profile' => $this->editToolProfile ?: null,
             // max_credits_per_call only applied when the cloud column exists.
         ];
@@ -925,6 +972,10 @@ class AgentDetailPage extends Component
             ->avg('llm_steps_count') ?? 0;
 
         $teamId = auth()->user()->current_team_id;
+
+        $bridgeOffline = BridgeNotConnectedException::usesBridge($resolvedProvider['provider'])
+            && app(BridgeRouter::class)->activeConnections((string) $teamId)->isEmpty();
+
         $availableGitRepositories = GitRepository::where('team_id', $teamId)
             ->where('status', 'active')
             ->orderBy('name')
@@ -967,6 +1018,8 @@ class AgentDetailPage extends Component
             'availableKnowledgeBases' => $availableKnowledgeBases,
             'hooks' => $hooks,
             'recentToolSearches' => $recentToolSearches,
+            'bridgeOffline' => $bridgeOffline,
+            'bridgeDownloadUrl' => BridgeNotConnectedException::DOWNLOAD_URL,
         ])->layout('layouts.app', ['header' => $this->agent->name]);
     }
 }
