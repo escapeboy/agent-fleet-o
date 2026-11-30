@@ -2,6 +2,145 @@
 
 All notable changes to Agent Fleet Community Edition are documented here.
 
+## [1.28.0] - 2026-11-30
+
+Almost six months of work (312 commits) since 1.27.0: Claude Code agents became
+a governed, resumable runtime; budgets, approvals and audit gained the controls
+teams asked for; MCP moved to the 2026-07-28 spec with OAuth scopes and per-tool
+rules; and agents can now talk to outside peers over A2A.
+
+### Added — Claude Code agents
+
+- **Permission rules** — agents launch with `--permission-mode dontAsk` and a
+  per-agent allow list; Allow / Ask / Block command rules match by the longest
+  word prefix.
+- **Scoped MCP config** — a Claude Code crew member's `--mcp-config` contains
+  only the tools that member is allowed to use.
+- **Session resume** — the same crew task resumes its earlier `claude` session
+  instead of starting over.
+- **Honest results** — an `is_error` result or a reached usage limit fails the
+  step, and `permission_denials` from the result are surfaced.
+- **Audit detail** — built-in tool calls, the program of each Bash call, and
+  files changed through the shell are recorded in the run's audit entry.
+
+### Added — Budgets, approvals and audit
+
+- **Per-agent budget caps** — daily or monthly limits that reset at the start of
+  the period, plus a **team-wide cost limit** shared by all agents and crews.
+- **Unknown-price guard** — a budget can block usage of models with no known
+  price.
+- **Crew jobs honour the kill switch and budget caps**; crew pause really stops
+  dispatch, and resume continues the existing tasks.
+- **One-click approvals from Slack and Telegram**, approve with edited
+  arguments, and the Reject confirmation shown inside the card being rejected.
+- **Audit**: every write MCP tool call is attributed to the person whose token
+  made it; a tamper-evident hash chain; export the filtered trail as CSV or
+  OCSF JSON; stream entries to a SIEM via the `audit.entry.created` webhook.
+- **Agent policies as code** — download a policy as YAML and create or update
+  one from YAML.
+- **Personal-data masking** — a per-team setting masks emails, IBANs and card
+  numbers.
+
+### Added — MCP and agent interop
+
+- **MCP spec 2026-07-28** dual-format support; the approval gate moved to MRTR
+  (SEP-2322).
+- **Per-tool Allow / Ask / Deny rules** for every MCP tool.
+- **Export a workflow as an MCP server** another client can call.
+- **A2A** — serve A2A so external peers can talk to FleetQ agents, and dispatch
+  to outside A2A agents (`message/send`, `tasks/get`).
+- **Remote MCP tools** fall back to SSE only when the server does not speak
+  Streamable HTTP.
+- **13 new MCP tools and 31 compact actions** closing audited coverage gaps;
+  the real tool count is shown everywhere from `McpToolCatalog`.
+- **Public MCP tool catalog** at `/mcp-tools`.
+
+### Added — Workflows, crews and agents
+
+- **Workflow version history** — the graph of every published version is kept.
+- **Flowise importer** with a migration guide.
+- **Crew org chart** with inherited goals.
+- **Crash recovery** — `tasks:recover-stuck` finds and resumes stuck crew tasks;
+  final crew QA retries when QA throws.
+- **Six ready-made agent templates** for business teams and a public
+  `/templates` gallery.
+- **Agent sessions** — fork a session at a point in its event log; sessions are
+  created through the experiment lifecycle and an MCP start tool.
+- **`update_plan`** built-in planning tool for agents.
+
+### Added — Evaluation, routing and memory
+
+- **Decision-model eval harness** with baselines, isolated latency and separate
+  next-tool vs. domain-routing datasets; usable from a workflow node, skill type
+  and MCP tool.
+- **Agent-level prompt optimisation gated by evals**, and an eval gate on agent
+  config changes.
+- **Eval-grounded model routing** (shadow mode) with a savings-vs-flagship
+  metric, health-weighted provider routing and sampled shadow traffic.
+- **Persona-driven conversation simulation** and parallel dataset replay.
+- **Memory**: two-path retrieval with relevance tiers, a GDPR erasure cascade,
+  team-aware (BYOK) embeddings and a retrieval benchmark.
+
+### Added — Sandboxes and builds
+
+- **Modal Sandboxes driver** for isolated agent execution.
+- **Warm build sandbox** — clone once, fetch plus a worktree per run, a
+  Landlock write-jail, best-of-N candidates and a debug executor that opens a
+  draft PR (flag-gated per team).
+
+### Added — Other
+
+- **Chatbot**: semantic answer cache for standalone questions; Telegram group
+  chats, `/start`, and per-answer 👍/👎 voting with an optional comment.
+- **Agent-readiness discovery** surface and markdown content negotiation.
+- **Security**: tool-output scan, MCP definition pinning, secret redaction before
+  persist, and an EU AI Act report.
+- **Per-team feature switches** and runtime feature flags (Pennant) with MCP
+  tools.
+- **Bridge**: offline warning before a local-model agent runs, and the model
+  dropdown filled from discovered endpoints.
+- **Comparison pages** (LangGraph, CrewAI, n8n, Dify, Flowise, Microsoft Agent
+  365, agent control planes) and new use-case pages.
+- **API**: a separate, higher per-minute rate limit for automation tokens.
+
+### Changed
+
+- Current Claude models (Fable 5.1, Opus 5.5, Sonnet 5.5, Haiku 5.5) are priced
+  and resolved from the catalog; effort is passed to Claude 5.x models; the
+  platform default model comes from the catalog.
+- Billing: cache reads and writes are billed correctly on streamed and
+  non-streamed calls, 1h cache writes at the 1h rate, and Haiku 5.5 prompts over
+  100K tokens at the long-context rate.
+- Artifact builds wait out provider rate limits instead of failing the task.
+- UI actions that the current state does not allow are hidden or disabled.
+- The footer and docs show the real licence (AGPL-3.0).
+
+### Security
+
+- MCP OAuth tokens need the `mcp:use` scope on `/mcp` and `/mcp/full`, with a
+  `WWW-Authenticate` `insufficient_scope` challenge on the 403.
+- Agent-raised proposals no longer slip past the self-approval guard;
+  `pr.require_approval` is enforced at merge.
+- Values rendered inside Alpine/Livewire expressions are escaped.
+- `trustProxies('*')` no longer collapses every visitor onto one IP.
+- MCP tenant-isolation, XSS and dependency CVE fixes from a system scan.
+- Sentry events use an allowlist scrubber with no request bodies, breadcrumbs or
+  frame variables.
+
+### Fixed
+
+- Team-scoped memories were never stored (a swallowed TypeError on a null
+  `agent_id`); BYOK semantic retrieval was dead because query embeddings were
+  not team-aware.
+- Nine MCP tools (bridge, metrics, Langfuse) crashed on a missing request method.
+- Clear invalid-argument errors for empty or malformed UUID arguments in MCP.
+- Bridge registration no longer returns 500 for users without a team.
+- Retired model ids and 4xx errors no longer open the provider circuit breaker.
+- Signal ingest strips NUL characters and invalid UTF-8 from webhook payloads.
+- WebAuthn credential fields are sent as standard base64.
+- Apple Sign In no longer fails with 419 on the form_post callback.
+- The `failed_jobs` table is pruned on a schedule.
+
 ## [1.27.0] - 2026-06-09
 
 Three weeks of work (268 commits) that closed the long-standing UI-gap backlog —
