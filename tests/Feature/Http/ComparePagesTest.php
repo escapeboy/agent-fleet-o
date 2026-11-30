@@ -13,7 +13,7 @@ class ComparePagesTest extends TestCase
 {
     // No RefreshDatabase — every page under test is a pure render.
 
-    private const SLUGS = ['langgraph', 'crewai', 'n8n', 'dify', 'flowise', 'microsoft-agent-365', 'ai-agent-control-planes'];
+    private const SLUGS = ['langgraph', 'crewai', 'n8n', 'dify', 'flowise', 'openlegion', 'microsoft-agent-365', 'ai-agent-control-planes'];
 
     protected function setUp(): void
     {
@@ -33,6 +33,7 @@ class ComparePagesTest extends TestCase
             'n8n' => ['n8n'],
             'dify' => ['dify'],
             'flowise' => ['flowise'],
+            'openlegion' => ['openlegion'],
             'microsoft-agent-365' => ['microsoft-agent-365'],
             'ai-agent-control-planes' => ['ai-agent-control-planes'],
         ];
@@ -83,6 +84,34 @@ class ComparePagesTest extends TestCase
 
         $this->assertSame(3, substr_count($html, '<th scope="col"'));
         $this->assertStringContainsString('When LangGraph is the better fit', $html);
+    }
+
+    public function test_openlegion_page_states_only_checked_facts(): void
+    {
+        $response = $this->get('/compare/openlegion')->assertOk();
+        $html = $response->getContent();
+
+        $this->assertSame(3, substr_count($html, '<th scope="col"'));
+        $response->assertSee('When OpenLegion is the better fit');
+
+        $table = config('comparisons.openlegion.table');
+        $this->assertIsArray($table);
+        $this->assertCount(8, $table);
+        foreach ($table as $row) {
+            $this->assertSame('See their docs', $row['tool']);
+        }
+
+        $this->assertNull(config('comparisons.openlegion.notice'));
+        $response->assertDontSee('data-compare-notice', false);
+
+        $this->assertSame(1, preg_match('#<main[^>]*>(.*)</main>#s', $html, $m));
+        $text = html_entity_decode(strip_tags($m[1]), ENT_QUOTES | ENT_HTML5);
+
+        $this->assertDoesNotMatchRegularExpression('/[$€£]\s?\d/u', $text);
+        foreach (['PolyForm', 'microVM', 'vault'] as $unchecked) {
+            $this->assertStringNotContainsStringIgnoringCase($unchecked, $text);
+        }
+        $this->assertStringContainsString('AGPL-3.0', $text);
     }
 
     public function test_microsoft_agent_365_page_states_no_competitor_prices(): void
