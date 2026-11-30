@@ -73,7 +73,7 @@ class SimulationRunTest extends TestCase
         {
             public function __construct() {}
 
-            public function execute(Agent $agent, array $input, string $teamId, string $userId, ?string $experimentId = null, ?Project $project = null, ?string $stepId = null, ?array $allowedToolIds = null, ?int $maxStepsOverride = null): array
+            public function execute(Agent $agent, array $input, string $teamId, string $userId, ?string $experimentId = null, ?Project $project = null, ?string $stepId = null, ?array $allowedToolIds = null, ?int $maxStepsOverride = null, ?string $triggeredByUserId = null): array
             {
                 return ['output' => ['result' => 'reply to: '.($input['message'] ?? '')]];
             }
