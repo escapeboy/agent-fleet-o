@@ -651,6 +651,7 @@ class AgentDetailPage extends Component
             $this->agent->id,
             $this->agent->team_id,
             $definition['prompt'],
+            auth()->id(),
         );
 
         session()->flash('message', 'Heartbeat dispatched.');
@@ -908,6 +909,7 @@ class AgentDetailPage extends Component
         $tools = $this->agent->tools()->get();
 
         $executions = AgentExecution::where('agent_id', $this->agent->id)
+            ->with('triggeredBy:id,name')
             ->orderByDesc('created_at')
             ->limit(20)
             ->get();

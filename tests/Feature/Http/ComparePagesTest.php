@@ -13,7 +13,7 @@ class ComparePagesTest extends TestCase
 {
     // No RefreshDatabase — every page under test is a pure render.
 
-    private const SLUGS = ['langgraph', 'crewai', 'n8n', 'dify', 'flowise', 'microsoft-agent-365', 'crewform', 'ai-agent-control-planes'];
+    private const SLUGS = ['langgraph', 'crewai', 'n8n', 'dify', 'flowise', 'microsoft-agent-365', 'crewform', 'openhands', 'ai-agent-control-planes'];
 
     protected function setUp(): void
     {
@@ -35,6 +35,7 @@ class ComparePagesTest extends TestCase
             'flowise' => ['flowise'],
             'microsoft-agent-365' => ['microsoft-agent-365'],
             'crewform' => ['crewform'],
+            'openhands' => ['openhands'],
             'ai-agent-control-planes' => ['ai-agent-control-planes'],
         ];
     }
@@ -139,6 +140,36 @@ class ComparePagesTest extends TestCase
         foreach ($table as $row) {
             $this->assertSame('See their docs', $row['tool']);
         }
+    }
+
+    public function test_openhands_page_renders_h1_table_and_states_no_prices(): void
+    {
+        $h1 = config('comparisons.openhands.h1');
+        $this->assertIsString($h1);
+
+        $response = $this->get('/compare/openhands');
+        $response->assertOk();
+        $html = $response->getContent();
+        $this->assertIsString($html);
+
+        $this->assertMatchesRegularExpression(
+            '#<h1[^>]*>\s*'.preg_quote(e($h1), '#').'\s*</h1>#',
+            $html,
+        );
+        $response->assertSee('When OpenHands is the better fit');
+        $this->assertSame(3, substr_count($html, '<th scope="col"'));
+
+        $table = config('comparisons.openhands.table');
+        $this->assertIsArray($table);
+        $this->assertCount(8, $table);
+        foreach ($table as $row) {
+            $this->assertSame('See their docs', $row['tool']);
+        }
+
+        $this->assertSame(1, preg_match('#<main[^>]*>(.*)</main>#s', $html, $m));
+        $text = html_entity_decode(strip_tags($m[1]), ENT_QUOTES | ENT_HTML5);
+        $this->assertDoesNotMatchRegularExpression('/[$€£]\s?\d/u', $text);
+        $this->assertDoesNotMatchRegularExpression('/\bper[\s-](user|seat|month)\b/iu', $text);
     }
 
     public function test_flowise_page_links_to_flowise_migration_steps(): void

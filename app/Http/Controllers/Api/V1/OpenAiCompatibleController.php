@@ -322,6 +322,7 @@ class OpenAiCompatibleController extends Controller
             ],
             teamId: $executionTeamId,
             userId: $user->id,
+            triggeredByUserId: $user->id,
         );
 
         // A run that produced no model answer is an error, not an empty "stop":
