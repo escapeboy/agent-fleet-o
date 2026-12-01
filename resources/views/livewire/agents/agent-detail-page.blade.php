@@ -81,6 +81,15 @@
                         hint="Leave empty for unlimited" />
                 </div>
 
+                <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <x-form-select wire:model="editBudgetPeriod" label="Budget Period" hint="When the budget cap resets"
+                        :error="$errors->first('editBudgetPeriod')">
+                        <option value="">Lifetime</option>
+                        <option value="daily">Daily (UTC)</option>
+                        <option value="monthly">Monthly (UTC)</option>
+                    </x-form-select>
+                </div>
+
                 @if(\Illuminate\Support\Facades\Schema::hasColumn('agents', 'max_credits_per_call'))
                 <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <x-form-input wire:model.number="editMaxCreditsPerCall" label="Max credits per call (override)" type="number" min="1"
@@ -515,6 +524,9 @@
             <div class="rounded-xl border border-gray-200 bg-white p-4">
                 <div class="text-2xl font-bold text-gray-900">{{ $agent->budget_cap_credits ? number_format($agent->budgetRemainingCredits()) : 'Unlimited' }}</div>
                 <div class="text-sm text-gray-500">Budget Remaining</div>
+                @if($agent->resetsAt() !== null)
+                    <div class="text-xs text-gray-400" title="{{ $agent->resetsAt()->toIso8601String() }}">Resets {{ $agent->resetsAt()->diffForHumans() }}</div>
+                @endif
             </div>
         </div>
 

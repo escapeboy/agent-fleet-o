@@ -385,8 +385,12 @@ class McpStdioClient
     private function writeJsonRpc(mixed $stdin, array $message): void
     {
         $line = json_encode($message, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)."\n";
-        fwrite($stdin, $line);
-        fflush($stdin);
+        // A server that already exited has closed its stdin: the write fails with EPIPE, which PHP
+        // reports as a notice. Surface it as the protocol failure it is instead of a notice.
+        $written = @fwrite($stdin, $line);
+        if ($written === false || $written < strlen($line) || ! @fflush($stdin)) {
+            throw new \RuntimeException('McpStdioClient: failed to write to the MCP server (the process closed its stdin).');
+        }
     }
 
     /**
