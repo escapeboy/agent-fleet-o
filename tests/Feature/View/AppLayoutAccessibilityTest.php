@@ -23,7 +23,7 @@ class AppLayoutAccessibilityTest extends TestCase
     private function actAsTeamUser(): void
     {
         $user = User::factory()->create();
-        $team = Team::create(['name' => 'T', 'slug' => 't', 'owner_id' => $user->id, 'settings' => []]);
+        $team = Team::factory()->create(['owner_id' => $user->id]);
         $user->update(['current_team_id' => $team->id]);
         $team->users()->attach($user, ['role' => 'owner']);
         $this->actingAs($user);
