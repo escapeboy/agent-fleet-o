@@ -117,6 +117,15 @@
                             <span class="ml-2 text-xs text-gray-500">
                                 Last used {{ $token->last_used_at ? $token->last_used_at->diffForHumans() : 'never' }}
                             </span>
+                            <span class="ml-2 text-xs {{ $token->expires_at && $token->expires_at->isPast() ? 'text-red-600' : 'text-gray-500' }}">
+                                @if($token->expires_at === null)
+                                    Never expires
+                                @elseif($token->expires_at->isPast())
+                                    Expired {{ $token->expires_at->toFormattedDateString() }}
+                                @else
+                                    Expires {{ $token->expires_at->toFormattedDateString() }}
+                                @endif
+                            </span>
                         </div>
                         <button
                             wire:click="revokeApiToken({{ $token->id }})"
@@ -136,6 +145,23 @@
                 <x-form-input wire:model="tokenName" label="Token Name" type="text" placeholder="e.g. CI/CD Pipeline"
                     :error="$errors->first('tokenName')" />
             </div>
+            <div class="w-40">
+                <x-form-select wire:model.live="tokenLifetime" label="Expiration">
+                    <option value="7">7 days</option>
+                    <option value="30">30 days</option>
+                    <option value="90">90 days</option>
+                    <option value="365">365 days</option>
+                    <option value="custom">Custom</option>
+                    <option value="never">Never</option>
+                </x-form-select>
+                @error('tokenLifetime') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+            </div>
+            @if($tokenLifetime === 'custom')
+                <div class="w-32">
+                    <x-form-input wire:model="tokenCustomDays" label="Days" type="number" min="1"
+                        :error="$errors->first('tokenCustomDays')" />
+                </div>
+            @endif
             <button wire:click="createApiToken" class="rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-primary-700">
                 Create Token
             </button>

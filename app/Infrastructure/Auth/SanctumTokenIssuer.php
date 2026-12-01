@@ -2,6 +2,7 @@
 
 namespace App\Infrastructure\Auth;
 
+use Carbon\CarbonInterface;
 use DateTimeInterface;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
@@ -16,6 +17,20 @@ use Laravel\Sanctum\PersonalAccessToken;
  */
 class SanctumTokenIssuer
 {
+    /** Default lifetime for API/UI tokens when the user picks none. */
+    public const DEFAULT_TTL_DAYS = 30;
+
+    /** Upper bound for a chosen lifetime (guards against date overflow). */
+    public const MAX_TTL_DAYS = 3650;
+
+    /**
+     * Expiry timestamp for a lifetime in days; null means the token never expires.
+     */
+    public static function expiresAtFromDays(?int $days): ?CarbonInterface
+    {
+        return $days === null ? null : now()->addDays($days);
+    }
+
     public static function create(
         Model $user,
         string $name,
