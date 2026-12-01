@@ -394,6 +394,70 @@ return [
         ],
     ],
 
+    'crewform' => [
+        'tool_name' => 'CrewForm',
+        'meta_title' => 'FleetQ vs CrewForm: a CrewForm alternative compared',
+        'meta_description' => 'FleetQ vs CrewForm: compare a self-hosted agent control plane with approvals, budget caps, audit trail and an MCP server to a platform for agent teams.',
+        'keywords' => 'crewform alternative, crewform vs fleetq, fleetq vs crewform, ai agent teams, self-hosted ai agents, ai agent approvals',
+        'h1' => 'FleetQ vs CrewForm: governing teams of AI agents in production',
+        'intro' => [
+            'CrewForm is an open-source platform for building and running teams of AI agents. FleetQ is a self-hosted control plane for running AI agents in production: every run gets an approval inbox, a budget, an audit trail and access through an MCP server, and it works with the model providers and local agents you choose.',
+            'If you are looking for a CrewForm alternative, this page explains what FleetQ covers and where each tool fits. CrewForm\'s own docs describe its current features, licence and pricing best, so read them alongside this page.',
+        ],
+        // Optional dated notice shown under the intro. Left empty on purpose:
+        // the owner sets a dated line here only after checking CrewForm's
+        // own repository and site on that date.
+        'notice' => null,
+        'short_answer' => [
+            'pick_tool' => 'Pick CrewForm if its way of building and running agent teams matches how your team works, and its docs show the features you need today.',
+            'pick_fleetq' => 'Pick FleetQ if you need the operational layer around agents: an approval inbox with SLAs and escalation, hard budget limits with auto-pause, a full activity log, bring-your-own keys, local Codex and Claude Code agents and an MCP server, all self-hosted under AGPL-3.0.',
+        ],
+        'table' => $table(),
+        'together' => null,
+        'sections' => [
+            [
+                'heading' => 'Where they differ',
+                'paragraphs' => [
+                    'Both tools deal with teams of agents, but FleetQ starts from the questions that come up once agents touch real systems: who may run them, what they may spend, which of their actions need a person to sign off and how you can audit what happened later. FleetQ treats those as first-class features instead of things you add later.',
+                    'FleetQ also ships its own agents, crews with roles and goals, and a visual workflow builder with branching, loops and human tasks. Signals from webhooks, email, RSS and chat tools can start a run, and results go out by email, Slack, Telegram or webhook.',
+                ],
+            ],
+            [
+                'heading' => 'Approvals and budgets you can rely on',
+                'paragraphs' => [
+                    'Risky actions wait in an approval inbox with SLA enforcement and escalation when nobody answers in time. FleetQ can post each new approval to your team\'s own Slack or Telegram channel with Approve and Reject links. The approval window is configurable, and when nobody decides within it, each tool\'s timeout action (deny, skip or allow) sets what happens next, so you choose how strict every tool should be.',
+                    'Spend is reserved and settled against a credit ledger with pessimistic locks, so a runaway loop pauses itself instead of draining your provider account, and projects can carry their own budget caps. Every change is written to an activity log that you can search and filter.',
+                ],
+            ],
+            [
+                'heading' => 'Models, local agents and MCP',
+                'paragraphs' => [
+                    'You bring your own keys for Anthropic, OpenAI and Google, or point agents at local models through Ollama, LM Studio or vLLM. Codex and Claude Code can also run as local execution backends, which keeps prototyping at zero API cost. The REST API and the built-in MCP server over HTTP/SSE and stdio let scripts, IDE assistants and other agents start runs and read results, while the same approval, budget and audit rules apply to every call.',
+                ],
+            ],
+            [
+                'heading' => 'How to choose',
+                'paragraphs' => [
+                    'Start from what must be true before your agents can run unattended. If you need reviewers, operators and finance to trust what agents do, a control plane with approvals, budgets and audit built in saves you from building that layer yourself. The FleetQ Community Edition is free to self-host with Docker Compose, and FleetQ Cloud is free to start with paid tiers. This table only lists what we could confirm for FleetQ, so check the CrewForm docs for its current features, licence and pricing.',
+                ],
+            ],
+        ],
+        'faqs' => [
+            [
+                'question' => 'Is FleetQ a CrewForm alternative?',
+                'answer' => 'For teams that want to run agents in production on their own servers, yes. FleetQ has agents, crews and visual workflows, built around an approval inbox, budget limits with auto-pause, an activity log and an MCP server.',
+            ],
+            [
+                'question' => 'What happens when nobody answers an approval in FleetQ?',
+                'answer' => 'Overdue approvals are escalated under SLA rules. If nobody decides within the configured approval window, the tool\'s timeout action applies: deny or skip means the call does not run, and allow approves it automatically unless an agent policy asked for a human.',
+            ],
+            [
+                'question' => 'Can I self-host FleetQ?',
+                'answer' => 'Yes. The FleetQ Community Edition is AGPL-3.0 licensed and runs on your own servers with Docker Compose, free of charge.',
+            ],
+        ],
+    ],
+
     'ai-agent-control-planes' => [
         'tool_name' => 'Paperclip, Boomi and Speakeasy',
         'tools' => ['Paperclip', 'Boomi', 'Speakeasy'],

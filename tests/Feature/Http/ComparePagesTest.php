@@ -13,7 +13,7 @@ class ComparePagesTest extends TestCase
 {
     // No RefreshDatabase — every page under test is a pure render.
 
-    private const SLUGS = ['langgraph', 'crewai', 'n8n', 'dify', 'flowise', 'microsoft-agent-365', 'ai-agent-control-planes'];
+    private const SLUGS = ['langgraph', 'crewai', 'n8n', 'dify', 'flowise', 'microsoft-agent-365', 'crewform', 'ai-agent-control-planes'];
 
     protected function setUp(): void
     {
@@ -34,6 +34,7 @@ class ComparePagesTest extends TestCase
             'dify' => ['dify'],
             'flowise' => ['flowise'],
             'microsoft-agent-365' => ['microsoft-agent-365'],
+            'crewform' => ['crewform'],
             'ai-agent-control-planes' => ['ai-agent-control-planes'],
         ];
     }
@@ -114,6 +115,30 @@ class ComparePagesTest extends TestCase
         $this->assertStringContainsString('Telegram', $html);
         $this->assertStringContainsString('Approve', $html);
         $this->assertStringNotContainsStringIgnoringCase('one-click', $html);
+    }
+
+    public function test_crewform_page_states_no_competitor_prices_and_keeps_two_column_table(): void
+    {
+        $html = $this->get('/compare/crewform')->assertOk()->getContent();
+
+        $this->assertSame(1, preg_match('#<main[^>]*>(.*)</main>#s', $html, $m));
+        $text = html_entity_decode(strip_tags($m[1]), ENT_QUOTES | ENT_HTML5);
+
+        $this->assertDoesNotMatchRegularExpression('/[$€£]\s?\d/u', $text);
+        $this->assertSame(3, substr_count($html, '<th scope="col"'));
+        $this->assertStringContainsString('When CrewForm is the better fit', $html);
+        $this->assertStringContainsString('Claude Code', $text);
+        $this->assertStringContainsString('Codex', $text);
+        $this->assertStringContainsString('approval window', $text);
+        $this->assertStringNotContainsStringIgnoringCase('never time out', $text);
+        $this->assertStringNotContainsStringIgnoringCase('never expire', $text);
+
+        $table = config('comparisons.crewform.table');
+        $this->assertIsArray($table);
+        $this->assertCount(8, $table);
+        foreach ($table as $row) {
+            $this->assertSame('See their docs', $row['tool']);
+        }
     }
 
     public function test_flowise_page_links_to_flowise_migration_steps(): void
