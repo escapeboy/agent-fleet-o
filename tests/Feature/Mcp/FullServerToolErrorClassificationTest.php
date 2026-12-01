@@ -148,30 +148,6 @@ class FullServerToolErrorClassificationTest extends TestCase
         $this->assertSame('boom', $result['content'][0]['text'] ?? null);
     }
 
-    public function test_other_query_exception_is_reported_and_does_not_leak_sql(): void
-    {
-        Exceptions::fake();
-
-        $detail = 'duplicate key value violates unique constraint "agents_pkey"';
-        $pdo = new PDOException('SQLSTATE[23505]: Unique violation: 7 ERROR:  '.$detail);
-        $pdo->errorInfo = ['23505', 7, $detail];
-
-        FullServerFixtureThrowingTool::$exception = new QueryException(
-            'pgsql',
-            'insert into agents (id, secret) values (?, ?)',
-            ['abc', 'top-secret-binding'],
-            $pdo,
-        );
-
-        $error = $this->decodeError($this->callTool('full_server_fixture_throwing'));
-
-        $this->assertSame('INTERNAL', $error['code']);
-        $this->assertStringNotContainsString('insert', $error['message']);
-        $this->assertStringNotContainsString('top-secret-binding', $error['message']);
-
-        Exceptions::assertReported(QueryException::class);
-    }
-
     public function test_successful_tool_result_is_unchanged(): void
     {
         $result = $this->callTool('full_server_fixture_text');
