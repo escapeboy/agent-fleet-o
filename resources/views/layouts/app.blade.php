@@ -55,6 +55,9 @@
     </script>
 </head>
 <body class="bg-(--color-surface-alt) font-sans antialiased text-(--color-on-surface)">
+    <a href="#main-content" class="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-lg focus:bg-primary-600 focus:px-4 focus:py-2 focus:text-white focus:shadow-lg">
+        Skip to main content
+    </a>
     <x-analytics.banner />
     {{-- Offline banner — shown when device loses connectivity --}}
     <div x-data="networkStatus" x-show="!isOnline"
@@ -65,7 +68,7 @@
         <i class="fa-solid fa-triangle-exclamation text-base shrink-0"></i>
         You're offline — some features are unavailable. Changes will sync when you reconnect.
     </div>
-    <div class="flex h-screen overflow-hidden" x-data="{ sidebarOpen: false, nav: null }" @keydown.escape.window="sidebarOpen = false; nav = null">
+    <div class="flex h-dvh overflow-hidden" x-data="{ sidebarOpen: false, nav: null }" @keydown.escape.window="sidebarOpen = false; nav = null">
         {{-- Mobile overlay backdrop --}}
         <div x-show="sidebarOpen"
              x-transition:enter="transition-opacity ease-linear duration-200"
@@ -176,7 +179,7 @@
             @endselfhosted
 
             {{-- Page Content --}}
-            <main data-theme-scope class="flex-1 overflow-y-auto p-4 lg:p-6">
+            <main id="main-content" tabindex="-1" data-theme-scope class="flex-1 overflow-y-auto p-4 focus:outline-none lg:p-6">
                 <x-page-help />
                 {{ $slot }}
             </main>
