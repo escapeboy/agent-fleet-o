@@ -17,7 +17,7 @@ class OpenAiCompatibleControllerTest extends ApiTestCase
 {
     private function createAgent(array $overrides = []): Agent
     {
-        return Agent::create(array_merge([
+        return Agent::create(array_merge([ // @phpstan-ignore argument.type
             'team_id' => $this->team->id,
             'name' => 'Test Agent',
             'slug' => 'test-agent',
@@ -37,7 +37,7 @@ class OpenAiCompatibleControllerTest extends ApiTestCase
         $coordinator = $this->createAgent(['slug' => 'crew-coord-'.uniqid()]);
         $qa = $this->createAgent(['slug' => 'crew-qa-'.uniqid()]);
 
-        return Crew::create(array_merge([
+        return Crew::create(array_merge([ // @phpstan-ignore argument.type
             'team_id' => $this->team->id,
             'user_id' => $this->user->id,
             'coordinator_agent_id' => $coordinator->id,
@@ -269,6 +269,54 @@ class OpenAiCompatibleControllerTest extends ApiTestCase
             ->assertJsonPath('system_fingerprint', 'fleetq-v1');
     }
 
+    public function test_chat_completions_agent_passes_token_owner_as_triggered_by(): void
+    {
+        $this->actingAsApiUser();
+        $agent = $this->createAgent(['slug' => 'run-by-helper']);
+        $userId = $this->user->id;
+
+        $executeAction = Mockery::mock(ExecuteAgentAction::class);
+        $executeAction->shouldReceive('execute')
+            ->once()
+            ->withArgs(function (
+                Agent $agent,
+                array $input,
+                string $teamId,
+                string $actingUserId,
+                ?string $experimentId = null,
+                mixed $project = null,
+                ?string $stepId = null,
+                ?array $allowedToolIds = null,
+                ?int $maxStepsOverride = null,
+                ?string $triggeredByUserId = null,
+            ) use ($userId) {
+                return $triggeredByUserId === $userId;
+            })
+            ->andReturnUsing(function () use ($agent) {
+                $execution = AgentExecution::create([
+                    'agent_id' => $agent->id,
+                    'team_id' => $agent->team_id,
+                    'status' => 'completed',
+                    'input' => ['task' => 'Help me'],
+                    'output' => ['result' => 'ok'],
+                    'duration_ms' => 10,
+                    'cost_credits' => 0,
+                ]);
+
+                return ['output' => 'ok', 'execution' => $execution];
+            });
+        $this->app->instance(ExecuteAgentAction::class, $executeAction);
+
+        $response = $this->postJson('/v1/chat/completions', [
+            'model' => 'agent/run-by-helper',
+            'messages' => [['role' => 'user', 'content' => 'Help me']],
+            'stream' => false,
+        ]);
+
+        $response->assertOk()
+            ->assertJsonPath('choices.0.message.content', 'ok');
+    }
+
     public function test_chat_completions_streaming_returns_sse(): void
     {
         $this->actingAsApiUser();
@@ -368,7 +416,7 @@ class OpenAiCompatibleControllerTest extends ApiTestCase
     {
         $executeAction = Mockery::mock(ExecuteAgentAction::class);
         $executeAction->shouldReceive('execute')->once()->andReturnUsing(fn () => [
-            'execution' => AgentExecution::create(array_merge([
+            'execution' => AgentExecution::create(array_merge([ // @phpstan-ignore argument.type
                 'agent_id' => $agent->id,
                 'team_id' => $agent->team_id,
                 'input' => ['task' => 'Help me'],
@@ -454,8 +502,8 @@ class OpenAiCompatibleControllerTest extends ApiTestCase
         $agent = $this->createAgent(['slug' => 'my-helper']);
 
         $fakeExecution = new AgentExecution;
-        $fakeExecution->input_tokens = 5;
-        $fakeExecution->output_tokens = 10;
+        $fakeExecution->input_tokens = 5; // @phpstan-ignore property.notFound
+        $fakeExecution->output_tokens = 10; // @phpstan-ignore property.notFound
 
         $executeAction = Mockery::mock(ExecuteAgentAction::class);
         $executeAction->shouldReceive('execute')->once()->andReturn([

@@ -3,6 +3,7 @@
 namespace App\Domain\Agent\Jobs;
 
 use App\Domain\Agent\Actions\ExecuteAgentAction;
+use App\Domain\Agent\Enums\AgentStatus;
 use App\Domain\Agent\Models\Agent;
 use Illuminate\Contracts\Queue\ShouldBeUniqueUntilProcessing;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -14,6 +15,9 @@ use Illuminate\Support\Facades\Log;
  *
  * Runs the agent with the heartbeat prompt as input, using the team owner
  * as the acting user (since heartbeats are system-initiated).
+ *
+ * $triggeredByUserId records who started the run: scheduled runs leave it
+ * null, a manual "run now" (web or MCP) sets it to the person who clicked.
  */
 class ExecuteAgentHeartbeatJob implements ShouldBeUniqueUntilProcessing, ShouldQueue
 {
@@ -29,6 +33,7 @@ class ExecuteAgentHeartbeatJob implements ShouldBeUniqueUntilProcessing, ShouldQ
         public readonly string $agentId,
         public readonly string $teamId,
         public readonly string $prompt,
+        public readonly ?string $triggeredByUserId = null,
     ) {
         $this->onQueue('experiments');
     }
@@ -51,7 +56,8 @@ class ExecuteAgentHeartbeatJob implements ShouldBeUniqueUntilProcessing, ShouldQ
             return;
         }
 
-        if (! $agent->status->isActive()) {
+        // Only Active agents get heartbeats (AgentStatus has no isActive()).
+        if ($agent->status !== AgentStatus::Active) {
             Log::info('ExecuteAgentHeartbeatJob: agent inactive, skipping', [
                 'agent_id' => $this->agentId,
                 'status' => $agent->status->value,
@@ -74,6 +80,7 @@ class ExecuteAgentHeartbeatJob implements ShouldBeUniqueUntilProcessing, ShouldQ
                 input: ['task' => $this->prompt, '_source' => 'heartbeat'],
                 teamId: $this->teamId,
                 userId: $userId,
+                triggeredByUserId: $this->triggeredByUserId,
             );
 
             Log::info('ExecuteAgentHeartbeatJob: heartbeat completed', [
