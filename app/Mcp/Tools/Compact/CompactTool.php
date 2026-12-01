@@ -235,9 +235,6 @@ abstract class CompactTool extends Tool
             $error['retry_after_ms'] = $retryAfterMs;
         }
 
-        return Response::error(json_encode(
-            ['error' => $error],
-            JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE,
-        ));
+        return app(ErrorClassifier::class)->errorResponse($error);
     }
 }

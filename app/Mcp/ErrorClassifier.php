@@ -115,13 +115,16 @@ class ErrorClassifier
     /**
      * Build an MCP error Response carrying a structured payload from classify().
      *
+     * Invalid UTF-8 (e.g. raw bytes in an exception message) is substituted so
+     * building the error response can never itself throw a JsonException.
+     *
      * @param  array<string, mixed>  $payload
      */
     public function errorResponse(array $payload): Response
     {
         return Response::error(json_encode(
             ['error' => $payload],
-            JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE,
+            JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE,
         ));
     }
 

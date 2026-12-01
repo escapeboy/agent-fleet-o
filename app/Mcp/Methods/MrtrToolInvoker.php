@@ -4,12 +4,12 @@ namespace App\Mcp\Methods;
 
 use App\Mcp\ErrorClassifier;
 use App\Mcp\Exceptions\InputRequiredException;
+use Illuminate\Database\QueryException;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Tool;
 use Laravel\Mcp\Server\ToolInvoker;
 use Laravel\Mcp\Transport\JsonRpcRequest;
 use Laravel\Mcp\Transport\JsonRpcResponse;
-use Throwable;
 
 /**
  * laravel/mcp 1.0's ToolInvoker is Errable: it turns every exception a tool
@@ -17,10 +17,13 @@ use Throwable;
  * signal for SEP-2322 multi round-trip, not an error, so it is let through to
  * MultiRoundTripCallTool.
  *
- * Client-input errors (ErrorClassifier::isClientInputError(), e.g. a malformed
- * or empty UUID reaching a query as SQLSTATE 22P02) become a structured
- * INVALID_ARGUMENT error result, built the same way CompactTool does, and are
- * not reported as server faults. Everything else keeps upstream handling.
+ * Upstream renders a thrown exception's raw message as the error text, which
+ * for a QueryException means SQL and bindings. Query exceptions are therefore
+ * classified the same way CompactTool does: client-input errors
+ * (ErrorClassifier::isClientInputError(), e.g. a malformed or empty UUID
+ * reaching a query as SQLSTATE 22P02) become INVALID_ARGUMENT and are not
+ * reported; any other query failure is reported and returned as a generic
+ * INTERNAL error. Everything else keeps upstream handling.
  */
 class MrtrToolInvoker extends ToolInvoker
 {
@@ -35,14 +38,14 @@ class MrtrToolInvoker extends ToolInvoker
                 $inputRequired = $e;
 
                 return null;
-            } catch (Throwable $e) {
+            } catch (QueryException $e) {
                 $classifier = app(ErrorClassifier::class);
 
-                if ($classifier->isClientInputError($e)) {
-                    return $classifier->errorResponse($classifier->classify($e));
+                if (! $classifier->isClientInputError($e)) {
+                    report($e);
                 }
 
-                throw $e;
+                return $classifier->errorResponse($classifier->classify($e));
             }
         }, $request);
 
