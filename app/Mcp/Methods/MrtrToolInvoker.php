@@ -2,18 +2,26 @@
 
 namespace App\Mcp\Methods;
 
+use App\Mcp\ErrorClassifier;
 use App\Mcp\Exceptions\InputRequiredException;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Tool;
 use Laravel\Mcp\Server\ToolInvoker;
 use Laravel\Mcp\Transport\JsonRpcRequest;
 use Laravel\Mcp\Transport\JsonRpcResponse;
+use Throwable;
 
 /**
  * laravel/mcp 1.0's ToolInvoker is Errable: it turns every exception a tool
  * throws into an error Response. InputRequiredException is a control-flow
  * signal for SEP-2322 multi round-trip, not an error, so it is let through to
- * MultiRoundTripCallTool. Everything else keeps upstream handling.
+ * MultiRoundTripCallTool.
+ *
+ * Client-input errors (ErrorClassifier::isClientInputError(), e.g. a malformed
+ * or empty UUID reaching a query as SQLSTATE 22P02) become a structured
+ * INVALID_ARGUMENT error result, built the same way CompactTool does, and are
+ * not reported as server faults. Every other exception is rethrown unchanged
+ * and keeps upstream handling.
  */
 class MrtrToolInvoker extends ToolInvoker
 {
@@ -28,6 +36,14 @@ class MrtrToolInvoker extends ToolInvoker
                 $inputRequired = $e;
 
                 return null;
+            } catch (Throwable $e) {
+                $classifier = app(ErrorClassifier::class);
+
+                if ($classifier->isClientInputError($e)) {
+                    return $classifier->errorResponse($classifier->classify($e));
+                }
+
+                throw $e;
             }
         }, $request);
 

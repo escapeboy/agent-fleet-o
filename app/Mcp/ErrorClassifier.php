@@ -23,6 +23,7 @@ use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
+use Laravel\Mcp\Response;
 use PDOException;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
@@ -109,6 +110,19 @@ class ErrorClassifier
         }
 
         return $payload;
+    }
+
+    /**
+     * Build an MCP error Response carrying a structured payload from classify().
+     *
+     * @param  array<string, mixed>  $payload
+     */
+    public function errorResponse(array $payload): Response
+    {
+        return Response::error(json_encode(
+            ['error' => $payload],
+            JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE,
+        ));
     }
 
     /**
