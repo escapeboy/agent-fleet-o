@@ -72,6 +72,7 @@ class AgentHeartbeatRunNowTool extends Tool
             $agent->id,
             $agent->team_id,
             $task->prompt,
+            auth()->id(),
         );
 
         return Response::text(json_encode([
