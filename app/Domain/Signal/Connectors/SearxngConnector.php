@@ -66,8 +66,13 @@ class SearxngConnector implements InputConnectorInterface
         try {
             // poll() URL comes from user-configured connector bindings — must validate.
             // Only the exact operator-configured instance (same scheme, host and port)
-            // is exempt; every other tenant-supplied URL stays guarded.
-            if (! $this->isOperatorConfiguredInstance($url)) {
+            // is exempt, and then the operator's own URL is used so a tenant cannot
+            // steer the request to another path, query or fragment on that host.
+            $operatorUrl = $this->operatorInstanceUrlFor($url);
+
+            if ($operatorUrl !== null) {
+                $url = $operatorUrl;
+            } else {
                 $this->ssrfGuard->assertPublicUrl($url);
             }
 
@@ -180,22 +185,26 @@ class SearxngConnector implements InputConnectorInterface
     }
 
     /**
-     * Whether $url points at the operator-configured Searxng instance
-     * (GlobalSetting 'searxng_url', else services.searxng.url): same scheme,
-     * host and port. A missing port defaults to 80 for http and 443 for https.
+     * The operator-configured Searxng base URL (GlobalSetting 'searxng_url',
+     * else services.searxng.url) when $url points at that instance — same
+     * scheme, host and port — otherwise null. A missing port defaults to 80
+     * for http and 443 for https.
      */
-    private function isOperatorConfiguredInstance(string $url): bool
+    private function operatorInstanceUrlFor(string $url): ?string
     {
         $configured = GlobalSetting::get('searxng_url') ?? config('services.searxng.url');
 
         if (! is_string($configured) || trim($configured) === '') {
-            return false;
+            return null;
         }
 
+        $configured = rtrim(trim($configured), '/');
         $target = $this->normalizeOrigin($url);
-        $operator = $this->normalizeOrigin(trim($configured));
+        $operator = $this->normalizeOrigin($configured);
 
-        return $target !== null && $operator !== null && $target === $operator;
+        return $target !== null && $operator !== null && $target === $operator
+            ? $configured
+            : null;
     }
 
     /**

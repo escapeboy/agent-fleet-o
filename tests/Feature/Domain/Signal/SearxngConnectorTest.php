@@ -78,6 +78,17 @@ class SearxngConnectorTest extends TestCase
         $this->assertCount(2, $signals);
     }
 
+    public function test_poll_uses_operator_url_instead_of_tenant_path_on_internal_instance(): void
+    {
+        config(['services.searxng.url' => 'http://10.0.0.5:8080']);
+
+        $signals = $this->pollUrl('http://10.0.0.5:8080/admin/delete?x=1#');
+
+        $this->assertCount(2, $signals);
+        Http::assertSent(fn (Request $request) => str_starts_with($request->url(), 'http://10.0.0.5:8080/search?'));
+        Http::assertNotSent(fn (Request $request) => str_contains($request->url(), '/admin'));
+    }
+
     public function test_poll_rejects_other_private_host(): void
     {
         config(['services.searxng.url' => 'http://10.0.0.5:8080']);
