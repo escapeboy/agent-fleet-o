@@ -140,7 +140,7 @@ class TeamController extends Controller
     }
 
     /**
-     * @response 200 {"data": [{"id": 1, "name": "my-token", "abilities": ["*"], "last_used_at": "2026-02-24T10:00:00.000000Z", "created_at": "2026-01-01T00:00:00.000000Z"}]}
+     * @response 200 {"data": [{"id": 1, "name": "my-token", "abilities": ["*"], "last_used_at": "2026-02-24T10:00:00.000000Z", "created_at": "2026-01-01T00:00:00.000000Z", "expires_at": "2026-01-31T00:00:00.000000Z", "never_expires": false}]}
      */
     public function tokens(Request $request): JsonResponse
     {
@@ -150,6 +150,8 @@ class TeamController extends Controller
             'abilities' => $token->abilities,
             'last_used_at' => $token->last_used_at?->toISOString(),
             'created_at' => $token->created_at->toISOString(),
+            'expires_at' => $token->expires_at?->toISOString(),
+            'never_expires' => $token->expires_at === null,
         ]);
 
         return response()->json(['data' => $tokens]);
@@ -159,7 +161,11 @@ class TeamController extends Controller
      * Optional non-team abilities (owners/admins only): `sentry-fixes` and
      * `automation` (higher per-minute API rate limit).
      *
-     * @response 201 {"data": {"token": "3|plaintext...", "name": "my-token"}}
+     * Lifetime: `expires_in_days` (1-3650) sets the expiry; `never_expires: true`
+     * or `expires_in_days: null` creates a token that never expires. Default is
+     * 30 days (sentry-fixes tokens: sentry_watchdog.fix_token_ttl_days).
+     *
+     * @response 201 {"data": {"token": "3|plaintext...", "name": "my-token", "expires_at": "2026-02-01T00:00:00.000000Z"}}
      * @response 403 {"message": "Only team owners and admins can issue a token with the automation ability.", "error": "forbidden"}
      * @response 422 {"message": "Validation error.", "errors": {"name": ["The name field is required."]}}
      */
@@ -168,6 +174,8 @@ class TeamController extends Controller
         $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'abilities' => ['sometimes', 'array'],
+            'expires_in_days' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:'.SanctumTokenIssuer::MAX_TTL_DAYS],
+            'never_expires' => ['sometimes', 'boolean'],
         ]);
 
         // Force team-scoped ability — reject wildcard or foreign-team abilities.
@@ -194,15 +202,26 @@ class TeamController extends Controller
         }
 
         $abilities = array_values(array_unique(array_merge([$teamAbility], $requested)));
-        $expiresAt = in_array('sentry-fixes', $abilities, true)
-            ? now()->addDays(max(1, (int) config('sentry_watchdog.fix_token_ttl_days', 90)))
-            : null;
+
+        // Lifetime: never_expires=true or an explicit expires_in_days=null means
+        // no expiry; expires_in_days=N means N days; otherwise the default.
+        if ($request->boolean('never_expires') || ($request->has('expires_in_days') && $request->input('expires_in_days') === null)) {
+            $expiresAt = null;
+        } elseif ($request->filled('expires_in_days')) {
+            $expiresAt = SanctumTokenIssuer::expiresAtFromDays((int) $request->input('expires_in_days'));
+        } else {
+            $expiresAt = in_array('sentry-fixes', $abilities, true)
+                ? now()->addDays(max(1, (int) config('sentry_watchdog.fix_token_ttl_days', 90)))
+                : SanctumTokenIssuer::expiresAtFromDays(SanctumTokenIssuer::DEFAULT_TTL_DAYS);
+        }
+
         $token = SanctumTokenIssuer::create($request->user(), $request->name, $abilities, $expiresAt);
 
         return response()->json([
             'data' => [
                 'token' => $token->plainTextToken,
                 'name' => $request->name,
+                'expires_at' => $expiresAt?->toISOString(),
             ],
         ], 201);
     }

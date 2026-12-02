@@ -50,7 +50,11 @@ return [
     |
     */
 
-    'expiration' => env('SANCTUM_TOKEN_EXPIRATION', 60 * 24 * 30), // 30 days
+    // No global cap: each token's own `expires_at` is the only expiry source
+    // (null = never expires). Hardcoded rather than read from the env so a
+    // leftover SANCTUM_TOKEN_EXPIRATION cannot bring a global cap back.
+    // Default lifetimes are applied when tokens are issued (SanctumTokenIssuer).
+    'expiration' => null,
 
     /*
     |--------------------------------------------------------------------------

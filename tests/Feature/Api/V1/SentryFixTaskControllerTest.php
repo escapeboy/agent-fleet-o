@@ -23,7 +23,8 @@ class SentryFixTaskControllerTest extends ApiTestCase
     {
         $this->seq++;
 
-        return SentryFixTask::withoutGlobalScopes()->create(array_merge([
+        /** @var array<model-property<SentryFixTask>, mixed> $attributes */
+        $attributes = array_merge([
             'team_id' => ($team ?? $this->team)->id,
             'sentry_issue_id' => 'issue-'.$this->seq,
             'project' => 'shop-backend',
@@ -37,7 +38,9 @@ class SentryFixTaskControllerTest extends ApiTestCase
             'attempts' => 0,
             'events' => [],
             'created_at' => now()->subMinutes(100 - $this->seq),
-        ], $overrides));
+        ], $overrides);
+
+        return SentryFixTask::withoutGlobalScopes()->create($attributes);
     }
 
     /** Real personal access token (the guard rejects mocked/transient ones). */
@@ -582,17 +585,18 @@ class SentryFixTaskControllerTest extends ApiTestCase
         $this->getJson('/api/v1/team')->assertOk();
     }
 
-    public function test_sentry_fixes_token_gets_an_expiry_and_other_tokens_do_not(): void
+    public function test_sentry_fixes_token_uses_its_own_ttl_and_other_tokens_the_default(): void
     {
-        config(['sentry_watchdog.fix_token_ttl_days' => 30]);
+        config(['sentry_watchdog.fix_token_ttl_days' => 45]);
         $this->actingAsApiUser(['team:'.$this->team->id]);
 
         $this->postJson('/api/v1/team/tokens', ['name' => 'fix', 'abilities' => ['team:'.$this->team->id, 'sentry-fixes']])->assertCreated();
         $this->postJson('/api/v1/team/tokens', ['name' => 'plain'])->assertCreated();
 
         $fix = PersonalAccessToken::where('name', 'fix')->sole();
-        $this->assertEqualsWithDelta(now()->addDays(30)->timestamp, $fix->expires_at->timestamp, 60);
-        $this->assertNull(PersonalAccessToken::where('name', 'plain')->sole()->expires_at);
+        $this->assertEqualsWithDelta(now()->addDays(45)->timestamp, $fix->expires_at->timestamp, 60);
+        $plain = PersonalAccessToken::where('name', 'plain')->sole();
+        $this->assertEqualsWithDelta(now()->addDays(30)->timestamp, $plain->expires_at->timestamp, 60);
     }
 
     public function test_events_for_claim_phases_must_come_from_the_claiming_worker(): void
