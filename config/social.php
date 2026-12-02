@@ -40,10 +40,12 @@ return [
     |
     | Providers that use PKCE (Proof Key for Code Exchange). The standard
     | OAuth2 providers below support it. Custom providers should add their
-    | driver name here if their server requires PKCE.
+    | driver name here if their server requires PKCE. Apple is deliberately
+    | absent: its provider ignores PKCE and runs stateless (see
+    | SocialAuthController::appleDriver()).
     |
     */
-    'pkce_providers' => ['google', 'linkedin-openid', 'apple'],
+    'pkce_providers' => ['google', 'linkedin-openid'],
 
     /*
     |--------------------------------------------------------------------------

@@ -5,17 +5,20 @@ namespace Tests\Feature\Auth;
 use App\Domain\Shared\Models\Team;
 use App\Domain\Shared\Models\UserSocialAccount;
 use App\Models\User;
+use Illuminate\Cookie\CookieValuePrefix;
 use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Illuminate\Foundation\Http\Middleware\VerifyCsrfToken;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Routing\Middleware\ThrottleRequestsWithRedis;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Log;
 use Laravel\Socialite\Contracts\Provider as SocialiteProvider;
 use Laravel\Socialite\Contracts\User as SocialiteUser;
 use Laravel\Socialite\Facades\Socialite;
 use Laravel\Socialite\Two\InvalidStateException;
 use Mockery;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class SocialLoginTest extends TestCase
@@ -467,6 +470,203 @@ class SocialLoginTest extends TestCase
         $response->assertSessionHasErrors(['social']);
         $this->assertGuest();
         Log::shouldNotHaveReceived('error');
+    }
+
+    // ── Apple: Connect flow, error classification, single-use cookies ────────
+
+    /** Strip the EncryptCookies layer (and its value prefix) the way the middleware does on the next request. */
+    private function browserCookieValue(string $value): string
+    {
+        return CookieValuePrefix::remove(Crypt::decryptString($value));
+    }
+
+    private function appleLinkCookie(string $userId, string $nonce, ?int $exp = null): string
+    {
+        return Crypt::encryptString(json_encode([
+            'uid' => $userId,
+            'nonce' => $nonce,
+            'exp' => $exp ?? time() + 600,
+        ]));
+    }
+
+    private function mockAppleDriverFor(SocialiteUser $socialUser): void
+    {
+        $driver = $this->mockDriver($socialUser);
+        Socialite::shouldReceive('driver')->with('apple')->andReturn($driver);
+    }
+
+    public function test_apple_connect_from_settings_attaches_to_linking_user_and_creates_no_user(): void
+    {
+        $owner = $this->userWithTeam(['email' => 'owner@example.com']);
+        // Hide My Email: a different address than the owner's.
+        $this->mockAppleDriverFor($this->mockSocialiteUser(id: 'apple.link.1', email: 'relay@privaterelay.appleid.com'));
+        $usersBefore = User::count();
+
+        // Cross-site POST: no session cookie, only the two Apple cookies.
+        $response = $this
+            ->withCookie('socialite_apple_nonce', Crypt::encryptString('n-1'))
+            ->withCookie('socialite_apple_link', $this->appleLinkCookie((string) $owner->id, 'n-1'))
+            ->post(route('auth.apple.callback'), ['code' => 'c']);
+
+        $response->assertRedirect(route('team.settings'));
+        $this->assertSame($usersBefore, User::count(), 'link flow must never create a user');
+        $this->assertGuest();
+        $this->assertDatabaseHas('user_social_accounts', [
+            'provider' => 'apple',
+            'provider_user_id' => 'apple.link.1',
+            'user_id' => $owner->id,
+        ]);
+    }
+
+    public function test_apple_connect_refuses_apple_account_owned_by_another_user(): void
+    {
+        $owner = $this->userWithTeam(['email' => 'owner@example.com']);
+        $other = $this->userWithTeam(['email' => 'other@example.com']);
+        UserSocialAccount::create([
+            'user_id' => $other->id,
+            'provider' => 'apple',
+            'provider_user_id' => 'apple.taken',
+        ]);
+        $this->mockAppleDriverFor($this->mockSocialiteUser(id: 'apple.taken', email: 'x@example.com'));
+
+        $response = $this
+            ->withCookie('socialite_apple_nonce', Crypt::encryptString('n-1'))
+            ->withCookie('socialite_apple_link', $this->appleLinkCookie((string) $owner->id, 'n-1'))
+            ->post(route('auth.apple.callback'), ['code' => 'c']);
+
+        $response->assertRedirect(route('team.settings'));
+        $response->assertSessionHasErrors(['social']);
+        $this->assertDatabaseHas('user_social_accounts', ['provider_user_id' => 'apple.taken', 'user_id' => $other->id]);
+        $this->assertDatabaseMissing('user_social_accounts', ['provider_user_id' => 'apple.taken', 'user_id' => $owner->id]);
+    }
+
+    public function test_apple_connect_with_link_cookie_not_bound_to_nonce_is_rejected(): void
+    {
+        $owner = $this->userWithTeam(['email' => 'owner@example.com']);
+        $this->mockAppleDriverFor($this->mockSocialiteUser(id: 'apple.evil', email: 'evil@example.com'));
+        $usersBefore = User::count();
+
+        $response = $this
+            ->withCookie('socialite_apple_nonce', Crypt::encryptString('attacker-nonce'))
+            ->withCookie('socialite_apple_link', $this->appleLinkCookie((string) $owner->id, 'victim-nonce'))
+            ->post(route('auth.apple.callback'), ['code' => 'c']);
+
+        $response->assertRedirect(route('login'));
+        $this->assertSame($usersBefore, User::count());
+        $this->assertDatabaseCount('user_social_accounts', 0);
+    }
+
+    public function test_apple_connect_with_forged_or_expired_link_cookie_is_rejected(): void
+    {
+        $owner = $this->userWithTeam(['email' => 'owner@example.com']);
+        $this->mockAppleDriverFor($this->mockSocialiteUser(id: 'apple.evil', email: 'evil@example.com'));
+        $usersBefore = User::count();
+
+        $this->withCookie('socialite_apple_nonce', Crypt::encryptString('n'))
+            ->withCookie('socialite_apple_link', Crypt::encryptString('not-json'))
+            ->post(route('auth.apple.callback'), ['code' => 'c'])
+            ->assertRedirect(route('login'));
+
+        $this->withCookie('socialite_apple_nonce', Crypt::encryptString('n'))
+            ->withCookie('socialite_apple_link', $this->appleLinkCookie((string) $owner->id, 'n', time() - 5))
+            ->post(route('auth.apple.callback'), ['code' => 'c'])
+            ->assertRedirect(route('login'));
+
+        $this->assertSame($usersBefore, User::count());
+        $this->assertDatabaseCount('user_social_accounts', 0);
+    }
+
+    public function test_apple_link_redirect_sets_link_cookie_bound_to_user_and_nonce(): void
+    {
+        $this->useAppleConfig();
+        $owner = $this->userWithTeam(['email' => 'owner@example.com', 'email_verified_at' => now()]);
+
+        $response = $this->actingAs($owner)->get(route('auth.social.link', 'apple'));
+
+        $response->assertRedirect();
+        $cookies = collect($response->headers->getCookies())->keyBy(fn ($c) => $c->getName());
+        $this->assertTrue($cookies->has('socialite_apple_nonce'));
+        $this->assertTrue($cookies->has('socialite_apple_link'));
+
+        $link = $cookies['socialite_apple_link'];
+        $this->assertSame('none', $link->getSameSite());
+        $this->assertTrue($link->isSecure());
+        $this->assertTrue($link->isHttpOnly());
+
+        // The browser holds the cookie encrypted twice (provider/controller layer + EncryptCookies).
+        $payload = json_decode(Crypt::decryptString($this->browserCookieValue($link->getValue())), true);
+        $this->assertSame((string) $owner->id, $payload['uid']);
+        $this->assertSame(Crypt::decryptString($this->browserCookieValue($cookies['socialite_apple_nonce']->getValue())), $payload['nonce']);
+        $this->assertGreaterThan(time(), $payload['exp']);
+    }
+
+    private function assertAppleCookiesCleared($response): void
+    {
+        $names = collect($response->headers->getCookies())
+            ->filter(fn ($c) => $c->getExpiresTime() < time())
+            ->map(fn ($c) => $c->getName())->all();
+        $this->assertContains('socialite_apple_nonce', $names);
+        $this->assertContains('socialite_apple_link', $names);
+    }
+
+    public function test_apple_callback_clears_nonce_and_link_cookies_on_success(): void
+    {
+        $this->mockAppleDriverFor($this->mockSocialiteUser(id: 'apple.ok', email: 'ok@example.com'));
+
+        $this->assertAppleCookiesCleared($this->post(route('auth.apple.callback'), ['code' => 'c']));
+    }
+
+    public function test_apple_callback_clears_nonce_and_link_cookies_on_failure(): void
+    {
+        $driver = $this->mockDriver($this->mockSocialiteUser());
+        $driver->shouldReceive('user')->andThrow(new \RuntimeException('boom'));
+        Socialite::shouldReceive('driver')->with('apple')->andReturn($driver);
+
+        $this->assertAppleCookiesCleared($this->post(route('auth.apple.callback'), ['code' => 'c']));
+    }
+
+    public static function appleTokenFailureMessages(): array
+    {
+        return [
+            'signature' => ['Invalid JWT Signature'],
+            'expired' => ["The token violates some mandatory constraints, details:\n- The token is expired"],
+            'audience and nonce' => ["The token violates some mandatory constraints, details:\n- The token is not allowed to be used by this audience\n- The claim \"nonce\" does not have the expected value"],
+        ];
+    }
+
+    #[DataProvider('appleTokenFailureMessages')]
+    public function test_apple_token_validation_failures_are_logged_as_errors_with_message(string $message): void
+    {
+        $driver = $this->mockDriver($this->mockSocialiteUser());
+        $driver->shouldReceive('user')->andThrow(new InvalidStateException($message));
+        Socialite::shouldReceive('driver')->with('apple')->andReturn($driver);
+        Log::spy();
+
+        $this->post(route('auth.apple.callback'), ['code' => 'c'])->assertRedirect(route('login'));
+
+        Log::shouldHaveReceived('error')->withArgs(
+            fn ($msg, $ctx) => ($ctx['message'] ?? null) === $message,
+        )->once();
+    }
+
+    public function test_apple_nonce_mismatch_is_logged_at_info_not_error(): void
+    {
+        $driver = $this->mockDriver($this->mockSocialiteUser());
+        $driver->shouldReceive('user')->andThrow(new InvalidStateException(
+            "The token violates some mandatory constraints, details:\n- The claim \"nonce\" does not have the expected value",
+        ));
+        Socialite::shouldReceive('driver')->with('apple')->andReturn($driver);
+        Log::spy();
+
+        $this->post(route('auth.apple.callback'), ['code' => 'c'])->assertRedirect(route('login'));
+
+        Log::shouldNotHaveReceived('error');
+        Log::shouldHaveReceived('info')->once();
+    }
+
+    public function test_apple_get_callback_is_not_served(): void
+    {
+        $this->get(route('auth.social.callback', 'apple'))->assertNotFound();
     }
 
     // ── Apple POST callback ───────────────────────────────────────────────────
