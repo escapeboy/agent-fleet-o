@@ -328,6 +328,64 @@ return [
         ],
     ],
 
+    'openlegion' => [
+        'tool_name' => 'OpenLegion',
+        'meta_title' => 'FleetQ vs OpenLegion: an OpenLegion alternative',
+        'meta_description' => 'FleetQ vs OpenLegion: a self-hosted agent control plane with approvals, budget limits, an audit trail and an MCP server around your agent fleet.',
+        'keywords' => 'openlegion alternative, openlegion vs fleetq, fleetq vs openlegion, self-hosted ai agents, agent fleet',
+        'h1' => 'FleetQ vs OpenLegion: choosing how to run a fleet of AI agents',
+        'intro' => [
+            'OpenLegion is another tool for running fleets of AI agents, and teams that look at it often weigh it against FleetQ. FleetQ is a self-hosted control plane for running AI agents in production: every run gets an approval inbox, a budget, an audit trail and access through an MCP server.',
+            'If you are looking for an OpenLegion alternative, this page explains what FleetQ covers and how to compare the two. The OpenLegion docs describe its current features, license and pricing best, so read them alongside this page.',
+        ],
+        // Optional dated notice shown under the intro. Left empty on purpose:
+        // the owner sets a dated line here only after checking OpenLegion's
+        // own site and license on that date.
+        'notice' => null,
+        'short_answer' => [
+            'pick_tool' => 'Pick OpenLegion if its runtime and isolation model, as described in its own docs, match how you want to run each agent, and its way of working fits the tools your team already uses.',
+            'pick_fleetq' => 'Pick FleetQ if you need the operational layer around agents: an approval inbox with SLAs, hard budget limits with auto-pause, a full activity log, bring-your-own keys and an MCP server, all self-hosted under AGPL-3.0.',
+        ],
+        'table' => $table(),
+        'together' => null,
+        'sections' => [
+            [
+                'heading' => 'Where they differ',
+                'paragraphs' => [
+                    'Tools for agent fleets start from different questions. Some start from how each agent is packaged and run. A control plane starts from who may run an agent, what it may spend, which of its actions need a person to sign off and how you can audit what happened later. FleetQ focuses on that second job.',
+                    'FleetQ still ships its own agents, crews and a visual workflow builder with branching, loops and human tasks, so you can build without writing code. Signals from webhooks, email, RSS and chat tools can start a run, and results go out by email, Slack, Telegram or webhook.',
+                ],
+            ],
+            [
+                'heading' => 'What FleetQ adds for agents in production',
+                'paragraphs' => [
+                    'Risky actions wait in an approval inbox with SLA enforcement and escalation when nobody answers in time. Spend is reserved and settled against a credit ledger with pessimistic locks, so a runaway loop pauses itself instead of draining your provider account, and projects can carry their own budget caps. Every change is written to an activity log that you can search and filter.',
+                    'You bring your own keys for Anthropic, OpenAI and Google, or point agents at local models through Ollama, LM Studio or vLLM. The REST API and the built-in MCP server let scripts, IDE assistants and other agents start runs and read results, while the same approval, budget and audit rules apply to every call.',
+                ],
+            ],
+            [
+                'heading' => 'How to choose',
+                'paragraphs' => [
+                    'Start from the problem you have today. Write down which agents you run, who must approve their actions, what they may spend and who needs to read the audit trail. If agents take actions that cost money or touch real systems, and you need reviewers, operators and finance to trust them, a control plane saves you from building that layer yourself. Check the OpenLegion docs for its current features, license and pricing, since this table only lists what we could confirm.',
+                ],
+            ],
+        ],
+        'faqs' => [
+            [
+                'question' => 'Is FleetQ an OpenLegion alternative?',
+                'answer' => 'For teams that want to govern agents on their own servers, yes. FleetQ gives every agent run an approval inbox, budget limits with auto-pause, an activity log and an MCP server, and it works with any model provider.',
+            ],
+            [
+                'question' => 'Is FleetQ open source?',
+                'answer' => 'Yes. The Community Edition is licensed under AGPL-3.0, an OSI-approved open-source license, and you can self-host it for free, including for commercial use.',
+            ],
+            [
+                'question' => 'Does FleetQ have an MCP server?',
+                'answer' => 'Yes. FleetQ ships a built-in MCP server over HTTP/SSE and stdio, so MCP clients can create, run and monitor agents and workflows.',
+            ],
+        ],
+    ],
+
     'microsoft-agent-365' => [
         'tool_name' => 'Microsoft Agent 365',
         'meta_title' => 'FleetQ vs Microsoft Agent 365: an alternative compared',
