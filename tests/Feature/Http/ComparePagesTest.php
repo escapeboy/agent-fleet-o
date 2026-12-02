@@ -13,7 +13,7 @@ class ComparePagesTest extends TestCase
 {
     // No RefreshDatabase — every page under test is a pure render.
 
-    private const SLUGS = ['langgraph', 'crewai', 'n8n', 'dify', 'flowise', 'microsoft-agent-365', 'openhands', 'flightdeck', 'ai-agent-control-planes'];
+    private const SLUGS = ['langgraph', 'crewai', 'n8n', 'dify', 'flowise', 'microsoft-agent-365', 'openhands', 'flightdeck', 'crewform', 'ai-agent-control-planes'];
 
     protected function setUp(): void
     {
@@ -36,6 +36,7 @@ class ComparePagesTest extends TestCase
             'microsoft-agent-365' => ['microsoft-agent-365'],
             'openhands' => ['openhands'],
             'flightdeck' => ['flightdeck'],
+            'crewform' => ['crewform'],
             'ai-agent-control-planes' => ['ai-agent-control-planes'],
         ];
     }
@@ -178,6 +179,34 @@ class ComparePagesTest extends TestCase
         $this->assertDoesNotMatchRegularExpression('/\bper[\s-](user|seat|month)\b/iu', $text);
         $this->assertStringContainsString('JSONL', $text);
         $this->assertStringNotContainsStringIgnoringCase('never time out', $text);
+    }
+
+    public function test_crewform_page_states_no_competitor_prices_and_keeps_two_column_table(): void
+    {
+        $response = $this->get('/compare/crewform');
+        $response->assertOk();
+        $html = $response->getContent();
+        $this->assertIsString($html);
+
+        $this->assertSame(1, preg_match('#<main[^>]*>(.*)</main>#s', $html, $m));
+        $text = html_entity_decode(strip_tags($m[1]), ENT_QUOTES | ENT_HTML5);
+        $this->assertDoesNotMatchRegularExpression('/[$€£]\s?\d/u', $text);
+
+        $this->assertSame(3, substr_count($html, '<th scope="col"'));
+        $response->assertSee('When CrewForm is the better fit');
+        $this->assertStringContainsString('Claude Code', $text);
+        $this->assertStringContainsString('Slack', $text);
+        $this->assertStringContainsString('Telegram', $text);
+        $this->assertStringContainsString('approval window', $text);
+        $this->assertStringNotContainsStringIgnoringCase('never time out', $text);
+        $this->assertStringNotContainsStringIgnoringCase('never expire', $text);
+
+        $table = config('comparisons.crewform.table');
+        $this->assertIsArray($table);
+        $this->assertCount(8, $table);
+        foreach ($table as $row) {
+            $this->assertSame('See their docs', $row['tool']);
+        }
     }
 
     public function test_flowise_page_links_to_flowise_migration_steps(): void
