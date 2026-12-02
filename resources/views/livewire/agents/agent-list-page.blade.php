@@ -23,7 +23,7 @@
             @endforeach
         </x-form-select>
 
-        <x-form-select wire:model.live="ownerFilter" toolparamdescription="Filter by owner: mine, unassigned, or a team member id">
+        <x-form-select wire:model.live="ownerFilter" aria-label="Filter by owner" toolparamdescription="Filter by owner: mine, unassigned, or a team member id">
             <option value="">All owners</option>
             <option value="mine">Mine</option>
             <option value="unassigned">Unassigned</option>

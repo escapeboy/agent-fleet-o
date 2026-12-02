@@ -76,7 +76,7 @@
             </div>
 
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <x-form-select wire:model="ownerUserId" label="Owner" hint="Team member responsible for this agent"
+                <x-form-select id="ownerUserId" wire:model="ownerUserId" label="Owner" hint="Team member responsible for this agent"
                     :error="$errors->first('ownerUserId')">
                     <option value="">Unassigned</option>
                     @foreach($teamMembers as $member)

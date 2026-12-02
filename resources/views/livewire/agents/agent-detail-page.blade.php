@@ -90,7 +90,7 @@
                     </x-form-select>
 
                     @if($agent->scope === \App\Domain\Agent\Enums\AgentScope::Team)
-                        <x-form-select wire:model="editOwnerUserId" label="Owner" hint="Team member responsible for this agent"
+                        <x-form-select id="editOwnerUserId" wire:model="editOwnerUserId" label="Owner" hint="Team member responsible for this agent"
                             :error="$errors->first('editOwnerUserId')">
                             <option value="">Unassigned</option>
                             @foreach($teamMembers as $member)
