@@ -125,6 +125,25 @@ class SocialAccountService
         return $user;
     }
 
+    /**
+     * Attach a provider account to a known user (Connect flow). Never creates a user.
+     * Returns false when that provider account already belongs to a different user.
+     */
+    public function linkToUser(User $user, string $provider, SocialiteUser $socialUser): bool
+    {
+        $existing = UserSocialAccount::where('provider', $provider)
+            ->where('provider_user_id', (string) $socialUser->getId())
+            ->first();
+
+        if ($existing && (string) $existing->user_id !== (string) $user->id) {
+            return false;
+        }
+
+        $this->attachSocialAccount($user, $provider, $socialUser);
+
+        return true;
+    }
+
     public function unlink(User $user, string $provider): bool
     {
         // Safety guard: cannot remove last login method when no password is set
