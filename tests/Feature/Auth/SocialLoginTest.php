@@ -10,9 +10,11 @@ use Illuminate\Foundation\Http\Middleware\VerifyCsrfToken;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Routing\Middleware\ThrottleRequestsWithRedis;
+use Illuminate\Support\Facades\Log;
 use Laravel\Socialite\Contracts\Provider as SocialiteProvider;
 use Laravel\Socialite\Contracts\User as SocialiteUser;
 use Laravel\Socialite\Facades\Socialite;
+use Laravel\Socialite\Two\InvalidStateException;
 use Mockery;
 use Tests\TestCase;
 
@@ -78,7 +80,10 @@ class SocialLoginTest extends TestCase
     {
         $driver = Mockery::mock(SocialiteProvider::class);
         $driver->shouldReceive('enablePKCE')->andReturnSelf()->byDefault();
-        $driver->shouldReceive('user')->andReturn($socialUser);
+        // Apple runs stateless with a cookie-carried nonce (see SocialAuthController::appleDriver()).
+        $driver->shouldReceive('stateless')->andReturnSelf()->byDefault();
+        $driver->shouldReceive('cookieNonce')->andReturnSelf()->byDefault();
+        $driver->shouldReceive('user')->andReturn($socialUser)->byDefault();
         $driver->shouldReceive('redirect')->andReturn(redirect('https://provider.example.com/oauth'));
 
         return $driver;
@@ -356,6 +361,112 @@ class SocialLoginTest extends TestCase
         $response->assertRedirect();
         $this->assertDatabaseMissing('user_social_accounts', ['user_id' => $user->id, 'provider' => 'github']);
         $this->assertDatabaseHas('user_social_accounts', ['user_id' => $user->id, 'provider' => 'google']);
+    }
+
+    // ── Apple: cross-site form_post must not depend on the Lax session cookie ──
+
+    protected function useAppleConfig(): void
+    {
+        config(['services.apple' => [
+            'client_id' => 'net.example.signin',
+            'client_secret' => 'secret',
+            'redirect' => 'https://fleetq.test/auth/apple/callback',
+        ]]);
+    }
+
+    public function test_apple_redirect_is_stateless_and_sets_samesite_none_nonce_cookie(): void
+    {
+        $this->useAppleConfig();
+
+        $response = $this->get(route('auth.social.redirect', 'apple'));
+
+        $response->assertRedirect();
+        $location = $response->headers->get('Location');
+        $this->assertStringStartsWith('https://appleid.apple.com/auth/authorize', $location);
+        $this->assertStringContainsString('response_mode=form_post', $location);
+        $this->assertStringContainsString('nonce=', $location);
+        // No session-bound state: it could not survive Apple's cross-site POST.
+        $this->assertStringNotContainsString('state=', $location);
+
+        $cookie = collect($response->headers->getCookies())
+            ->first(fn ($c) => $c->getName() === 'socialite_apple_nonce');
+        $this->assertNotNull($cookie, 'nonce cookie missing');
+        $this->assertSame('none', $cookie->getSameSite());
+        $this->assertTrue($cookie->isSecure());
+        $this->assertTrue($cookie->isHttpOnly());
+    }
+
+    public function test_apple_callback_without_nonce_cookie_redirects_to_login_without_error_report(): void
+    {
+        $this->useAppleConfig();
+        Log::spy();
+
+        $response = $this->post(route('auth.apple.callback'), ['code' => 'replayed-code']);
+
+        $response->assertRedirect(route('login'));
+        $response->assertSessionHasErrors(['social']);
+        $this->assertGuest();
+        $this->assertDatabaseCount('user_social_accounts', 0);
+        Log::shouldNotHaveReceived('error');
+    }
+
+    public function test_apple_callback_with_tampered_nonce_cookie_is_rejected_without_error_report(): void
+    {
+        $this->useAppleConfig();
+        Log::spy();
+
+        $response = $this->withUnencryptedCookie('socialite_apple_nonce', 'forged-value')
+            ->post(route('auth.apple.callback'), ['code' => 'attacker-code']);
+
+        $response->assertRedirect(route('login'));
+        $response->assertSessionHasErrors(['social']);
+        $this->assertGuest();
+        $this->assertDatabaseCount('user_social_accounts', 0);
+        Log::shouldNotHaveReceived('error');
+    }
+
+    public function test_apple_callback_invalid_state_exception_redirects_to_login_without_error_report(): void
+    {
+        $driver = $this->mockDriver($this->mockSocialiteUser());
+        $driver->shouldReceive('user')->andThrow(new InvalidStateException);
+        Socialite::shouldReceive('driver')->with('apple')->andReturn($driver);
+        Log::spy();
+
+        $response = $this->post(route('auth.apple.callback'));
+
+        $response->assertRedirect(route('login'));
+        $response->assertSessionHasErrors(['social']);
+        $this->assertGuest();
+        Log::shouldNotHaveReceived('error');
+    }
+
+    public function test_apple_callback_other_failures_are_still_reported_as_errors(): void
+    {
+        $driver = $this->mockDriver($this->mockSocialiteUser());
+        $driver->shouldReceive('user')->andThrow(new \RuntimeException('apple token endpoint down'));
+        Socialite::shouldReceive('driver')->with('apple')->andReturn($driver);
+        Log::spy();
+
+        $response = $this->post(route('auth.apple.callback'));
+
+        $response->assertRedirect(route('login'));
+        $this->assertGuest();
+        Log::shouldHaveReceived('error')->once();
+    }
+
+    public function test_generic_callback_invalid_state_redirects_to_login_without_error_report(): void
+    {
+        $driver = $this->mockDriver($this->mockSocialiteUser());
+        $driver->shouldReceive('user')->andThrow(new InvalidStateException);
+        Socialite::shouldReceive('driver')->with('google')->andReturn($driver);
+        Log::spy();
+
+        $response = $this->get(route('auth.social.callback', 'google'));
+
+        $response->assertRedirect(route('login'));
+        $response->assertSessionHasErrors(['social']);
+        $this->assertGuest();
+        Log::shouldNotHaveReceived('error');
     }
 
     // ── Apple POST callback ───────────────────────────────────────────────────
