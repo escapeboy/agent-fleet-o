@@ -23,6 +23,15 @@
             @endforeach
         </x-form-select>
 
+        <x-form-select wire:model.live="ownerFilter" aria-label="Filter by owner" toolparamdescription="Filter by owner: mine, unassigned, or a team member id">
+            <option value="">All owners</option>
+            <option value="mine">Mine</option>
+            <option value="unassigned">Unassigned</option>
+            @foreach($teamMembers as $member)
+                <option value="{{ $member->id }}">{{ $member->name }}</option>
+            @endforeach
+        </x-form-select>
+
         <a href="{{ route('agents.templates') }}"
             class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
             Templates
@@ -113,6 +122,7 @@
                         Status {!! $sortIcon('status') !!}
                     </th>
                     <th class="hidden md:table-cell px-3 py-2 md:px-6 md:py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Provider</th>
+                    <th class="hidden md:table-cell px-3 py-2 md:px-6 md:py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Owner</th>
                     <th class="hidden md:table-cell px-3 py-2 md:px-6 md:py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Skills</th>
                     <th class="hidden md:table-cell px-3 py-2 md:px-6 md:py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Risk</th>
                     <th class="hidden md:table-cell px-3 py-2 md:px-6 md:py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Budget</th>
@@ -152,6 +162,13 @@
                         <td class="hidden md:table-cell px-3 py-3 md:px-6 md:py-4 text-sm text-gray-500">
                             <x-agent-vendor-badge :provider="$agent->provider" :model="$agent->model" />
                         </td>
+                        <td class="hidden md:table-cell px-3 py-3 md:px-6 md:py-4 text-sm text-gray-500">
+                            @if($agent->owner)
+                                {{ $agent->owner->name }}
+                            @else
+                                <span class="text-xs text-gray-400">Unassigned</span>
+                            @endif
+                        </td>
                         <td class="hidden md:table-cell px-3 py-3 md:px-6 md:py-4 text-sm text-gray-500">{{ $agent->skills_count }}</td>
                         <td class="hidden md:table-cell px-3 py-3 md:px-6 md:py-4">
                             @if($agent->risk_score !== null)
@@ -185,7 +202,7 @@
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="8" class="px-6 py-12 text-center text-sm text-gray-400">
+                        <td colspan="9" class="px-6 py-12 text-center text-sm text-gray-400">
                             No agents found. Create your first one!
                         </td>
                     </tr>

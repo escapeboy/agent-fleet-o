@@ -88,6 +88,22 @@
                         <option value="daily">Daily (UTC)</option>
                         <option value="monthly">Monthly (UTC)</option>
                     </x-form-select>
+
+                    @if($agent->scope === \App\Domain\Agent\Enums\AgentScope::Team)
+                        <x-form-select id="editOwnerUserId" wire:model="editOwnerUserId" label="Owner" hint="Team member responsible for this agent"
+                            :error="$errors->first('editOwnerUserId')">
+                            <option value="">Unassigned</option>
+                            @foreach($teamMembers as $member)
+                                <option value="{{ $member->id }}">{{ $member->name }}</option>
+                            @endforeach
+                        </x-form-select>
+                    @else
+                        <div>
+                            <span class="block text-sm font-medium text-gray-700">Owner</span>
+                            <p class="mt-2 text-sm text-gray-900">{{ $agent->owner?->name ?? 'Unassigned' }}</p>
+                            <p class="mt-1 text-xs text-gray-500">The owner of a personal agent cannot be changed.</p>
+                        </div>
+                    @endif
                 </div>
 
                 @if(\Illuminate\Support\Facades\Schema::hasColumn('agents', 'max_credits_per_call'))
@@ -625,6 +641,16 @@
                                     <span class="font-mono text-xs">{{ number_format($agent->config['thinking_budget']) }} tokens</span>
                                 @else
                                     <span class="text-xs text-gray-400">Not set</span>
+                                @endif
+                            </dd>
+                        </div>
+                        <div>
+                            <dt class="text-xs uppercase tracking-wide text-gray-500">Owner</dt>
+                            <dd class="mt-0.5 text-gray-900">
+                                @if($agent->owner)
+                                    {{ $agent->owner->name }}
+                                @else
+                                    <span class="text-xs text-gray-400">Unassigned</span>
                                 @endif
                             </dd>
                         </div>

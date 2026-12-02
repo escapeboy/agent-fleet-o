@@ -48,6 +48,9 @@ class CreateAgentForm extends Component
 
     public ?int $maxCreditsPerCall = null;
 
+    /** '' = unassigned, otherwise the user id of a team member. */
+    public string $ownerUserId = '';
+
     public array $selectedSkillIds = [];
 
     public array $selectedToolIds = [];
@@ -142,6 +145,7 @@ class CreateAgentForm extends Component
             'toolSearchTopK' => ['nullable', 'integer', 'min:1', 'max:20'],
             'budgetCapCredits' => ['nullable', 'integer', 'min:0'],
             'maxCreditsPerCall' => ['nullable', 'integer', 'min:1'],
+            'ownerUserId' => ['nullable', 'uuid'],
         ];
     }
 
@@ -152,6 +156,12 @@ class CreateAgentForm extends Component
         $this->validate();
 
         $team = auth()->user()->currentTeam;
+
+        if ($this->ownerUserId !== '' && ! $team->users()->where('users.id', $this->ownerUserId)->exists()) {
+            $this->addError('ownerUserId', 'Owner must be a member of this team.');
+
+            return;
+        }
 
         $config = ['execution_tier' => $this->executionTier];
 
@@ -230,6 +240,10 @@ class CreateAgentForm extends Component
 
         if ($this->maxCreditsPerCall !== null && Schema::hasColumn('agents', 'max_credits_per_call')) {
             $agent->update(['max_credits_per_call' => $this->maxCreditsPerCall]);
+        }
+
+        if ($this->ownerUserId !== '') {
+            $agent->update(['owner_user_id' => $this->ownerUserId]);
         }
 
         if ($this->toolProfile !== '') {
@@ -364,6 +378,9 @@ class CreateAgentForm extends Component
             'availableGitRepositories' => $availableGitRepositories,
             'availableKnowledgeBases' => $availableKnowledgeBases,
             'supportsMaxCreditsPerCall' => Schema::hasColumn('agents', 'max_credits_per_call'),
+            'teamMembers' => $team
+                ? $team->users()->orderBy('name')->get(['users.id', 'users.name'])
+                : collect(),
         ])->layout('layouts.app', ['header' => 'Create Agent']);
     }
 }
