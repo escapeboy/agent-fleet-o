@@ -175,4 +175,16 @@ class AgentOwnerTest extends TestCase
             ->assertDontSee('Bravo Agent')
             ->assertDontSee('Charlie Agent');
     }
+
+    public function test_list_ignores_non_uuid_owner_filter(): void
+    {
+        Agent::factory()->create(['team_id' => $this->team->id, 'name' => 'Alpha Agent', 'owner_user_id' => $this->user->id]);
+        Agent::factory()->create(['team_id' => $this->team->id, 'name' => 'Charlie Agent', 'owner_user_id' => null]);
+
+        Livewire::withQueryParams(['ownerFilter' => 'not-a-uuid'])
+            ->test(AgentListPage::class)
+            ->assertSet('ownerFilter', '')
+            ->assertSee('Alpha Agent')
+            ->assertSee('Charlie Agent');
+    }
 }

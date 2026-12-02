@@ -130,4 +130,13 @@ class AgentOwnerToolTest extends TestCase
         $this->assertSame(1, $payload['count']);
         $this->assertSame([$mine->id], array_column($payload['agents'], 'id'));
     }
+
+    public function test_list_rejects_non_uuid_owner_user_id(): void
+    {
+        Agent::factory()->create(['team_id' => $this->team->id, 'owner_user_id' => $this->user->id]);
+
+        $response = app(AgentListTool::class)->handle(new Request(['owner_user_id' => 'abc']));
+
+        $this->assertTrue($response->isError());
+    }
 }

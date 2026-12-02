@@ -4,7 +4,9 @@ namespace App\Mcp\Tools\Agent;
 
 use App\Domain\Agent\Models\Agent;
 use App\Mcp\Attributes\AssistantTool;
+use App\Mcp\Concerns\HasStructuredErrors;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\Support\Str;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Tool;
@@ -16,6 +18,8 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 #[AssistantTool('read')]
 class AgentListTool extends Tool
 {
+    use HasStructuredErrors;
+
     protected string $name = 'agent_list';
 
     protected string $description = 'List AI agents with optional status, scope and owner_user_id filters. Returns id, name, role, provider, model, status, scope, owner_user_id.';
@@ -50,7 +54,10 @@ class AgentListTool extends Tool
         }
 
         if ($ownerUserId = $request->get('owner_user_id')) {
-            $query->where('owner_user_id', (string) $ownerUserId);
+            if (! is_string($ownerUserId) || ! Str::isUuid($ownerUserId)) {
+                return $this->invalidArgumentError('owner_user_id must be a UUID.');
+            }
+            $query->where('owner_user_id', $ownerUserId);
         }
 
         $limit = min((int) ($request->get('limit', 10)), 100);

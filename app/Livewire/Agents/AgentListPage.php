@@ -7,6 +7,7 @@ use App\Domain\Agent\Enums\AgentStatus;
 use App\Domain\Agent\Models\Agent;
 use App\Domain\Evolution\Enums\EvolutionProposalStatus;
 use App\Domain\Shared\Models\Team;
+use Illuminate\Support\Str;
 use Livewire\Attributes\Url;
 use Livewire\Component;
 use Livewire\WithFileUploads;
@@ -118,7 +119,12 @@ class AgentListPage extends Component
         } elseif ($this->ownerFilter === 'unassigned') {
             $query->whereNull('owner_user_id');
         } elseif ($this->ownerFilter !== '') {
-            $query->where('owner_user_id', $this->ownerFilter);
+            // User-controlled via #[Url]: a non-UUID would raise a PostgreSQL 22P02 (500), so reset it.
+            if (Str::isUuid($this->ownerFilter)) {
+                $query->where('owner_user_id', $this->ownerFilter);
+            } else {
+                $this->ownerFilter = '';
+            }
         }
 
         if (auth()->check()) {
