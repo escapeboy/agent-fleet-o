@@ -536,7 +536,7 @@ return [
                 'heading' => 'Approvals with a clear window',
                 'paragraphs' => [
                     'Risky actions wait in an approval inbox until a person accepts or rejects them, with SLA enforcement and escalation when nobody answers in time. When a new approval arrives, FleetQ can post it to your team\'s own Slack or Telegram channel with Approve and Reject buttons, and the approval also stays in the inbox.',
-                    'Each approval has a configurable approval window. If nobody decides within it, the timeout action you set for that tool decides what happens: deny, skip or allow. That way a request never hangs forever, and you choose for each tool whether silence means no or yes.',
+                    'Tool-call approvals have a configurable approval window. If nobody decides within it, the timeout action you set for that tool decides what happens: deny, skip or allow. That way a tool call never waits forever, and you choose for each tool whether silence means no or yes.',
                 ],
             ],
             [
@@ -553,7 +553,7 @@ return [
             ],
             [
                 'question' => 'What happens when nobody answers an approval?',
-                'answer' => 'SLA escalation first sends the request on to someone who can decide. If the approval window still ends without a decision, the timeout action set for that tool applies: deny, skip or allow.',
+                'answer' => 'It depends on the kind of request. Human tasks have an SLA and can escalate through a configured chain when it runs out. Tool-call approvals that reach the end of their window follow the timeout action set for that tool: deny, skip or allow.',
             ],
             [
                 'question' => 'Can I self-host FleetQ?',
