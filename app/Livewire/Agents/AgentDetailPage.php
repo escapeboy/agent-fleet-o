@@ -9,6 +9,7 @@ use App\Domain\Agent\Actions\RecordAgentConfigRevisionAction;
 use App\Domain\Agent\DTOs\AgentHeartbeatTask;
 use App\Domain\Agent\DTOs\CommandRule;
 use App\Domain\Agent\Enums\AgentEnvironment;
+use App\Domain\Agent\Enums\AgentScope;
 use App\Domain\Agent\Enums\AgentStatus;
 use App\Domain\Agent\Enums\FeedbackRating;
 use App\Domain\Agent\Jobs\ExecuteAgentHeartbeatJob;
@@ -27,6 +28,7 @@ use App\Domain\Budget\Services\CostCalculator;
 use App\Domain\GitRepository\Models\GitRepository;
 use App\Domain\Knowledge\Models\KnowledgeBase;
 use App\Domain\Memory\Models\Memory;
+use App\Domain\Shared\Models\Team;
 use App\Domain\Skill\Models\Skill;
 use App\Domain\Tool\Enums\ApprovalTimeoutAction;
 use App\Domain\Tool\Enums\ToolApprovalMode;
@@ -39,6 +41,7 @@ use App\Support\LlmDefaults;
 use Cron\CronExpression;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Livewire\Component;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -72,6 +75,9 @@ class AgentDetailPage extends Component
     public string $editBudgetPeriod = '';
 
     public ?int $editMaxCreditsPerCall = null;
+
+    /** '' = unassigned, otherwise the user id of a team member. Team-scope agents only. */
+    public string $editOwnerUserId = '';
 
     public array $editFallbackChain = [];
 
@@ -278,6 +284,7 @@ class AgentDetailPage extends Component
         $this->editModel = $this->agent->model;
         $this->editBudgetCap = $this->agent->budget_cap_credits;
         $this->editBudgetPeriod = $this->agent->budget_period ?? '';
+        $this->editOwnerUserId = (string) ($this->agent->owner_user_id ?? '');
         $this->editMaxCreditsPerCall = Schema::hasColumn('agents', 'max_credits_per_call')
             ? $this->agent->max_credits_per_call
             : null;
@@ -373,6 +380,13 @@ class AgentDetailPage extends Component
             'editToolSearchTopK' => ['nullable', 'integer', 'min:1', 'max:20'],
             'editBudgetPeriod' => 'nullable|in:daily,monthly',
         ]);
+
+        $isTeamAgent = $this->agent->getAttribute('scope') === AgentScope::Team;
+        if ($isTeamAgent && $this->editOwnerUserId !== '' && ! $this->isTeamMember($this->editOwnerUserId)) {
+            $this->addError('editOwnerUserId', 'Owner must be a member of this team.');
+
+            return;
+        }
 
         $commandRules = [];
         $lineNumber = 0;
@@ -501,6 +515,11 @@ class AgentDetailPage extends Component
             $newConfig['max_credits_per_call'] = $this->editMaxCreditsPerCall;
         }
 
+        // Personal agents keep their owner; only team agents get a responsible member.
+        if ($isTeamAgent) {
+            $newConfig['owner_user_id'] = $this->editOwnerUserId ?: null;
+        }
+
         $newConfig = array_merge($newConfig, [
             'environment' => $this->editEnvironment ?: null,
             'evaluation_enabled' => $this->editEvaluationEnabled,
@@ -536,6 +555,17 @@ class AgentDetailPage extends Component
         $this->editing = false;
 
         session()->flash('message', 'Agent updated successfully.');
+    }
+
+    private function isTeamMember(string $userId): bool
+    {
+        if (! Str::isUuid($userId)) {
+            return false;
+        }
+
+        $team = Team::find($this->agent->team_id);
+
+        return $team !== null && $team->users()->where('users.id', $userId)->exists();
     }
 
     public function submitFeedback(string $executionId, int $score, ?string $comment = null): void
@@ -1004,6 +1034,8 @@ class AgentDetailPage extends Component
                 ->get()
             : collect();
 
+        $agentTeam = Team::find($this->agent->team_id);
+
         return view('livewire.agents.agent-detail-page', [
             'skills' => $skills,
             'tools' => $tools,
@@ -1022,6 +1054,9 @@ class AgentDetailPage extends Component
             'recentToolSearches' => $recentToolSearches,
             'bridgeOffline' => $bridgeOffline,
             'bridgeDownloadUrl' => BridgeNotConnectedException::DOWNLOAD_URL,
+            'teamMembers' => $agentTeam
+                ? $agentTeam->users()->orderBy('name')->get(['users.id', 'users.name', 'users.email'])
+                : collect(),
         ])->layout('layouts.app', ['header' => $this->agent->name]);
     }
 }

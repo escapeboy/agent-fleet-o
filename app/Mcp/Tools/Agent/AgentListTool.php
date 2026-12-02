@@ -18,7 +18,7 @@ class AgentListTool extends Tool
 {
     protected string $name = 'agent_list';
 
-    protected string $description = 'List AI agents with optional status filter. Returns id, name, role, provider, model, status.';
+    protected string $description = 'List AI agents with optional status, scope and owner_user_id filters. Returns id, name, role, provider, model, status, scope, owner_user_id.';
 
     public function schema(JsonSchema $schema): array
     {
@@ -29,6 +29,8 @@ class AgentListTool extends Tool
             'scope' => $schema->string()
                 ->description('Filter by scope: team, personal')
                 ->enum(['team', 'personal']),
+            'owner_user_id' => $schema->string()
+                ->description('Filter by owner: UUID of the team member responsible for the agent'),
             'limit' => $schema->integer()
                 ->description('Max results to return (default 10, max 100)')
                 ->default(10),
@@ -45,6 +47,10 @@ class AgentListTool extends Tool
 
         if ($scope = $request->get('scope')) {
             $query->where('scope', $scope);
+        }
+
+        if ($ownerUserId = $request->get('owner_user_id')) {
+            $query->where('owner_user_id', (string) $ownerUserId);
         }
 
         $limit = min((int) ($request->get('limit', 10)), 100);

@@ -77,6 +77,8 @@ class AgentCreateTool extends Tool
                 ->description('Agent health check config: {enabled: bool, cron: string, prompt: string}'),
             'charter' => $schema->object()
                 ->description('Charter-as-contract — the agent authority boundary: {owns: string[], refuses: string[], escalate_to: string, escalate_when: string[]}. Rendered into the system prompt when agent.charter.enabled is on.'),
+            'owner_user_id' => $schema->string()
+                ->description('UUID of a team member responsible for this agent. Must be a member of the team.'),
         ];
     }
 
@@ -104,6 +106,7 @@ class AgentCreateTool extends Tool
             'evaluation_sample_rate' => 'nullable|numeric|min:0|max:1',
             'heartbeat_definition' => 'nullable|array',
             'charter' => 'nullable|array',
+            'owner_user_id' => 'nullable|uuid',
         ]);
         $teamId = (app()->bound('mcp.team_id') ? app('mcp.team_id') : null) ?? auth()->user()?->current_team_id;
         if (! $teamId) {
@@ -119,6 +122,17 @@ class AgentCreateTool extends Tool
             if (! $kbExists) {
                 return $this->notFoundError('knowledge base');
             }
+        }
+
+        // owner_user_id must be a member of the team; checked before anything is created
+        $ownerUserId = $validated['owner_user_id'] ?? null;
+        if ($ownerUserId !== null && $ownerUserId !== '') {
+            $ownerTeam = Team::find($teamId);
+            if ($ownerTeam === null || ! $ownerTeam->users()->where('users.id', $ownerUserId)->exists()) {
+                return $this->invalidArgumentError('owner_user_id must be a member of the agent team.');
+            }
+        } else {
+            $ownerUserId = null;
         }
 
         // Parse optional sandbox_profile JSON string into an array
@@ -146,6 +160,10 @@ class AgentCreateTool extends Tool
                 personality: $validated['personality'] ?? null,
                 dataClassification: $validated['data_classification'] ?? null,
             );
+
+            if ($ownerUserId !== null) {
+                $agent->update(['owner_user_id' => $ownerUserId]);
+            }
 
             if (! empty($validated['tool_profile'])) {
                 $agent->update(['tool_profile' => $validated['tool_profile']]);
@@ -198,6 +216,7 @@ class AgentCreateTool extends Tool
                 'agent_id' => $agent->id,
                 'name' => $agent->name,
                 'status' => $agent->status->value,
+                'owner_user_id' => $agent->owner_user_id,
             ]));
         } catch (\Throwable $e) {
             throw $e;
