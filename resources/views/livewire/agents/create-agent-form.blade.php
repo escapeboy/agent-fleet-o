@@ -75,6 +75,16 @@
                 <x-form-input wire:model.number="budgetCapCredits" label="Budget Cap (credits)" type="number" min="0" placeholder="Leave empty for unlimited" />
             </div>
 
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <x-form-select id="ownerUserId" wire:model="ownerUserId" label="Owner" hint="Team member responsible for this agent"
+                    :error="$errors->first('ownerUserId')">
+                    <option value="">Unassigned</option>
+                    @foreach($teamMembers as $member)
+                        <option value="{{ $member->id }}">{{ $member->name }}</option>
+                    @endforeach
+                </x-form-select>
+            </div>
+
             @if($supportsMaxCreditsPerCall)
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <x-form-input wire:model.number="maxCreditsPerCall" label="Max credits per call (override)" type="number" min="1"

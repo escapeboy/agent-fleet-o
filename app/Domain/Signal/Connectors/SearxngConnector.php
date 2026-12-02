@@ -6,6 +6,7 @@ use App\Domain\Shared\Services\SsrfGuard;
 use App\Domain\Signal\Actions\IngestSignalAction;
 use App\Domain\Signal\Contracts\InputConnectorInterface;
 use App\Domain\Signal\Models\Signal;
+use App\Models\GlobalSetting;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
@@ -17,7 +18,10 @@ use Illuminate\Support\Facades\Log;
  * via Docker at zero per-query cost.
  *
  * Config keys:
- *   url         — Searxng instance base URL, e.g. http://searxng:8888 (required)
+ *   url         — Searxng instance base URL, e.g. http://searxng:8888 (required).
+ *                 May point at the operator's own internal instance (GlobalSetting
+ *                 'searxng_url' or services.searxng.url, exact scheme/host/port match);
+ *                 any other private address is rejected when SSRF validation is on.
  *   query       — search query string (required for poll mode)
  *   categories  — array of Searxng categories (default: ['general'])
  *   engines     — comma-separated engine names to restrict search (default: '' = all active)
@@ -61,7 +65,16 @@ class SearxngConnector implements InputConnectorInterface
 
         try {
             // poll() URL comes from user-configured connector bindings — must validate.
-            $this->ssrfGuard->assertPublicUrl($url);
+            // Only the exact operator-configured instance (same scheme, host and port)
+            // is exempt, and then the operator's own URL is used so a tenant cannot
+            // steer the request to another path, query or fragment on that host.
+            $operatorUrl = $this->operatorInstanceUrlFor($url);
+
+            if ($operatorUrl !== null) {
+                $url = $operatorUrl;
+            } else {
+                $this->ssrfGuard->assertPublicUrl($url);
+            }
 
             $params = array_filter([
                 'q' => $query,
@@ -169,6 +182,54 @@ class SearxngConnector implements InputConnectorInterface
     public function supports(string $driver): bool
     {
         return $driver === 'searxng';
+    }
+
+    /**
+     * The operator-configured Searxng base URL (GlobalSetting 'searxng_url',
+     * else services.searxng.url) when $url points at that instance — same
+     * scheme, host and port — otherwise null. A missing port defaults to 80
+     * for http and 443 for https.
+     */
+    private function operatorInstanceUrlFor(string $url): ?string
+    {
+        $configured = GlobalSetting::get('searxng_url') ?? config('services.searxng.url');
+
+        if (! is_string($configured) || trim($configured) === '') {
+            return null;
+        }
+
+        $configured = rtrim(trim($configured), '/');
+        $target = $this->normalizeOrigin($url);
+        $operator = $this->normalizeOrigin($configured);
+
+        return $target !== null && $operator !== null && $target === $operator
+            ? $configured
+            : null;
+    }
+
+    /**
+     * @return array{0: string, 1: string, 2: int}|null
+     */
+    private function normalizeOrigin(string $url): ?array
+    {
+        $parts = parse_url($url);
+
+        if (! is_array($parts) || empty($parts['scheme']) || empty($parts['host'])) {
+            return null;
+        }
+
+        $scheme = strtolower($parts['scheme']);
+        $port = $parts['port'] ?? match ($scheme) {
+            'http' => 80,
+            'https' => 443,
+            default => null,
+        };
+
+        if ($port === null) {
+            return null;
+        }
+
+        return [$scheme, strtolower($parts['host']), (int) $port];
     }
 
     /**

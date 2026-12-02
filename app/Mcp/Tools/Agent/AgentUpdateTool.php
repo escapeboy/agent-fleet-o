@@ -5,13 +5,16 @@ namespace App\Mcp\Tools\Agent;
 use App\Domain\Agent\Actions\EvaluateAgentConfigGateAction;
 use App\Domain\Agent\Actions\RecordAgentConfigRevisionAction;
 use App\Domain\Agent\DTOs\CommandRule;
+use App\Domain\Agent\Enums\AgentScope;
 use App\Domain\Agent\Enums\ExecutionTier;
 use App\Domain\Agent\Models\Agent;
 use App\Domain\Evaluation\Models\EvaluationDataset;
 use App\Domain\Knowledge\Models\KnowledgeBase;
+use App\Domain\Shared\Models\Team;
 use App\Mcp\Attributes\AssistantTool;
 use App\Mcp\Concerns\HasStructuredErrors;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use InvalidArgumentException;
 use Laravel\Mcp\Request;
@@ -96,6 +99,8 @@ class AgentUpdateTool extends Tool
                     'action' => $schema->string()->enum(['allow', 'ask', 'block'])->required(),
                 ]))
                 ->description('Shell command rules for coding agents (max 100). The longest matching word prefix wins; chained commands are checked part by part; Block beats Ask beats Allow. Pass null to reset to the defaults (git push=ask, rm -rf=ask, sudo=block); [] means no rules. Not yet enforced in Claude Code runs.'),
+            'owner_user_id' => $schema->string()
+                ->description('UUID of a team member responsible for this agent; empty string clears; team-scope agents only'),
         ];
     }
 
@@ -131,6 +136,7 @@ class AgentUpdateTool extends Tool
             'command_rules' => 'nullable|array|max:100',
             'command_rules.*.prefix' => 'required|string|max:200',
             'command_rules.*.action' => 'required|string|in:allow,ask,block',
+            'owner_user_id' => 'nullable|string',
         ]);
 
         $teamId = (app()->bound('mcp.team_id') ? app('mcp.team_id') : null) ?? auth()->user()?->current_team_id;
@@ -314,14 +320,36 @@ class AgentUpdateTool extends Tool
             $data['config'] = $currentConfig;
         }
 
-        if (empty($data)) {
-            return $this->invalidArgumentError('No fields to update. Provide at least one of: name, role, goal, backstory, personality, provider, model, budget_cap_credits, budget_period, tool_profile, environment, execution_tier, reasoning_effort, use_tool_search, tool_search_top_k, sandbox_profile, thinking_budget, knowledge_base_id, evaluation_enabled, evaluation_sample_rate, heartbeat_definition, command_rules.');
+        // owner_user_id: team-scope agents only; must be a member of the agent's team; empty string clears.
+        // Kept out of $data so an owner-only change does not trigger the eval gate.
+        $ownerChange = [];
+        if (array_key_exists('owner_user_id', $validated) && $validated['owner_user_id'] !== null) {
+            if ($agent->getAttribute('scope') !== AgentScope::Team) {
+                return $this->invalidArgumentError('owner_user_id can only be set on team-scope agents.');
+            }
+            $ownerId = $validated['owner_user_id'];
+            if ($ownerId !== '') {
+                $team = Team::find($teamId);
+                $isMember = Str::isUuid($ownerId)
+                    && $team !== null
+                    && $team->users()->where('users.id', $ownerId)->exists();
+                if (! $isMember) {
+                    return $this->invalidArgumentError('owner_user_id must be a member of the agent team.');
+                }
+            }
+            $ownerChange['owner_user_id'] = $ownerId === '' ? null : $ownerId;
+        }
+
+        if (empty($data) && empty($ownerChange)) {
+            return $this->invalidArgumentError('No fields to update. Provide at least one of: name, role, goal, backstory, personality, provider, model, budget_cap_credits, budget_period, tool_profile, environment, execution_tier, reasoning_effort, use_tool_search, tool_search_top_k, sandbox_profile, thinking_budget, knowledge_base_id, evaluation_enabled, evaluation_sample_rate, heartbeat_definition, command_rules, owner_user_id.');
         }
 
         // Eval-gate (eve borrow): when enabled and an eval dataset is configured,
         // replay the candidate config against it and hold the change if it
         // regresses below threshold. No-op passthrough otherwise.
-        $gate = app(EvaluateAgentConfigGateAction::class)->execute($agent, $data);
+        $gate = empty($data)
+            ? ['gated' => false, 'passed' => true, 'reason' => 'Owner-only change; eval gate not applicable.']
+            : app(EvaluateAgentConfigGateAction::class)->execute($agent, $data);
         if ($gate['gated'] && ! $gate['passed']) {
             return Response::text(json_encode([
                 'success' => false,
@@ -332,18 +360,21 @@ class AgentUpdateTool extends Tool
             ]));
         }
 
-        app(RecordAgentConfigRevisionAction::class)->execute(
-            agent: $agent,
-            newData: $data,
-            source: 'mcp',
-        );
+        if (! empty($data)) {
+            app(RecordAgentConfigRevisionAction::class)->execute(
+                agent: $agent,
+                newData: $data,
+                source: 'mcp',
+            );
+        }
 
-        $agent->update($data);
+        $updates = array_merge($data, $ownerChange);
+        $agent->update($updates);
 
         return Response::text(json_encode([
             'success' => true,
             'agent_id' => $agent->id,
-            'updated_fields' => array_keys($data),
+            'updated_fields' => array_keys($updates),
             'eval_gate' => $gate,
         ]));
     }

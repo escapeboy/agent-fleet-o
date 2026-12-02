@@ -449,6 +449,61 @@ return [
         ],
     ],
 
+    'flightdeck' => [
+        'tool_name' => 'Flightdeck',
+        'meta_title' => 'FleetQ vs Flightdeck: a Flightdeck alternative',
+        'meta_description' => 'FleetQ vs Flightdeck: a self-hosted control plane that runs governed agents, with an approval inbox, budget caps, audit export and an MCP server.',
+        'keywords' => 'flightdeck alternative, fleetq vs flightdeck, ai agent control plane, agent governance, self-hosted ai agents',
+        'h1' => 'FleetQ vs Flightdeck: a control plane that also runs your agents',
+        'intro' => [
+            'Flightdeck is a tool that puts limits and observation around AI agents you already run. FleetQ is a self-hosted control plane that also runs the agents: its own agents, crews and workflows, plus local coding agents such as Claude Code and Codex. Every run gets an approval inbox, a budget, an audit trail and access through an MCP server.',
+            'If you are looking for a Flightdeck alternative, this page explains what FleetQ covers and where each tool fits. The Flightdeck docs describe its current features, licensing and pricing best, so read them alongside this page.',
+        ],
+        'short_answer' => [
+            'pick_tool' => 'Pick Flightdeck if you want to keep running agents the way you do today and its own way of adding limits and observation around them fits your team. Check its docs for what it currently includes.',
+            'pick_fleetq' => 'Pick FleetQ if you want one place that runs agents and governs them on your own servers: an approval inbox with SLA escalation, per-tool MCP rules, per-agent budget caps, an activity log you can export, bring-your-own keys and an MCP server, all under AGPL-3.0.',
+        ],
+        'table' => $table(),
+        'together' => null,
+        'sections' => [
+            [
+                'heading' => 'Where they differ',
+                'paragraphs' => [
+                    'A layer that sits around agents you already run watches what they do and stops them when they cross a line. A control plane that runs the agents itself can do the same, and it also decides how each run starts, which model and keys it uses, which tools it may call and where its output goes. FleetQ takes the second approach, so governance is part of every run and not something added afterwards.',
+                    'FleetQ runs its own agents, crews of agents that work together and workflows you build in a visual editor. It can also use Claude Code and Codex as local agents, next to everything else, under the same approvals, budgets and audit trail.',
+                ],
+            ],
+            [
+                'heading' => 'Approvals and tool rules',
+                'paragraphs' => [
+                    'Risky actions wait in an approval inbox until a person accepts or rejects them. Approvals have SLA enforcement and escalation when nobody answers in time, so a request that sits too long reaches someone who can decide. Workflows can also include human tasks, so a person can add input at a fixed step.',
+                    'Every MCP tool an agent can reach has its own rule: Auto-approve, Require approval or Always deny. That lets you allow harmless lookups, stop for a person before a write, and block anything you never want an agent to touch.',
+                ],
+            ],
+            [
+                'heading' => 'Budgets, audit and models',
+                'paragraphs' => [
+                    'Each agent can carry its own budget cap, either for its whole lifetime or reset daily or monthly at UTC. On top of that, spend is reserved and settled against a credit ledger with pessimistic locks, so a runaway loop pauses itself instead of draining your provider account, and projects can carry their own budget caps.',
+                    'Every change is written to an activity log that you can search, filter and export as CSV or JSONL for your own tools. You bring your own keys for Anthropic, OpenAI and Google, or point agents at local models through Ollama, LM Studio or vLLM. The Community Edition is AGPL-3.0 licensed and self-hosted for free with Docker Compose, and FleetQ Cloud is a hosted option that is free to start. Check the Flightdeck docs for its current features, licensing and pricing, since this table only lists what we could confirm.',
+                ],
+            ],
+        ],
+        'faqs' => [
+            [
+                'question' => 'Is FleetQ a Flightdeck alternative?',
+                'answer' => 'For teams that want to run and govern agents in one place on their own servers, yes. FleetQ runs its own agents, crews and workflows plus local coding agents such as Claude Code and Codex, and gives every run approvals, budget caps, an activity log and an MCP server.',
+            ],
+            [
+                'question' => 'Can I export the FleetQ audit log?',
+                'answer' => 'Yes. The activity log can be searched and filtered in the web UI and exported as CSV or JSONL, so you can keep it in your own storage or feed it to other tools.',
+            ],
+            [
+                'question' => 'Can I self-host FleetQ?',
+                'answer' => 'Yes. The FleetQ Community Edition is AGPL-3.0 licensed and runs on your own servers with Docker Compose, free of charge. If you prefer not to run it yourself, FleetQ Cloud is free to start.',
+            ],
+        ],
+    ],
+
     'ai-agent-control-planes' => [
         'tool_name' => 'Paperclip, Boomi and Speakeasy',
         'tools' => ['Paperclip', 'Boomi', 'Speakeasy'],

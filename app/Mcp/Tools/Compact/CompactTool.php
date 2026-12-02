@@ -209,10 +209,7 @@ abstract class CompactTool extends Tool
             $span->setAttribute('mcp.error.code', $payload['code']);
             $span->setStatus(StatusCode::STATUS_ERROR, $payload['code']);
 
-            return Response::error(json_encode(
-                ['error' => $payload],
-                JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE,
-            ));
+            return $classifier->errorResponse($payload);
         } finally {
             $scope->detach();
             $span->end();
