@@ -382,7 +382,9 @@ class AgentDetailPage extends Component
         ]);
 
         $isTeamAgent = $this->agent->getAttribute('scope') === AgentScope::Team;
-        if ($isTeamAgent && $this->editOwnerUserId !== '' && ! $this->isTeamMember($this->editOwnerUserId)) {
+        // Only validate a changed owner: a former member kept as owner must not block unrelated edits.
+        $ownerChanged = $this->editOwnerUserId !== (string) ($this->agent->owner_user_id ?? '');
+        if ($isTeamAgent && $ownerChanged && $this->editOwnerUserId !== '' && ! $this->isTeamMember($this->editOwnerUserId)) {
             $this->addError('editOwnerUserId', 'Owner must be a member of this team.');
 
             return;
@@ -1034,7 +1036,10 @@ class AgentDetailPage extends Component
                 ->get()
             : collect();
 
-        $agentTeam = Team::find($this->agent->team_id);
+        // The owner picker only exists in the edit form of team-scope agents.
+        $agentTeam = $this->editing && $this->agent->getAttribute('scope') === AgentScope::Team
+            ? Team::find($this->agent->team_id)
+            : null;
 
         return view('livewire.agents.agent-detail-page', [
             'skills' => $skills,
@@ -1055,7 +1060,7 @@ class AgentDetailPage extends Component
             'bridgeOffline' => $bridgeOffline,
             'bridgeDownloadUrl' => BridgeNotConnectedException::DOWNLOAD_URL,
             'teamMembers' => $agentTeam
-                ? $agentTeam->users()->orderBy('name')->get(['users.id', 'users.name', 'users.email'])
+                ? $agentTeam->users()->orderBy('name')->get(['users.id', 'users.name'])
                 : collect(),
         ])->layout('layouts.app', ['header' => $this->agent->name]);
     }

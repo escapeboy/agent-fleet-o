@@ -368,12 +368,13 @@ class AgentUpdateTool extends Tool
             );
         }
 
-        $agent->update(array_merge($data, $ownerChange));
+        $updates = array_merge($data, $ownerChange);
+        $agent->update($updates);
 
         return Response::text(json_encode([
             'success' => true,
             'agent_id' => $agent->id,
-            'updated_fields' => array_keys(array_merge($data, $ownerChange)),
+            'updated_fields' => array_keys($updates),
             'eval_gate' => $gate,
         ]));
     }

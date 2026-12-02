@@ -124,11 +124,12 @@ class AgentCreateTool extends Tool
             }
         }
 
+        $team = Team::find($teamId);
+
         // owner_user_id must be a member of the team; checked before anything is created
         $ownerUserId = $validated['owner_user_id'] ?? null;
         if ($ownerUserId !== null && $ownerUserId !== '') {
-            $ownerTeam = Team::find($teamId);
-            if ($ownerTeam === null || ! $ownerTeam->users()->where('users.id', $ownerUserId)->exists()) {
+            if ($team === null || ! $team->users()->where('users.id', $ownerUserId)->exists()) {
                 return $this->invalidArgumentError('owner_user_id must be a member of the agent team.');
             }
         } else {
@@ -145,7 +146,6 @@ class AgentCreateTool extends Tool
         }
 
         try {
-            $team = Team::find($teamId);
             $resolved = app(ProviderResolver::class)->resolve(team: $team);
 
             $agent = app(CreateAgentAction::class)->execute(

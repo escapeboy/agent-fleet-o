@@ -379,7 +379,7 @@ class CreateAgentForm extends Component
             'availableKnowledgeBases' => $availableKnowledgeBases,
             'supportsMaxCreditsPerCall' => Schema::hasColumn('agents', 'max_credits_per_call'),
             'teamMembers' => $team
-                ? $team->users()->orderBy('name')->get(['users.id', 'users.name', 'users.email'])
+                ? $team->users()->orderBy('name')->get(['users.id', 'users.name'])
                 : collect(),
         ])->layout('layouts.app', ['header' => 'Create Agent']);
     }

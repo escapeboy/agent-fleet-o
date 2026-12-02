@@ -79,6 +79,22 @@ class AgentOwnerTest extends TestCase
         $this->assertSame($this->member->id, $agent->fresh()->owner_user_id);
     }
 
+    public function test_detail_save_keeps_former_member_owner_without_blocking_other_edits(): void
+    {
+        $agent = Agent::factory()->create(['team_id' => $this->team->id, 'owner_user_id' => $this->member->id]);
+        $this->team->users()->detach($this->member->id);
+
+        Livewire::test(AgentDetailPage::class, ['agent' => $agent])
+            ->call('startEdit')
+            ->set('editName', 'Renamed Agent')
+            ->call('save')
+            ->assertHasNoErrors();
+
+        $fresh = $agent->fresh();
+        $this->assertSame('Renamed Agent', $fresh->name);
+        $this->assertSame($this->member->id, $fresh->owner_user_id);
+    }
+
     public function test_detail_save_with_empty_owner_clears_it(): void
     {
         $agent = Agent::factory()->create(['team_id' => $this->team->id, 'owner_user_id' => $this->member->id]);
