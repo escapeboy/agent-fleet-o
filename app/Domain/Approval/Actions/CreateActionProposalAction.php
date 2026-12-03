@@ -5,6 +5,7 @@ namespace App\Domain\Approval\Actions;
 use App\Domain\Approval\DTOs\ProposalContext;
 use App\Domain\Approval\Enums\ActionProposalStatus;
 use App\Domain\Approval\Events\ActionProposalApproved;
+use App\Domain\Approval\Jobs\ReviewActionProposalJob;
 use App\Domain\Approval\Models\ActionProposal;
 use App\Domain\Approval\Services\AgentPolicyResolver;
 use App\Domain\Approval\Services\DecisionRubric;
@@ -141,9 +142,24 @@ class CreateActionProposalAction
                 'decided_at' => now(),
                 'decision_reason' => "Auto-rejected by decision rubric (score {$score->total}/25).",
             ]);
+        } elseif ($score->recommendation === DecisionRubric::HUMAN_REVIEW) {
+            $this->maybeDispatchModelReview($proposal->refresh());
         }
 
         return $proposal->refresh();
+    }
+
+    /**
+     * Opt-in per team: hand a low/medium-risk proposal that would wait for a
+     * human to a queued second-model review. The model can only approve or
+     * escalate to a human. Only reached from the legacy (no AgentPolicy)
+     * branch, so a policy's "require human" is never overridden.
+     */
+    private function maybeDispatchModelReview(ActionProposal $proposal): void
+    {
+        if (ReviewActionProposalJob::isEligible($proposal)) {
+            ReviewActionProposalJob::dispatch($proposal->id);
+        }
     }
 
     /**
