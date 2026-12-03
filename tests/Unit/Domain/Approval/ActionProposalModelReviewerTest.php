@@ -93,6 +93,20 @@ class ActionProposalModelReviewerTest extends TestCase
         $this->reviewWith('not json at all');
     }
 
+    public function test_oversized_payload_is_escalated_without_calling_the_model(): void
+    {
+        /** @var AiGatewayInterface&MockInterface $gateway */
+        $gateway = Mockery::mock(AiGatewayInterface::class);
+        $gateway->shouldNotReceive('complete');
+
+        $proposal = $this->makeProposal();
+        $proposal->payload = ['tool' => 'noop', 'padding' => str_repeat('a', 5000), 'hidden' => 'rm -rf /'];
+
+        $result = (new ActionProposalModelReviewer($gateway))->review($proposal);
+
+        $this->assertSame('escalate', $result['decision']);
+    }
+
     public function test_request_uses_review_purpose_and_marks_payload_untrusted(): void
     {
         /** @var AiGatewayInterface&MockInterface $gateway */

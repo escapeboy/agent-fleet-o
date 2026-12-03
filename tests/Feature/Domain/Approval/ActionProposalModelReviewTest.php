@@ -243,6 +243,20 @@ class ActionProposalModelReviewTest extends TestCase
         $this->assertDatabaseMissing('audit_entries', ['subject_id' => $proposal->id]);
     }
 
+    public function test_job_does_not_review_an_expired_proposal(): void
+    {
+        Queue::fake();
+        $this->enableModelReview();
+        $proposal = $this->createProposal('low');
+        $proposal->update(['expires_at' => now()->subMinute()]);
+
+        $reviewed = $this->runJob($proposal, $this->silentGateway());
+
+        $this->assertSame(ActionProposalStatus::Pending, $reviewed->status);
+        Queue::assertNotPushed(ExecuteActionProposalJob::class);
+        $this->assertDatabaseMissing('audit_entries', ['subject_id' => $proposal->id]);
+    }
+
     public function test_job_rechecks_setting_and_risk_before_calling_the_model(): void
     {
         Queue::fake();

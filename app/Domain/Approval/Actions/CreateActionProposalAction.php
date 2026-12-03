@@ -143,7 +143,7 @@ class CreateActionProposalAction
                 'decision_reason' => "Auto-rejected by decision rubric (score {$score->total}/25).",
             ]);
         } elseif ($score->recommendation === DecisionRubric::HUMAN_REVIEW) {
-            $this->maybeDispatchModelReview($proposal->refresh());
+            $this->maybeDispatchModelReview($proposal);
         }
 
         return $proposal->refresh();

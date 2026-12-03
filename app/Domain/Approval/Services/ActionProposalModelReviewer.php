@@ -24,6 +24,10 @@ class ActionProposalModelReviewer
 
     public const ESCALATE = 'escalate';
 
+    private const MAX_PAYLOAD_CHARS = 4000;
+
+    private const MAX_SNIPPET_CHARS = 500;
+
     public function __construct(private readonly AiGatewayInterface $gateway) {}
 
     /**
@@ -36,11 +40,24 @@ class ActionProposalModelReviewer
         $provider = LlmDefaults::provider();
         $model = LlmDefaults::model();
 
+        // The model must see the whole payload it is approving. A payload that
+        // cannot be encoded or does not fit is escalated without a model call,
+        // so nothing can be hidden past a truncation point.
+        $payload = json_encode($proposal->payload ?? [], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        if ($payload === false || mb_strlen($payload) > self::MAX_PAYLOAD_CHARS) {
+            return [
+                'decision' => self::ESCALATE,
+                'reason' => 'Payload is too large or not encodable for model review.',
+                'provider' => $provider,
+                'model' => $model,
+            ];
+        }
+
         $request = new AiRequestDTO(
             provider: $provider,
             model: $model,
             systemPrompt: $this->systemPrompt(),
-            userPrompt: $this->buildUserPrompt($proposal),
+            userPrompt: $this->buildUserPrompt($proposal, $payload),
             maxTokens: 300,
             // userId is mandatory: a null userId makes the gateway gate deny
             // even platform requests. Fall back to the team owner.
@@ -83,24 +100,22 @@ Rules:
 PROMPT;
     }
 
-    private function buildUserPrompt(ActionProposal $proposal): string
+    private function buildUserPrompt(ActionProposal $proposal, string $payload): string
     {
-        $payload = json_encode($proposal->payload ?? [], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR);
-
         $lines = [
             'Target type: '.(string) $proposal->target_type,
             'Risk level: '.(string) $proposal->risk_level,
             'Summary: '.(string) $proposal->summary,
-            'Payload (untrusted data): '.Str::limit((string) $payload, 4000),
+            'Payload (untrusted data): '.$payload,
         ];
 
         $lineage = $proposal->getAttribute('lineage');
-        $lineage = is_array($lineage) ? $lineage : [];
+        $lineage = is_array($lineage) ? array_slice($lineage, -10) : [];
         $snippets = [];
         foreach ($lineage as $entry) {
             if (is_array($entry) && is_string($entry['snippet'] ?? null)) {
                 $role = is_string($entry['role'] ?? null) ? $entry['role'] : 'unknown';
-                $snippets[] = "- [{$role}] {$entry['snippet']}";
+                $snippets[] = '- ['.Str::limit($role, 50).'] '.Str::limit($entry['snippet'], self::MAX_SNIPPET_CHARS);
             }
         }
 

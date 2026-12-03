@@ -54,7 +54,7 @@ class ReviewActionProposalJob implements ShouldQueue
      */
     public static function isEligible(ActionProposal $proposal): bool
     {
-        if (! $proposal->isPending()) {
+        if (! $proposal->isPending() || $proposal->isExpired()) {
             return false;
         }
 
@@ -111,10 +111,12 @@ class ReviewActionProposalJob implements ShouldQueue
             $breakdown = $proposal->rubric_breakdown ?? [];
             $breakdown['model_review'] = $review;
 
-            // Conditional update: if a human decided first, nothing changes.
+            // Conditional update: if a human decided first, or the approval
+            // window closed during the model call, nothing changes.
             $updated = ActionProposal::withoutGlobalScopes()
                 ->whereKey($proposal->id)
                 ->where('status', ActionProposalStatus::Pending->value)
+                ->where(fn ($q) => $q->whereNull('expires_at')->orWhere('expires_at', '>', now()))
                 ->update([
                     'status' => ActionProposalStatus::Approved->value,
                     'decided_at' => now(),
@@ -122,7 +124,7 @@ class ReviewActionProposalJob implements ShouldQueue
                         "Approved by model review ({$result['provider']}/{$result['model']}): {$result['reason']}",
                         1000,
                     ),
-                    'rubric_breakdown' => json_encode($breakdown),
+                    'rubric_breakdown' => $this->encodeBreakdown($breakdown),
                 ]);
 
             if ($updated !== 1) {
@@ -130,14 +132,15 @@ class ReviewActionProposalJob implements ShouldQueue
             }
 
             $proposal->refresh();
-            ActionProposalApproved::dispatch($proposal);
+            // Audit before dispatching so a failing listener/queue push cannot
+            // leave an approved proposal without its audit entry.
             $this->audit($proposal, 'action_proposal.model_approved', $result);
+            ActionProposalApproved::dispatch($proposal);
 
             return;
         }
 
         if ($this->recordOnPendingProposal($proposal, $review)) {
-            $proposal->refresh();
             $this->audit($proposal, 'action_proposal.model_escalated', $result);
         }
     }
@@ -156,7 +159,18 @@ class ReviewActionProposalJob implements ShouldQueue
         return ActionProposal::withoutGlobalScopes()
             ->whereKey($proposal->id)
             ->where('status', ActionProposalStatus::Pending->value)
-            ->update(['rubric_breakdown' => json_encode($breakdown)]) === 1;
+            ->update(['rubric_breakdown' => $this->encodeBreakdown($breakdown)]) === 1;
+    }
+
+    /**
+     * Invalid UTF-8 (e.g. in a gateway error message) is substituted rather
+     * than turning the column value into `false`.
+     *
+     * @param  array<string, mixed>  $breakdown
+     */
+    private function encodeBreakdown(array $breakdown): string
+    {
+        return json_encode($breakdown, JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
     }
 
     /**
