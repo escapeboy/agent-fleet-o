@@ -49,6 +49,26 @@ class OcsfMapperRecordTest extends TestCase
         $this->assertSame('api:token', $record['unmapped']['triggered_by']);
     }
 
+    public function test_to_record_includes_hash_chain_fields(): void
+    {
+        $entryHash = str_repeat('ab', 32);
+        $prevHash = str_repeat('cd', 32);
+
+        $entry = (new AuditEntry)->forceFill([
+            'id' => 'entry-3',
+            'event' => 'agent.updated',
+            'entry_hash' => $entryHash,
+            'prev_hash' => $prevHash,
+            'created_at' => Carbon::parse('2026-03-01 10:00:00', 'UTC'),
+        ]);
+
+        $record = OcsfMapper::toRecord($entry);
+
+        $this->assertSame($entryHash, $record['unmapped']['entry_hash']);
+        $this->assertSame($prevHash, $record['unmapped']['prev_hash']);
+        $this->assertSame('1.1.0', $record['metadata']['version']);
+    }
+
     public function test_to_record_falls_back_to_classify_without_stored_values(): void
     {
         $entry = (new AuditEntry)->forceFill([
@@ -65,5 +85,10 @@ class OcsfMapperRecordTest extends TestCase
         $this->assertSame(intdiv($expected['class_uid'], 1000), $record['category_uid']);
         $this->assertArrayNotHasKey('actor', $record);
         $this->assertArrayNotHasKey('src_endpoint', $record);
+        // Entries not yet chained export null hashes rather than omitting the keys.
+        $this->assertArrayHasKey('entry_hash', $record['unmapped']);
+        $this->assertNull($record['unmapped']['entry_hash']);
+        $this->assertArrayHasKey('prev_hash', $record['unmapped']);
+        $this->assertNull($record['unmapped']['prev_hash']);
     }
 }
