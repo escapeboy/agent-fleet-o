@@ -73,7 +73,14 @@ class TeamApiTokenLifetimeTest extends TestCase
 
     public function test_never(): void
     {
-        Livewire::test($this->pageClass())
+        $page = Livewire::test($this->pageClass());
+
+        // The cloud page lists tokens only on its 'tokens' tab.
+        if (property_exists($this->pageClass(), 'activeTab')) {
+            $page->call('switchTab', 'tokens');
+        }
+
+        $page
             ->set('tokenName', 'ci')
             ->set('tokenLifetime', 'never')
             ->call('createApiToken')
