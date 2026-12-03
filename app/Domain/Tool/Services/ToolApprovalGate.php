@@ -3,6 +3,7 @@
 namespace App\Domain\Tool\Services;
 
 use App\Domain\Agent\Models\Agent;
+use App\Domain\Agent\Services\ArgumentPredicateEvaluator;
 use App\Domain\Approval\Actions\CreateActionProposalAction;
 use App\Domain\Approval\Enums\ActionProposalStatus;
 use App\Domain\Tool\Enums\ApprovalTimeoutAction;
@@ -29,6 +30,10 @@ use Throwable;
  *
  * Timeout: expires_at = now + approval_timeout_minutes. ExpireStaleApprovalsAction
  * settles the proposal once that passes: deny and skip expire it, allow approves it.
+ *
+ * Conditions (agent_tool.approval_conditions, approval_mode = auto only): see
+ * wrapConditional(). A call whose arguments match a rule is held the same way
+ * (payload source = approval_condition) or refused; other calls run directly.
  */
 final class ToolApprovalGate
 {
@@ -39,6 +44,8 @@ final class ToolApprovalGate
     public const CONSUMER_ASK = 'ask';
 
     public const CONSUMER_PREDICATE = 'argument_predicate';
+
+    public const SOURCE_CONDITION = 'approval_condition';
 
     public const DEFAULT_TIMEOUT_MINUTES = 30;
 
@@ -87,46 +94,133 @@ final class ToolApprovalGate
 
             $arguments = self::namedArguments($args, $paramNames);
 
-            try {
-                $proposal = $createProposal->execute(
-                    teamId: $teamId,
-                    targetType: self::TARGET_TYPE,
-                    targetId: $toolId,
-                    summary: "Agent tool call needs approval: {$name}".self::summaryHint($arguments),
-                    payload: [
-                        'tool' => $name,
-                        'arguments' => $arguments,
-                        'agent_id' => $agentId,
-                        'tool_id' => $toolId,
-                        'source' => self::CONSUMER_ASK,
-                        'timeout_action' => $action->value,
-                        'context' => $context,
-                    ],
-                    agentId: $agentId,
-                    riskLevel: 'high',
-                    expiresAt: now()->addMinutes($minutes),
-                );
-            } catch (Throwable $e) {
-                Log::warning('ToolApprovalGate: could not create approval request; call refused', [
-                    'agent_id' => $agentId,
-                    'tool' => $name,
-                    'exception' => $e::class,
-                ]);
-
-                return "Tool {$name} requires human approval, but the approval request could not be created. The tool did not run.";
-            }
-
-            $status = $proposal->getAttribute('status');
-            $statusValue = $status instanceof ActionProposalStatus ? $status->value : (string) $status;
-
-            return match ($statusValue) {
-                ActionProposalStatus::Approved->value => "Tool {$name} was approved automatically by policy (proposal_id={$proposal->id}) and is queued to run. Its result is recorded on the proposal, not returned here.",
-                ActionProposalStatus::Rejected->value => "Tool {$name} was rejected by policy (proposal_id={$proposal->id}): ".Str::limit((string) $proposal->decision_reason, 300).' The tool did not run.',
-                default => "Tool {$name} is waiting for human approval (proposal_id={$proposal->id}, window {$minutes} min). It has not run. Continue without its result, or report that approval is pending.",
-            };
+            return self::holdForApproval($createProposal, $teamId, $agentId, $toolId, $name, $arguments, $minutes, $action, $context, [
+                'source' => self::CONSUMER_ASK,
+            ], '');
         });
 
         return $gated;
+    }
+
+    /**
+     * Enforces agent_tool.approval_conditions for a tool in approval_mode=auto.
+     * A call runs as usual unless its arguments match a rule; a matching rule
+     * with action block refuses the call, one with require_approval holds it
+     * as an approval request exactly like approval_mode=ask.
+     *
+     * @param  array<int, PrismToolObject>  $prismTools
+     * @param  array<int, mixed>  $conditions  ArgumentPredicateEvaluator rules
+     * @param  array<string, mixed>  $replayContext
+     * @return array<int, PrismToolObject>
+     */
+    public function wrapConditional(array $prismTools, Agent $agent, Tool $tool, array $conditions, ?int $timeoutMinutes, ApprovalTimeoutAction|string|null $timeoutAction, array $replayContext): array
+    {
+        $minutes = $timeoutMinutes !== null && $timeoutMinutes > 0 ? $timeoutMinutes : self::DEFAULT_TIMEOUT_MINUTES;
+        $action = $timeoutAction instanceof ApprovalTimeoutAction
+            ? $timeoutAction
+            : (ApprovalTimeoutAction::tryFrom((string) $timeoutAction) ?? ApprovalTimeoutAction::Deny);
+
+        return array_map(
+            fn (PrismToolObject $prismTool): PrismToolObject => $this->wrapConditionalOne($prismTool, $agent, $tool, $conditions, $minutes, $action, $replayContext),
+            $prismTools,
+        );
+    }
+
+    /**
+     * @param  array<int, mixed>  $conditions
+     * @param  array<string, mixed>  $replayContext
+     */
+    private function wrapConditionalOne(PrismToolObject $prismTool, Agent $agent, Tool $tool, array $conditions, int $minutes, ApprovalTimeoutAction $action, array $replayContext): PrismToolObject
+    {
+        $original = (new ReflectionProperty(PrismToolObject::class, 'fn'))->getValue($prismTool);
+        $name = $prismTool->name();
+        $paramNames = array_map('strval', array_keys($prismTool->parameters()));
+        $teamId = (string) $agent->team_id;
+        $agentId = (string) $agent->id;
+        $toolId = (string) $tool->id;
+        $createProposal = $this->createProposal;
+        $context = self::replayContext($replayContext);
+
+        $gated = clone $prismTool;
+        $gated->for(rtrim($prismTool->description()).' Some calls need human approval depending on their arguments; such a call records an approval request and runs only after a person approves it.');
+        $gated->using(function (...$args) use ($original, $name, $paramNames, $teamId, $agentId, $toolId, $conditions, $minutes, $action, $createProposal, $context) {
+            if (self::consumeBypass($name, self::CONSUMER_ASK, $agentId)) {
+                return $original(...$args);
+            }
+
+            $arguments = self::namedArguments($args, $paramNames);
+            $match = app(ArgumentPredicateEvaluator::class)->evaluate($conditions, $arguments);
+
+            if ($match === null) {
+                return $original(...$args);
+            }
+
+            if ($match['action'] === 'block') {
+                Log::warning('ToolApprovalGate: call refused by an approval condition', [
+                    'agent_id' => $agentId,
+                    'tool' => $name,
+                    'arg' => $match['arg'],
+                    'op' => $match['op'],
+                ]);
+
+                return "Tool {$name} was refused by an approval rule: {$match['reason']}. The tool did not run.";
+            }
+
+            return self::holdForApproval($createProposal, $teamId, $agentId, $toolId, $name, $arguments, $minutes, $action, $context, [
+                'source' => self::SOURCE_CONDITION,
+                'condition' => ['arg' => $match['arg'], 'op' => $match['op']],
+            ], ' — '.$match['reason']);
+        });
+
+        return $gated;
+    }
+
+    /**
+     * Store the call as an approval request and tell the model what happened.
+     *
+     * @param  array<string, mixed>  $arguments
+     * @param  array<string, mixed>  $context
+     * @param  array<string, mixed>  $extraPayload  source (and the matched condition)
+     */
+    private static function holdForApproval(CreateActionProposalAction $createProposal, string $teamId, string $agentId, string $toolId, string $name, array $arguments, int $minutes, ApprovalTimeoutAction $action, array $context, array $extraPayload, string $summarySuffix): string
+    {
+        try {
+            $proposal = $createProposal->execute(
+                teamId: $teamId,
+                targetType: self::TARGET_TYPE,
+                targetId: $toolId,
+                summary: "Agent tool call needs approval: {$name}".self::summaryHint($arguments).$summarySuffix,
+                payload: array_merge([
+                    'tool' => $name,
+                    'arguments' => $arguments,
+                    'agent_id' => $agentId,
+                    'tool_id' => $toolId,
+                ], $extraPayload, [
+                    'timeout_action' => $action->value,
+                    'context' => $context,
+                ]),
+                agentId: $agentId,
+                riskLevel: 'high',
+                expiresAt: now()->addMinutes($minutes),
+            );
+        } catch (Throwable $e) {
+            Log::warning('ToolApprovalGate: could not create approval request; call refused', [
+                'agent_id' => $agentId,
+                'tool' => $name,
+                'exception' => $e::class,
+            ]);
+
+            return "Tool {$name} requires human approval, but the approval request could not be created. The tool did not run.";
+        }
+
+        $status = $proposal->getAttribute('status');
+        $statusValue = $status instanceof ActionProposalStatus ? $status->value : (string) $status;
+
+        return match ($statusValue) {
+            ActionProposalStatus::Approved->value => "Tool {$name} was approved automatically by policy (proposal_id={$proposal->id}) and is queued to run. Its result is recorded on the proposal, not returned here.",
+            ActionProposalStatus::Rejected->value => "Tool {$name} was rejected by policy (proposal_id={$proposal->id}): ".Str::limit((string) $proposal->decision_reason, 300).' The tool did not run.',
+            default => "Tool {$name} is waiting for human approval (proposal_id={$proposal->id}, window {$minutes} min). It has not run. Continue without its result, or report that approval is pending.",
+        };
     }
 
     /**
