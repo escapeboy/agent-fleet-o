@@ -3,11 +3,13 @@
 namespace Tests\Feature\Domain\Audit;
 
 use App\Domain\Audit\Models\AuditEntry;
+use App\Domain\Audit\Services\AuditChainService;
 use App\Domain\Shared\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Tests\TestCase;
 
@@ -61,7 +63,7 @@ class AuditLogExportTest extends TestCase
 
         $lines = array_values(array_filter(explode("\n", $response->streamedContent())));
         $header = str_getcsv($lines[0], ',', '"', '');
-        $this->assertSame(['id', 'created_at', 'event', 'user_id', 'user_name', 'subject_type', 'subject_id', 'triggered_by', 'ip_address', 'ocsf_class_uid', 'ocsf_severity_id', 'properties'], $header);
+        $this->assertSame(['id', 'created_at', 'event', 'user_id', 'user_name', 'subject_type', 'subject_id', 'triggered_by', 'ip_address', 'ocsf_class_uid', 'ocsf_severity_id', 'properties', 'entry_hash', 'prev_hash'], $header);
 
         $body = implode("\n", array_slice($lines, 1));
         $this->assertStringContainsString('experiment.created', $body);
@@ -69,6 +71,70 @@ class AuditLogExportTest extends TestCase
         $this->assertStringContainsString('Alice Auditor', $body);
         // Newest first.
         $this->assertLessThan(strpos($body, 'experiment.created'), strpos($body, 'agent.updated'));
+    }
+
+    public function test_exports_carry_hash_chain_fields(): void
+    {
+        $this->entry('experiment.created', '2026-03-01 10:00:00');
+        $this->entry('agent.updated', '2026-03-02 10:00:00');
+
+        config(['audit.hash_chain.settle_seconds' => 0]);
+        app(AuditChainService::class)->chainPending();
+
+        /** @var array<string, array{entry_hash: string|null, prev_hash: string|null}> $expected */
+        $expected = [];
+        foreach (DB::table('audit_entries')->where('team_id', $this->team->id)->get() as $row) {
+            $this->assertNotNull($row->entry_hash);
+            $expected[(string) $row->id] = ['entry_hash' => $row->entry_hash, 'prev_hash' => $row->prev_hash];
+        }
+        $this->assertCount(2, $expected);
+
+        // Linkage is visible in the exported values: one entry starts from genesis,
+        // the other points at it.
+        $prevHashes = array_column($expected, 'prev_hash');
+        $this->assertContains(AuditChainService::GENESIS_HASH, $prevHashes);
+        $first = array_values(array_filter($expected, fn ($e) => $e['prev_hash'] === AuditChainService::GENESIS_HASH))[0];
+        $this->assertContains($first['entry_hash'], $prevHashes);
+
+        $this->actingAs($this->user);
+
+        $csv = $this->get(route('audit.export', ['format' => 'csv']))->streamedContent();
+        $csvRows = array_map(
+            fn ($line) => str_getcsv($line, ',', '"', ''),
+            array_values(array_filter(explode("\n", $csv))),
+        );
+        $header = array_shift($csvRows);
+        $idCol = array_search('id', $header, true);
+        $entryCol = array_search('entry_hash', $header, true);
+        $prevCol = array_search('prev_hash', $header, true);
+        $this->assertNotFalse($entryCol);
+        $this->assertNotFalse($prevCol);
+
+        $seen = 0;
+        foreach ($csvRows as $row) {
+            if (! isset($expected[$row[$idCol]])) {
+                continue;
+            }
+            $this->assertSame($expected[$row[$idCol]]['entry_hash'], $row[$entryCol]);
+            $this->assertSame($expected[$row[$idCol]]['prev_hash'], $row[$prevCol]);
+            $seen++;
+        }
+        $this->assertSame(2, $seen);
+
+        $jsonl = $this->get(route('audit.export', ['format' => 'jsonl']))->streamedContent();
+        $seen = 0;
+        foreach (array_filter(explode("\n", $jsonl)) as $line) {
+            $record = json_decode($line, true);
+            $this->assertIsArray($record);
+            $id = $record['metadata']['uid'];
+            if (! isset($expected[$id])) {
+                continue;
+            }
+            $this->assertSame($expected[$id]['entry_hash'], $record['unmapped']['entry_hash']);
+            $this->assertSame($expected[$id]['prev_hash'], $record['unmapped']['prev_hash']);
+            $seen++;
+        }
+        $this->assertSame(2, $seen);
     }
 
     public function test_jsonl_export_emits_one_ocsf_record_per_line(): void
