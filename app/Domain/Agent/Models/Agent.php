@@ -208,7 +208,7 @@ class Agent extends Model
     {
         return $this->belongsToMany(Tool::class, 'agent_tool')
             ->using(AgentToolPivot::class)
-            ->withPivot('priority', 'overrides', 'approval_mode', 'approval_timeout_minutes', 'approval_timeout_action')
+            ->withPivot('priority', 'overrides', 'approval_mode', 'approval_timeout_minutes', 'approval_timeout_action', 'approval_conditions')
             ->withTimestamps()
             ->orderByPivot('priority');
     }

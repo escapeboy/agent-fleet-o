@@ -14,6 +14,15 @@ namespace App\Domain\Agent\Services;
  *   ['arg' => 'sql', 'op' => 'gt', 'value' => 50, 'transform' => 'length',
  *    'action' => 'require_approval', 'reason' => 'Large query']
  *
+ * Operators: gt, gte, lt, lte, eq, neq, contains, matches (regex) and
+ * domain_not_in. domain_not_in takes a domain or a list of domains and matches
+ * when any email address in the argument (a string such as
+ * "Ann <ann@example.com>, b@x.io", or a list of such strings) has a domain
+ * that is neither an allowed domain nor a subdomain of one.
+ *
+ * Used by ToolCallGovernor (hook arg_predicates) and by ToolApprovalGate
+ * (agent_tool.approval_conditions).
+ *
  * Deterministic and side-effect-free — the governor decides what to DO with a
  * match (block / raise an approval). Unknown transforms and invalid regexes
  * are treated as non-matching rather than throwing (fail-open here; the
@@ -79,8 +88,58 @@ class ArgumentPredicateEvaluator
             'neq' => ! $this->looseEquals($value, $threshold),
             'contains' => is_string($threshold) && str_contains($this->stringify($value), $threshold),
             'matches' => is_string($threshold) && $this->regexMatches($threshold, $this->stringify($value)),
+            'domain_not_in' => $this->hasDomainOutside($value, $threshold),
             default => false,
         };
+    }
+
+    /**
+     * True when at least one email address in $value has a domain that is not
+     * an allowed domain or a subdomain of one. No address found, or an empty or
+     * invalid allowlist, never matches.
+     */
+    private function hasDomainOutside(mixed $value, mixed $threshold): bool
+    {
+        $allowed = [];
+        foreach (is_array($threshold) ? $threshold : [$threshold] as $domain) {
+            if (! is_string($domain)) {
+                continue;
+            }
+            $domain = ltrim(mb_strtolower(trim($domain)), '@');
+            if ($domain !== '') {
+                $allowed[] = $domain;
+            }
+        }
+        if ($allowed === []) {
+            return false;
+        }
+
+        $subjects = is_array($value)
+            ? array_filter($value, 'is_string')
+            : (is_string($value) ? [$value] : []);
+
+        $domains = [];
+        foreach ($subjects as $subject) {
+            if (preg_match_all('/[^\s<>,;"]+@([A-Za-z0-9.-]+)/', $subject, $found) > 0) {
+                array_push($domains, ...$found[1]);
+            }
+        }
+
+        foreach ($domains as $domain) {
+            $domain = rtrim(mb_strtolower($domain), '.');
+            $inside = false;
+            foreach ($allowed as $ok) {
+                if ($domain === $ok || str_ends_with($domain, '.'.$ok)) {
+                    $inside = true;
+                    break;
+                }
+            }
+            if (! $inside) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function applyTransform(mixed $raw, mixed $transform): mixed

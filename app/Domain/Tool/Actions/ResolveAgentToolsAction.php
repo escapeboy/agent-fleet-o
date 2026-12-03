@@ -413,6 +413,23 @@ class ResolveAgentToolsAction
                 );
 
                 $programContext?->exclude(array_map(fn ($t) => $t->name(), $translated));
+            } elseif (in_array($this->pivotApprovalMode($tool), [null, ToolApprovalMode::Auto->value], true)
+                && is_array($conditions = $tool->pivot->approval_conditions ?? null)
+                && $conditions !== []) {
+                // approval_mode=auto with argument conditions: only calls whose
+                // arguments match a rule are held for approval (or refused). The
+                // batch path cannot evaluate them, so these tools are excluded too.
+                $translated = app(ToolApprovalGate::class)->wrapConditional(
+                    $translated,
+                    $agent,
+                    $tool,
+                    array_values($conditions),
+                    $tool->pivot->approval_timeout_minutes ?? null,
+                    $tool->pivot->approval_timeout_action ?? null,
+                    $replayContext,
+                );
+
+                $programContext?->exclude(array_map(fn ($t) => $t->name(), $translated));
             }
 
             // Tool results reach the model without passing the gateway classifier;
