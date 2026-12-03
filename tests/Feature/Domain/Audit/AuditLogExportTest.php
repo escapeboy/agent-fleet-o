@@ -107,6 +107,7 @@ class AuditLogExportTest extends TestCase
         $idCol = array_search('id', $header, true);
         $entryCol = array_search('entry_hash', $header, true);
         $prevCol = array_search('prev_hash', $header, true);
+        $this->assertNotFalse($idCol);
         $this->assertNotFalse($entryCol);
         $this->assertNotFalse($prevCol);
 
