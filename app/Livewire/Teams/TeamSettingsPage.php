@@ -164,6 +164,11 @@ class TeamSettingsPage extends Component
     // API token form
     public string $tokenName = '';
 
+    /** Token lifetime choice: '7', '30', '90', '365', 'custom' or 'never'. */
+    public string $tokenLifetime = '30';
+
+    public ?int $tokenCustomDays = null;
+
     public ?string $newToken = null;
 
     public function mount(): void
@@ -780,14 +785,24 @@ class TeamSettingsPage extends Component
 
         $this->validate([
             'tokenName' => 'required|string|max:255',
+            'tokenLifetime' => 'required|in:7,30,90,365,custom,never',
+            'tokenCustomDays' => 'required_if:tokenLifetime,custom|nullable|integer|min:1|max:'.SanctumTokenIssuer::MAX_TTL_DAYS,
         ]);
 
         $user = auth()->user();
         $team = $user->currentTeam;
 
-        $token = SanctumTokenIssuer::create($user, $this->tokenName, ['team:'.$team->id]);
+        $expiresAt = match ($this->tokenLifetime) {
+            'never' => null,
+            'custom' => SanctumTokenIssuer::expiresAtFromDays((int) $this->tokenCustomDays),
+            default => SanctumTokenIssuer::expiresAtFromDays((int) $this->tokenLifetime),
+        };
+
+        $token = SanctumTokenIssuer::create($user, $this->tokenName, ['team:'.$team->id], $expiresAt);
         $this->newToken = $token->plainTextToken;
         $this->tokenName = '';
+        $this->tokenLifetime = '30';
+        $this->tokenCustomDays = null;
 
         session()->flash('message', 'API token created. Copy it now — it won\'t be shown again.');
     }

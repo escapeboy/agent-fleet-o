@@ -139,6 +139,11 @@ class FullServerToolErrorClassificationTest extends TestCase
     {
         Exceptions::fake();
 
+        // laravel/mcp only puts the exception message in the error text when app.debug is on
+        // (otherwise it is a generic message). Pin it so the test does not depend on the env:
+        // cloud runs with APP_DEBUG=false, base with true.
+        config(['app.debug' => true]);
+
         FullServerFixtureThrowingTool::$exception = new RuntimeException('boom');
 
         $result = $this->callTool('full_server_fixture_throwing');
