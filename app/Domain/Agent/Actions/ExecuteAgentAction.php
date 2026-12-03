@@ -97,6 +97,12 @@ class ExecuteAgentAction
     private ?WorkspaceContractSnapshot $currentWorkspaceContract = null;
 
     /**
+     * The person who started this run manually (web, API, MCP), or null for
+     * scheduled and system runs. Set per execute() call and restored after.
+     */
+    private ?string $currentTriggeredByUserId = null;
+
+    /**
      * Validate an agent's final output against its `output_schema` JSONB, if
      * one is defined. Returns null when no schema is present so the caller can
      * cheaply skip persistence.
@@ -187,7 +193,13 @@ class ExecuteAgentAction
         ?string $stepId = null,
         ?array $allowedToolIds = null,
         ?int $maxStepsOverride = null,
+        ?string $triggeredByUserId = null,
     ): array {
+        // Saved and restored so nested agent-as-tool calls reusing this
+        // instance neither leak nor clobber the outer run's value.
+        $previousTriggeredByUserId = $this->currentTriggeredByUserId;
+        $this->currentTriggeredByUserId = $triggeredByUserId;
+
         // Phoenix root span for the whole agent.execute call. push()/pop()
         // (not withRoot()) because the body below has too many early returns
         // to cleanly wrap in a closure. Always paired in try/finally.
@@ -207,6 +219,7 @@ class ExecuteAgentAction
             );
         } finally {
             $traceCtx->pop();
+            $this->currentTriggeredByUserId = $previousTriggeredByUserId;
         }
     }
 
@@ -605,6 +618,7 @@ class ExecuteAgentAction
                     'degraded' => $isPartial ? 'tool_recovery_exhausted' : null,
                 ]),
                 'workspace_contract' => $this->currentWorkspaceContract?->toArray(),
+                'triggered_by_user_id' => $this->currentTriggeredByUserId,
             ]);
 
             $this->runtimeStateService->recordExecution($agent, $response->usage);
@@ -647,6 +661,7 @@ class ExecuteAgentAction
                 'cost_credits' => $costCredits,
                 'quality_details' => ['result_as_answer' => true],
                 'workspace_contract' => $this->currentWorkspaceContract?->toArray(),
+                'triggered_by_user_id' => $this->currentTriggeredByUserId,
             ]);
 
             return [
@@ -853,6 +868,7 @@ class ExecuteAgentAction
                 'cost_credits' => $costCredits,
                 'quality_details' => $qualityDetails,
                 'workspace_contract' => $this->currentWorkspaceContract?->toArray(),
+                'triggered_by_user_id' => $this->currentTriggeredByUserId,
             ]);
 
             $this->runtimeStateService->recordExecution($agent, $response->usage);
@@ -1240,6 +1256,7 @@ class ExecuteAgentAction
                 'duration_ms' => $durationMs,
                 'cost_credits' => $totalCost,
                 'workspace_contract' => $this->currentWorkspaceContract?->toArray(),
+                'triggered_by_user_id' => $this->currentTriggeredByUserId,
             ]);
 
             ExtractMemoryJob::dispatch($agent->id, $teamId, $execution->id)
@@ -1332,6 +1349,7 @@ class ExecuteAgentAction
             'duration_ms' => 0,
             'cost_credits' => 0,
             'workspace_contract' => $this->currentWorkspaceContract?->toArray(),
+            'triggered_by_user_id' => $this->currentTriggeredByUserId,
         ]);
 
         return [
@@ -1402,6 +1420,7 @@ class ExecuteAgentAction
             'cost_credits' => $costCredits,
             'error_message' => $errorMessage,
             'workspace_contract' => $this->currentWorkspaceContract?->toArray(),
+            'triggered_by_user_id' => $this->currentTriggeredByUserId,
         ]);
 
         return [

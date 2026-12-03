@@ -88,6 +88,22 @@
                         <option value="daily">Daily (UTC)</option>
                         <option value="monthly">Monthly (UTC)</option>
                     </x-form-select>
+
+                    @if($agent->scope === \App\Domain\Agent\Enums\AgentScope::Team)
+                        <x-form-select id="editOwnerUserId" wire:model="editOwnerUserId" label="Owner" hint="Team member responsible for this agent"
+                            :error="$errors->first('editOwnerUserId')">
+                            <option value="">Unassigned</option>
+                            @foreach($teamMembers as $member)
+                                <option value="{{ $member->id }}">{{ $member->name }}</option>
+                            @endforeach
+                        </x-form-select>
+                    @else
+                        <div>
+                            <span class="block text-sm font-medium text-gray-700">Owner</span>
+                            <p class="mt-2 text-sm text-gray-900">{{ $agent->owner?->name ?? 'Unassigned' }}</p>
+                            <p class="mt-1 text-xs text-gray-500">The owner of a personal agent cannot be changed.</p>
+                        </div>
+                    @endif
                 </div>
 
                 @if(\Illuminate\Support\Facades\Schema::hasColumn('agents', 'max_credits_per_call'))
@@ -628,6 +644,16 @@
                                 @endif
                             </dd>
                         </div>
+                        <div>
+                            <dt class="text-xs uppercase tracking-wide text-gray-500">Owner</dt>
+                            <dd class="mt-0.5 text-gray-900">
+                                @if($agent->owner)
+                                    {{ $agent->owner->name }}
+                                @else
+                                    <span class="text-xs text-gray-400">Unassigned</span>
+                                @endif
+                            </dd>
+                        </div>
                     </dl>
                 </div>
 
@@ -1128,6 +1154,7 @@
                             <th class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Duration</th>
                             <th class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Cost</th>
                             <th class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Time</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Run by</th>
                             <th class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Feedback</th>
                         </tr>
                     </thead>
@@ -1146,6 +1173,7 @@
                                 <td class="px-6 py-4 text-sm text-gray-500">{{ $exec->duration_ms ? number_format($exec->duration_ms) . 'ms' : '-' }}</td>
                                 <td class="px-6 py-4 text-sm text-gray-500">{{ $exec->cost_credits }} credits</td>
                                 <td class="px-6 py-4 text-sm text-gray-500">{{ $exec->created_at->diffForHumans() }}</td>
+                                <td class="px-6 py-4 text-sm text-gray-500">{{ $exec->triggered_by_user_id !== null ? ($exec->triggeredBy?->name ?? 'System') : 'System' }}</td>
                                 <td class="px-6 py-4">
                                     <div x-data="{ open: false, comment: '' }">
                                         <div class="flex items-center gap-2">
@@ -1190,7 +1218,7 @@
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="6" class="px-6 py-8 text-center text-sm text-gray-400">No executions yet</td>
+                                <td colspan="7" class="px-6 py-8 text-center text-sm text-gray-400">No executions yet</td>
                             </tr>
                         @endforelse
                     </tbody>

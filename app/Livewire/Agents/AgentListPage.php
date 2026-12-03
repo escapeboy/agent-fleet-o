@@ -6,6 +6,8 @@ use App\Domain\Agent\Actions\ImportAgentWorkspaceAction;
 use App\Domain\Agent\Enums\AgentStatus;
 use App\Domain\Agent\Models\Agent;
 use App\Domain\Evolution\Enums\EvolutionProposalStatus;
+use App\Domain\Shared\Models\Team;
+use Illuminate\Support\Str;
 use Livewire\Attributes\Url;
 use Livewire\Component;
 use Livewire\WithFileUploads;
@@ -23,6 +25,10 @@ class AgentListPage extends Component
 
     #[Url]
     public string $scopeFilter = 'all';
+
+    /** '' = all owners, 'mine', 'unassigned', or a team member's user id. */
+    #[Url]
+    public string $ownerFilter = '';
 
     public string $sortField = 'created_at';
 
@@ -57,6 +63,11 @@ class AgentListPage extends Component
         $this->resetPage();
     }
 
+    public function updatedOwnerFilter(): void
+    {
+        $this->resetPage();
+    }
+
     public function importWorkspace(): void
     {
         $this->authorize('edit-content');
@@ -83,6 +94,7 @@ class AgentListPage extends Component
     public function render()
     {
         $query = Agent::query()->notChatbotAgent()
+            ->with('owner:id,name')
             ->withCount('skills')
             ->withCount(['evolutionProposals as pending_evolution_proposals_count' => fn ($q) => $q->where('status', EvolutionProposalStatus::Pending)]);
 
@@ -102,9 +114,27 @@ class AgentListPage extends Component
             $query->where('scope', $this->scopeFilter);
         }
 
+        if ($this->ownerFilter === 'mine') {
+            $query->where('owner_user_id', auth()->id());
+        } elseif ($this->ownerFilter === 'unassigned') {
+            $query->whereNull('owner_user_id');
+        } elseif ($this->ownerFilter !== '') {
+            // User-controlled via #[Url]: a non-UUID would raise a PostgreSQL 22P02 (500), so reset it.
+            if (Str::isUuid($this->ownerFilter)) {
+                $query->where('owner_user_id', $this->ownerFilter);
+            } else {
+                $this->ownerFilter = '';
+            }
+        }
+
         if (auth()->check()) {
             $query->visibleTo(auth()->user());
         }
+
+        $team = Team::find(auth()->user()?->current_team_id);
+        $teamMembers = $team
+            ? $team->users()->orderBy('name')->get(['users.id', 'users.name'])
+            : collect();
 
         $allowedSorts = ['name', 'created_at', 'status', 'updated_at', 'provider', 'model'];
         $sortField = in_array($this->sortField, $allowedSorts) ? $this->sortField : 'created_at';
@@ -114,6 +144,7 @@ class AgentListPage extends Component
             'agents' => $query->paginate(20),
             'statuses' => AgentStatus::cases(),
             'canCreate' => true,
+            'teamMembers' => $teamMembers,
         ])->layout('layouts.app', ['header' => 'Agents']);
     }
 }

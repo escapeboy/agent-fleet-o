@@ -33,6 +33,11 @@ class ApiTokenManageTool extends Tool
                 ->description('Token name/label (required for create action)'),
             'token_id' => $schema->integer()
                 ->description('Token ID to revoke (required for revoke action)'),
+            'expires_in_days' => $schema->integer()
+                ->min(1)
+                ->description('Create action: days until the token expires (1-'.SanctumTokenIssuer::MAX_TTL_DAYS.'). Leave unset for the 90-day default.'),
+            'never_expires' => $schema->boolean()
+                ->description('Create action: true creates a token that never expires.'),
         ];
     }
 
@@ -63,6 +68,7 @@ class ApiTokenManageTool extends Tool
                 'name' => $t->name,
                 'last_used_at' => $t->last_used_at?->toIso8601String(),
                 'expires_at' => $t->expires_at?->toIso8601String(),
+                'never_expires' => $t->expires_at === null,
                 'created_at' => $t->created_at->toIso8601String(),
             ]);
 
@@ -80,8 +86,19 @@ class ApiTokenManageTool extends Tool
             return $this->invalidArgumentError('name is required for create action.');
         }
 
+        $days = $request->get('expires_in_days');
+
+        if ($days !== null && (! is_numeric($days) || (int) $days != $days || (int) $days < 1 || (int) $days > SanctumTokenIssuer::MAX_TTL_DAYS)) {
+            return $this->invalidArgumentError('expires_in_days must be an integer between 1 and '.SanctumTokenIssuer::MAX_TTL_DAYS.'.');
+        }
+
+        $expiresAt = match (true) {
+            filter_var($request->get('never_expires', false), FILTER_VALIDATE_BOOLEAN) => null,
+            $days !== null => SanctumTokenIssuer::expiresAtFromDays((int) $days),
+            default => SanctumTokenIssuer::expiresAtFromDays(90),
+        };
+
         $abilities = $user->is_super_admin ? ['*'] : ['team:'.$user->current_team_id];
-        $expiresAt = now()->addDays(90);
         $token = SanctumTokenIssuer::create($user, $name, $abilities, $expiresAt);
 
         // The plaintext token is returned only once and must not be logged
@@ -90,7 +107,8 @@ class ApiTokenManageTool extends Tool
             'token_id' => $token->accessToken->id,
             'name' => $name,
             'token' => $token->plainTextToken,
-            'expires_at' => $expiresAt->toIso8601String(),
+            'expires_at' => $expiresAt?->toIso8601String(),
+            'never_expires' => $expiresAt === null,
             'warning' => 'This token will not be shown again. Store it securely.',
         ]));
     }
