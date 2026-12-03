@@ -13,7 +13,7 @@ class ComparePagesTest extends TestCase
 {
     // No RefreshDatabase — every page under test is a pure render.
 
-    private const SLUGS = ['langgraph', 'crewai', 'n8n', 'dify', 'flowise', 'microsoft-agent-365', 'openhands', 'flightdeck', 'ai-agent-control-planes'];
+    private const SLUGS = ['langgraph', 'crewai', 'n8n', 'dify', 'flowise', 'microsoft-agent-365', 'openhands', 'flightdeck', 'mission-control', 'ai-agent-control-planes'];
 
     protected function setUp(): void
     {
@@ -36,6 +36,7 @@ class ComparePagesTest extends TestCase
             'microsoft-agent-365' => ['microsoft-agent-365'],
             'openhands' => ['openhands'],
             'flightdeck' => ['flightdeck'],
+            'mission-control' => ['mission-control'],
             'ai-agent-control-planes' => ['ai-agent-control-planes'],
         ];
     }
@@ -146,6 +147,30 @@ class ComparePagesTest extends TestCase
         $text = html_entity_decode(strip_tags($m[1]), ENT_QUOTES | ENT_HTML5);
         $this->assertDoesNotMatchRegularExpression('/[$€£]\s?\d/u', $text);
         $this->assertDoesNotMatchRegularExpression('/\bper[\s-](user|seat|month)\b/iu', $text);
+    }
+
+    public function test_mission_control_page_keeps_two_column_table_and_states_no_competitor_facts(): void
+    {
+        $html = $this->get('/compare/mission-control')->assertOk()->getContent();
+        $this->assertIsString($html);
+
+        $this->assertSame(3, substr_count($html, '<th scope="col"'));
+        $this->assertStringContainsString('When Mission Control is the better fit', $html);
+
+        $table = config('comparisons.mission-control.table');
+        $this->assertIsArray($table);
+        $this->assertCount(8, $table);
+        foreach ($table as $row) {
+            $this->assertSame('See their docs', $row['tool']);
+        }
+
+        $this->assertSame(1, preg_match('#<main[^>]*>(.*)</main>#s', $html, $m));
+        $text = html_entity_decode(strip_tags($m[1]), ENT_QUOTES | ENT_HTML5);
+        $this->assertStringContainsString('builderz-labs', $text);
+        $this->assertDoesNotMatchRegularExpression('/[$€£]\s?\d/u', $text);
+        $this->assertDoesNotMatchRegularExpression('/\bper[\s-](user|seat|month)\b/iu', $text);
+        $this->assertDoesNotMatchRegularExpression('/\b(alpha|beta|stars?)\b/iu', $text);
+        $this->assertStringNotContainsStringIgnoringCase('one-click', $text);
     }
 
     public function test_flightdeck_page_renders_h1_table_and_states_no_prices(): void

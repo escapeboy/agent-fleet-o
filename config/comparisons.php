@@ -449,6 +449,71 @@ return [
         ],
     ],
 
+    'mission-control' => [
+        'tool_name' => 'Mission Control',
+        'meta_title' => 'FleetQ vs Mission Control: an alternative compared',
+        'meta_description' => 'FleetQ vs Mission Control: a self-hosted agent control plane with an approval inbox, budget caps, a kill switch, audit export and an MCP server.',
+        'keywords' => 'mission control alternative, builderz-labs mission control, fleetq vs mission control, mission control vs fleetq, ai agent control plane, self-hosted ai agents',
+        'h1' => 'FleetQ vs Mission Control: running AI agents with approvals, budgets and audit',
+        'intro' => [
+            'Mission Control is an open-source project from builderz-labs for working with AI agents. FleetQ is a self-hosted control plane for running AI agents in production: every run gets an approval inbox, a budget, an audit trail and access through an MCP server, and it works with any model provider you choose.',
+            'If you are looking for a Mission Control alternative, this page explains what FleetQ covers and where each project fits. The Mission Control repository and docs describe its current features, license and setup best, so read them alongside this page.',
+        ],
+        // Optional dated notice shown under the intro. Left empty on purpose:
+        // the owner sets a dated line here only after checking the project's
+        // own repository on that date.
+        'notice' => null,
+        'short_answer' => [
+            'pick_tool' => 'Pick Mission Control if its way of working with agents fits your team after you read its own repository and docs, which describe what it includes today and how you run it.',
+            'pick_fleetq' => 'Pick FleetQ if you need the operational layer around agents on your own servers: an approval inbox with SLAs, Approve and Reject links in your own Slack or Telegram, hard budget limits with auto-pause, a kill switch, audit log export, bring-your-own keys and an MCP server, all under AGPL-3.0.',
+        ],
+        'table' => $table(),
+        'together' => null,
+        'sections' => [
+            [
+                'heading' => 'Where FleetQ focuses',
+                'paragraphs' => [
+                    'A control plane is where you decide who may run an agent, which tools it may call, what it may spend, which of its actions need a person to sign off and how you can audit what happened later. FleetQ focuses on that job. It also ships its own agents, crews and a visual workflow builder, and each crew member can have its own list of tools, so a researcher and a writer in the same crew do not get the same access.',
+                    'FleetQ can also use Claude Code as a local agent. Local and bridge Claude Code runs start in a non-interactive permission mode with an allow and deny list built for each agent: reads are allowed, edits stay inside the run\'s working directory, and shell access can be switched off per agent.',
+                ],
+            ],
+            [
+                'heading' => 'Approvals and the kill switch',
+                'paragraphs' => [
+                    'Risky actions wait in an approval inbox with SLA enforcement and escalation when nobody answers in time. When a new approval arrives, FleetQ can post it to your team\'s own Slack or Telegram channel with Approve and Reject buttons. Each button opens a short confirm page, so a reviewer can decide from their phone and nothing is approved by accident.',
+                    'When something goes wrong, you can stop it. Once an experiment is killed, its queued jobs are skipped instead of run, and jobs of a paused experiment are held back until it is resumed.',
+                ],
+            ],
+            [
+                'heading' => 'Budgets, audit and models',
+                'paragraphs' => [
+                    'Spend is reserved and settled against a credit ledger with pessimistic locks, so a runaway loop pauses itself instead of draining your provider account, and projects can carry their own budget caps. Every change is written to an activity log that you can search, filter and export as CSV or JSON Lines with OCSF fields. Teams that want records as they happen can turn on a webhook that sends each new audit entry to their own endpoints.',
+                    'You bring your own keys for Anthropic, OpenAI and Google, or point agents at local models through Ollama, LM Studio or vLLM. The REST API and the built-in MCP server let scripts, IDE assistants and other agents start runs and read results.',
+                ],
+            ],
+            [
+                'heading' => 'How to choose',
+                'paragraphs' => [
+                    'Start from what you need around your agents. If you need people, money and compliance to trust them, list the controls you require, such as approvals, budget limits, a way to stop runs and an exportable audit log, and check each project against that list. FleetQ\'s Community Edition is free to self-host under AGPL-3.0, and FleetQ Cloud is free to start with paid tiers. This table only lists what we could confirm for FleetQ, so check the Mission Control repository and docs for its current features, license and setup.',
+                ],
+            ],
+        ],
+        'faqs' => [
+            [
+                'question' => 'Is FleetQ a Mission Control alternative?',
+                'answer' => 'For teams that want to govern agents on their own servers, yes. FleetQ gives every agent run an approval inbox, budget limits with auto-pause, a kill switch, an exportable audit log and an MCP server, and it works with any model provider.',
+            ],
+            [
+                'question' => 'Can reviewers approve agent actions from Slack or Telegram?',
+                'answer' => 'Yes. FleetQ can post each new approval to your team\'s own Slack or Telegram channel with Approve and Reject buttons. Each button opens a confirm page, and the approval also stays in the FleetQ inbox.',
+            ],
+            [
+                'question' => 'Can I self-host FleetQ?',
+                'answer' => 'Yes. The FleetQ Community Edition is AGPL-3.0 licensed and runs on your own servers with Docker Compose, free of charge.',
+            ],
+        ],
+    ],
+
     'flightdeck' => [
         'tool_name' => 'Flightdeck',
         'meta_title' => 'FleetQ vs Flightdeck: a Flightdeck alternative',

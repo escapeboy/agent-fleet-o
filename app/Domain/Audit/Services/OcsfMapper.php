@@ -100,6 +100,8 @@ class OcsfMapper
             'subject_type' => $entry->subject_type,
             'subject_id' => $entry->subject_id,
             'triggered_by' => $entry->triggered_by,
+            'entry_hash' => $entry->entry_hash,
+            'prev_hash' => $entry->prev_hash,
         ];
 
         return $record;

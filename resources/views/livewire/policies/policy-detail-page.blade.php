@@ -49,6 +49,47 @@
         </div>
     </div>
 
+    {{-- Compare a version with the current one --}}
+    @if($compareVersion)
+        <div class="rounded-xl border border-gray-200 bg-white p-6" data-testid="policy-version-compare">
+            <div class="mb-3 flex items-center justify-between">
+                <h3 class="text-sm font-semibold text-gray-900">v{{ $compareVersion->version }} &rarr; v{{ $current?->version ?? 1 }} (current)</h3>
+                <div class="flex items-center gap-2">
+                    <button wire:click="rollback('{{ $compareVersion->id }}')" type="button"
+                        class="rounded-lg border border-gray-300 px-3 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50">
+                        Roll back to v{{ $compareVersion->version }}
+                    </button>
+                    <button wire:click="clearCompare" type="button"
+                        class="rounded-lg border border-gray-300 px-3 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50">
+                        Close
+                    </button>
+                </div>
+            </div>
+            @if(empty($diff))
+                <p class="text-sm text-gray-500">No differences — v{{ $compareVersion->version }} has the same rules as the current version.</p>
+            @else
+                <div class="space-y-2">
+                    @foreach($diff as $segment)
+                        @php
+                            $rowClass = match ($segment['type']) {
+                                'add' => 'border-green-200 bg-green-50 text-green-800',
+                                'remove' => 'border-red-200 bg-red-50 text-red-800',
+                                default => 'border-amber-200 bg-amber-50 text-amber-800',
+                            };
+                        @endphp
+                        <div class="rounded-lg border px-3 py-2 text-xs {{ $rowClass }}">
+                            <div class="font-mono font-medium">{{ $segment['type'] }} {{ $segment['path'] }}</div>
+                            <div class="mt-1 grid grid-cols-2 gap-2 font-mono">
+                                <div><span class="text-gray-500">v{{ $compareVersion->version }}:</span> {{ json_encode($segment['left'] ?? null, JSON_UNESCAPED_SLASHES) }}</div>
+                                <div><span class="text-gray-500">current:</span> {{ json_encode($segment['right'] ?? null, JSON_UNESCAPED_SLASHES) }}</div>
+                            </div>
+                        </div>
+                    @endforeach
+                </div>
+            @endif
+        </div>
+    @endif
+
     {{-- Version history --}}
     <div class="rounded-xl border border-gray-200 bg-white p-6">
         <h3 class="mb-3 text-sm font-semibold text-gray-900">Version history</h3>
@@ -66,10 +107,16 @@
                         <p class="mt-0.5 text-xs text-gray-400">{{ $version->notes ?? '—' }} · {{ $version->created_at?->diffForHumans() }}</p>
                     </div>
                     @if($version->id !== $policy->current_version_id)
-                        <button wire:click="rollback('{{ $version->id }}')" type="button"
-                            class="rounded-lg border border-gray-300 px-3 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50">
-                            Roll back to v{{ $version->version }}
-                        </button>
+                        <div class="flex items-center gap-2">
+                            <button wire:click="compare('{{ $version->id }}')" type="button"
+                                class="rounded-lg border border-gray-300 px-3 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50">
+                                Compare with current
+                            </button>
+                            <button wire:click="rollback('{{ $version->id }}')" type="button"
+                                class="rounded-lg border border-gray-300 px-3 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50">
+                                Roll back to v{{ $version->version }}
+                            </button>
+                        </div>
                     @endif
                 </div>
             @endforeach

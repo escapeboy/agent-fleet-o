@@ -19,6 +19,7 @@ class AuditLogExportController extends Controller
     private const CSV_HEADER = [
         'id', 'created_at', 'event', 'user_id', 'user_name', 'subject_type', 'subject_id',
         'triggered_by', 'ip_address', 'ocsf_class_uid', 'ocsf_severity_id', 'properties',
+        'entry_hash', 'prev_hash',
     ];
 
     public function __invoke(Request $request): StreamedResponse
@@ -102,6 +103,8 @@ class AuditLogExportController extends Controller
                     $entry->ocsf_class_uid,
                     $entry->ocsf_severity_id,
                     $entry->properties === null ? null : json_encode($entry->properties, JSON_UNESCAPED_SLASHES),
+                    $entry->entry_hash,
+                    $entry->prev_hash,
                 ]), ',', '"', '');
             }
 
