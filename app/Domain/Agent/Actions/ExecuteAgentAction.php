@@ -65,6 +65,9 @@ use Prism\Prism\Tool;
 
 class ExecuteAgentAction
 {
+    /** Error recorded on the failed execution when a disabled agent is started. */
+    public const DISABLED_ERROR = 'Agent is disabled: enable it to run it again';
+
     public function __construct(
         private readonly ExecuteSkillAction $executeSkill,
         private readonly AiGatewayInterface $gateway,
@@ -255,6 +258,11 @@ class ExecuteAgentAction
                 $agent, $teamId, $experimentId, $input,
                 "Agent-as-tool max nesting depth ({$maxDepth}) exceeded",
             );
+        }
+
+        // A disabled agent refuses every new run, whatever path started it.
+        if ($agent->status === AgentStatus::Disabled) {
+            return $this->failExecution($agent, $teamId, $experimentId, $input, self::DISABLED_ERROR);
         }
 
         if (! $agent->hasBudgetRemaining()) {
