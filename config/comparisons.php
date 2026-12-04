@@ -569,6 +569,71 @@ return [
         ],
     ],
 
+    'crewform' => [
+        'tool_name' => 'CrewForm',
+        'meta_title' => 'FleetQ vs CrewForm: a CrewForm alternative compared',
+        'meta_description' => 'FleetQ vs CrewForm: a self-hosted agent control plane with an approval inbox, SLA escalation, budget caps, an audit trail and an MCP server.',
+        'keywords' => 'crewform alternative, crewform vs fleetq, fleetq vs crewform, ai agent teams, agent governance, self-hosted ai agents',
+        'h1' => 'FleetQ vs CrewForm: running teams of AI agents with approvals and budgets',
+        'intro' => [
+            'CrewForm is an open-source platform for building and running teams of AI agents. FleetQ is a self-hosted control plane for running AI agents in production: every run gets an approval inbox, a budget, an audit trail and access through an MCP server, and it works with any model provider you choose.',
+            'If you are looking for a CrewForm alternative, this page explains what FleetQ covers and where each project fits. The CrewForm docs describe its current features, license and pricing best, so read them alongside this page.',
+        ],
+        // Optional dated notice shown under the intro. Left empty on purpose:
+        // the owner sets a dated line here only after checking CrewForm's
+        // own site on that date.
+        'notice' => null,
+        'short_answer' => [
+            'pick_tool' => 'Pick CrewForm if its way of building and running agent teams fits your team after you read its own docs, which describe what it includes today, how you run it and what it costs.',
+            'pick_fleetq' => 'Pick FleetQ if you need the operational layer around agents on your own servers: an approval inbox with SLA escalation, Approve and Reject links in your own Slack or Telegram, hard budget limits with auto-pause, an activity log, bring-your-own keys and an MCP server, all under AGPL-3.0.',
+        ],
+        'table' => $table(),
+        'together' => null,
+        'sections' => [
+            [
+                'heading' => 'Where FleetQ focuses',
+                'paragraphs' => [
+                    'A control plane is where you decide who may run an agent, which tools it may call, what it may spend, which of its actions need a person to sign off and how you can audit what happened later. FleetQ focuses on that job. It also ships its own agents, crews of agents that work together and a visual workflow builder with branching, loops and human tasks.',
+                    'FleetQ can also use Claude Code and Codex as local agents, next to its own agents and crews, under the same approvals, budgets and audit trail. Signals from webhooks, email, RSS and chat tools can start a run, and results go out by email, Slack, Telegram or webhook.',
+                ],
+            ],
+            [
+                'heading' => 'Approvals with a clear timeout rule',
+                'paragraphs' => [
+                    'Risky actions wait in an approval inbox with SLA enforcement and escalation when nobody answers in time. When a new approval arrives, FleetQ can post it to your team\'s own Slack or Telegram channel with Approve and Reject buttons, and the approval also stays in the inbox.',
+                    'Approvals do not wait forever. Each one has a configurable approval window, and each tool has its own timeout action that decides what happens when nobody answers: deny, skip or allow. That way a quiet weekend never leaves a run stuck, and you choose per tool whether silence means no or yes.',
+                ],
+            ],
+            [
+                'heading' => 'Budgets, audit and models',
+                'paragraphs' => [
+                    'Spend is reserved and settled against a credit ledger with pessimistic locks, so a runaway loop pauses itself instead of draining your provider account, and projects can carry their own budget caps. Every change is written to an activity log that you can search and filter.',
+                    'You bring your own keys for Anthropic, OpenAI and Google, or point agents at local models through Ollama, LM Studio or vLLM. The REST API and the built-in MCP server over HTTP/SSE and stdio let scripts, IDE assistants and other agents start runs and read results.',
+                ],
+            ],
+            [
+                'heading' => 'How to choose',
+                'paragraphs' => [
+                    'Start from what you need around your agents. List the controls you require, such as approvals with a known timeout rule, budget limits and an audit log, and check each project against that list. FleetQ\'s Community Edition is free to self-host under AGPL-3.0 with Docker Compose, and FleetQ Cloud is free to start with paid tiers. This table only lists what we could confirm for FleetQ, so check the CrewForm docs for its current features, license and pricing.',
+                ],
+            ],
+        ],
+        'faqs' => [
+            [
+                'question' => 'Is FleetQ a CrewForm alternative?',
+                'answer' => 'For teams that want to run and govern agents on their own servers, yes. FleetQ runs its own agents and crews plus local coding agents such as Claude Code and Codex, and gives every run approvals, budget caps, an activity log and an MCP server.',
+            ],
+            [
+                'question' => 'What happens when nobody answers a FleetQ approval?',
+                'answer' => 'Each approval has a configurable approval window with SLA escalation. If the window passes without a decision, the tool\'s timeout action decides the outcome: deny, skip or allow.',
+            ],
+            [
+                'question' => 'Can I self-host FleetQ?',
+                'answer' => 'Yes. The FleetQ Community Edition is AGPL-3.0 licensed and runs on your own servers with Docker Compose, free of charge.',
+            ],
+        ],
+    ],
+
     'ai-agent-control-planes' => [
         'tool_name' => 'Paperclip, Boomi and Speakeasy',
         'tools' => ['Paperclip', 'Boomi', 'Speakeasy'],
