@@ -21,6 +21,7 @@ class AgentToolPivot extends Pivot
             'approval_mode' => ToolApprovalMode::class,
             'approval_timeout_minutes' => 'integer',
             'approval_timeout_action' => ApprovalTimeoutAction::class,
+            'approval_conditions' => 'array',
             'permission_level' => ToolPermissionLevel::class,
         ];
     }
