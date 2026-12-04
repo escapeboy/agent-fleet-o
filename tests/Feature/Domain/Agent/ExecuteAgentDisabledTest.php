@@ -86,7 +86,8 @@ class ExecuteAgentDisabledTest extends TestCase
         $agent->update(['status' => AgentStatus::Active]);
 
         $result = $this->runAgent($agent->fresh());
-        $this->assertStringNotContainsString('Agent is disabled', (string) ($result['execution']->error_message ?? ''));
+        $this->assertSame('completed', $result['execution']->status, (string) $result['execution']->error_message);
+        $this->assertNotNull($result['output']);
     }
 
     public function test_degraded_agent_is_not_refused(): void
@@ -95,7 +96,8 @@ class ExecuteAgentDisabledTest extends TestCase
 
         $result = $this->runAgent($this->makeAgent(AgentStatus::Degraded));
 
-        $this->assertStringNotContainsString('Agent is disabled', (string) ($result['execution']->error_message ?? ''));
+        $this->assertSame('completed', $result['execution']->status, (string) $result['execution']->error_message);
+        $this->assertNotNull($result['output']);
     }
 
     private function okResponse(): AiResponseDTO

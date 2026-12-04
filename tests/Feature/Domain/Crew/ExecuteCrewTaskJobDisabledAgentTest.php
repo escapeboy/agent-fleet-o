@@ -89,6 +89,9 @@ class ExecuteCrewTaskJobDisabledAgentTest extends TestCase
             'status' => CrewTaskStatus::Assigned,
             'depends_on' => [],
             'sort_order' => 1,
+            // No retries left, so the orchestrator keeps the task Failed.
+            'attempt_number' => 1,
+            'max_attempts' => 1,
         ]);
 
         $job = new ExecuteCrewTaskJob(
@@ -98,11 +101,9 @@ class ExecuteCrewTaskJobDisabledAgentTest extends TestCase
         );
         $job->handle(app(ExecuteAgentAction::class));
 
-        // failTask hands the task to the orchestrator, which may reset its
-        // status for a retry; error_message survives that reset.
         $fresh = $task->fresh();
         $this->assertNotNull($fresh);
-        $this->assertNotSame(CrewTaskStatus::Completed, $fresh->status);
+        $this->assertSame(CrewTaskStatus::Failed, $fresh->status);
         $this->assertStringContainsString('Agent is disabled', (string) $fresh->error_message);
 
         $agentExecution = AgentExecution::withoutGlobalScopes()

@@ -45,14 +45,16 @@ class AgentDetailDisableNoticeTest extends TestCase
     public function test_active_agent_shows_disable_explanation_without_notice(): void
     {
         Livewire::test(AgentDetailPage::class, ['agent' => $this->makeAgent(AgentStatus::Active)])
-            ->assertSee('Disabling refuses every new run of this agent (API, MCP, workflows, crews, schedules).', false)
+            ->assertSee('Disabling refuses new runs of this agent started from the API, MCP, workflow steps, schedules and crew tasks.')
+            ->assertSee('It does not stop the agent acting as a crew coordinator or QA reviewer, or answering streamed chatbot replies.')
+            ->assertDontSee('refuses every new run')
             ->assertDontSee('This agent is disabled: new runs are refused.');
     }
 
     public function test_disabled_agent_shows_refusal_notice(): void
     {
         Livewire::test(AgentDetailPage::class, ['agent' => $this->makeAgent(AgentStatus::Disabled)])
-            ->assertSee('Disabling refuses every new run of this agent')
+            ->assertSee('Disabling refuses new runs of this agent')
             ->assertSee('This agent is disabled: new runs are refused.');
     }
 }
