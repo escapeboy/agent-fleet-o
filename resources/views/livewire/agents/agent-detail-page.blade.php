@@ -508,6 +508,7 @@
                     wire:click="toggleStatus"
                     @click="active = !active"
                     wire:loading.attr="disabled"
+                    title="Disabling refuses every new run of this agent (API, MCP, workflows, crews, schedules). Runs already in progress finish. Enable it to run again."
                     :class="active ? 'border-red-300 text-red-700 hover:bg-red-50' : 'border-green-300 text-green-700 hover:bg-green-50'"
                     class="rounded-lg border px-3 py-1.5 text-sm font-medium">
                     <span wire:loading wire:target="toggleStatus"><i class="fa-solid fa-spinner fa-spin text-xs"></i></span>
@@ -517,6 +518,17 @@
                     :message="'How should I configure this agent? Name: ' . $agent->name . ($agent->role ? '. Role: ' . $agent->role : '') . ($agent->goal ? '. Goal: ' . $agent->goal : '')"
                 />
             </div>
+        </div>
+
+        {{-- What disabling does (enforced server-side in ExecuteAgentAction) --}}
+        <div class="mb-6 -mt-2">
+            @if($agent->status === \App\Domain\Agent\Enums\AgentStatus::Disabled)
+                <div class="mb-2 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                    <i class="fa-solid fa-circle-pause text-xs"></i>
+                    This agent is disabled: new runs are refused.
+                </div>
+            @endif
+            <p class="text-xs text-gray-500">Disabling refuses every new run of this agent (API, MCP, workflows, crews, schedules). Runs already in progress finish. Enable it to run again.</p>
         </div>
 
         {{-- Stats --}}
