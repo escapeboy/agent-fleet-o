@@ -19,7 +19,7 @@
         <em>dontAsk</em> mode, Claude Code refuses every tool call that is not explicitly allowed, so this list is the
         agent's whole toolbox:
     </p>
-    <ul class="mt-3 list-disc space-y-1 pl-6 text-sm text-gray-600">
+    <ul class="mt-3 list-disc space-y-1 pl-5 text-sm text-gray-600">
         <li><code class="text-xs">Read</code>, <code class="text-xs">Glob</code> and <code class="text-xs">Grep</code> are always allowed.</li>
         <li><code class="text-xs">Edit</code> and <code class="text-xs">Write</code> are allowed only inside the run's working directory.</li>
         <li><code class="text-xs">Bash</code> is allowed unless the agent's shell access is turned off (<code class="text-xs">allow_shell = false</code>).
@@ -78,7 +78,7 @@
         <code class="text-xs">|</code>) are checked part by part, and the strictest result counts: Block, then Ask, then Allow.
     </p>
     <p class="mt-2 text-sm text-gray-600">An agent without its own rules gets these defaults:</p>
-    <ul class="mt-2 list-disc space-y-1 pl-6 text-sm text-gray-600">
+    <ul class="mt-2 list-disc space-y-1 pl-5 text-sm text-gray-600">
         @foreach (\App\Domain\Agent\DTOs\CommandRule::defaults() as $rule)
             <li><code class="rounded bg-gray-100 px-1 text-xs">{{ $rule->toLine() }}</code></li>
         @endforeach
@@ -100,7 +100,7 @@
 
     {{-- Troubleshooting --}}
     <h2 class="mt-10 text-xl font-bold text-gray-900">Troubleshooting</h2>
-    <h3 class="mt-6 text-lg font-semibold text-gray-900">Claude Code rejected the selected model</h3>
+    <h3 class="mt-6 text-base font-semibold text-gray-900">Claude Code rejected the selected model</h3>
     <p class="mt-2 text-sm text-gray-600">
         The run fails with an error like
         <code class="rounded bg-gray-100 px-1 text-xs">Local agent 'Claude Code' cannot use the model '...': Claude Code says it does not exist or this account has no access to it.</code>
@@ -113,7 +113,7 @@
         To fix it, open the agent, click the <strong>Edit Agent</strong> (pencil) button, set <strong>Provider</strong> to
         <em>Claude Code (Local)</em> and pick one of these models:
     </p>
-    <ul class="mt-2 list-disc space-y-1 pl-6 text-sm text-gray-600">
+    <ul class="mt-2 list-disc space-y-1 pl-5 text-sm text-gray-600">
         @foreach ((array) config('llm_providers.claude-code.models', []) as $modelKey => $model)
             <li><code class="rounded bg-gray-100 px-1 text-xs">{{ $modelKey }}</code> — {{ is_array($model) ? ($model['label'] ?? $modelKey) : $modelKey }}</li>
         @endforeach
