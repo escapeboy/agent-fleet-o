@@ -510,7 +510,7 @@ class ExecutePlaybookStepJob implements HasSentryContext, ShouldQueue
     private function isPermanentConfigError(\Throwable $e): bool
     {
         return str_contains($e->getMessage(), 'Agent has no skills or tools assigned')
-            || str_contains($e->getMessage(), 'Agent is disabled');
+            || str_contains($e->getMessage(), ExecuteAgentAction::DISABLED_ERROR);
     }
 
     /**
