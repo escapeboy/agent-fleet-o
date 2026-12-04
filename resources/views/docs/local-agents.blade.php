@@ -14,7 +14,7 @@
     {{-- Claude Code permissions --}}
     <h2 class="mt-10 text-xl font-bold text-gray-900">How Claude Code is controlled</h2>
     <p class="mt-2 text-sm text-gray-600">
-        Every Claude Code run starts with <code class="rounded bg-gray-100 px-1 text-xs">--permission-mode dontAsk</code>
+        When FleetQ starts Claude Code directly on its own host, the run starts with <code class="rounded bg-gray-100 px-1 text-xs">--permission-mode dontAsk</code>
         and a per-run <code class="rounded bg-gray-100 px-1 text-xs">--settings</code> allow/deny list. In
         <em>dontAsk</em> mode, Claude Code refuses every tool call that is not explicitly allowed, so this list is the
         agent's whole toolbox:
@@ -44,15 +44,17 @@
   }
 }</x-docs.code>
 
-    <x-docs.callout type="info">
-        These rules apply to Claude Code runs on the local machine or through the bridge. The hosted VPS runner,
-        available to super-admins only, is a separate path and is not covered by this list.
+    <x-docs.callout type="warning">
+        This allow/deny list and the approvals below apply only to Claude Code running directly on the FleetQ host.
+        Runs that go through the bridge do not receive this list: they follow the Claude Code CLI settings on the
+        bridge machine, so restrict tools there. The hosted VPS runner, available to super-admins only, is also a
+        separate path and is not covered by this list.
     </x-docs.callout>
 
     {{-- Approvals --}}
     <h2 class="mt-10 text-xl font-bold text-gray-900">Approvals for refused tool calls</h2>
     <p class="mt-2 text-sm text-gray-600">
-        When Claude Code refuses a tool call because it is not on the allow list, FleetQ turns the refusal into a
+        When Claude Code, run directly on the FleetQ host, refuses a tool call because it is not on the allow list, FleetQ turns the refusal into a
         pending approval request (target type <code class="rounded bg-gray-100 px-1 text-xs">claude_code_permission</code>).
         At most 10 requests are created per run. The request holds only the permission rule and the tool name —
         never the raw command or tool arguments.

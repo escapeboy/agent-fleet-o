@@ -28,6 +28,9 @@ class LocalAgentsDocsPageTest extends TestCase
         $response->assertSee('How Claude Code is controlled');
         $response->assertSee('--permission-mode dontAsk', false);
         $response->assertSee('Bash(sudo:*)', false);
+        // Bridge runs get no --settings list and no approvals, so the page must say so.
+        $response->assertSee('Runs that go through the bridge do not receive this list');
+        $response->assertDontSee('on the local machine or through the bridge');
         $response->assertSee('Approvals for refused tool calls');
         $response->assertSee('claude_code_permission');
         $response->assertSee('Shell command rules');
