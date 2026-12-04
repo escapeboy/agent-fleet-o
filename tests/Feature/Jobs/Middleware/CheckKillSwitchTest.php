@@ -4,9 +4,11 @@ namespace Tests\Feature\Jobs\Middleware;
 
 use App\Domain\Agent\Actions\ExecuteAgentAction;
 use App\Domain\Agent\Models\Agent;
+use App\Domain\Audit\Models\AuditEntry;
 use App\Domain\Crew\Enums\CrewExecutionStatus;
 use App\Domain\Crew\Enums\CrewProcessType;
 use App\Domain\Crew\Enums\CrewTaskStatus;
+use App\Domain\Crew\Jobs\ExecuteCrewJob;
 use App\Domain\Crew\Jobs\ExecuteCrewTaskJob;
 use App\Domain\Crew\Models\Crew;
 use App\Domain\Crew\Models\CrewExecution;
@@ -14,6 +16,8 @@ use App\Domain\Crew\Models\CrewTaskExecution;
 use App\Domain\Crew\Services\CrewExecutionScope;
 use App\Domain\Crew\Services\CrewOrchestrator;
 use App\Domain\Experiment\Models\Experiment;
+use App\Domain\Shared\Actions\HaltTeamAgentsAction;
+use App\Domain\Shared\Actions\ResumeTeamAgentsAction;
 use App\Domain\Shared\Models\Team;
 use App\Jobs\Middleware\CheckBudgetAvailable;
 use App\Jobs\Middleware\CheckKillSwitch;
@@ -23,6 +27,7 @@ use Illuminate\Contracts\Queue\Job as QueueJob;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Pipeline\Pipeline;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 use Mockery;
 use Mockery\MockInterface;
@@ -258,6 +263,98 @@ class CheckKillSwitchTest extends TestCase
         $paused = $this->makeExperimentJob($this->makeExperiment('paused')->id);
         $this->assertFalse($this->runMiddleware($paused));
         $this->assertSame(60, $paused->releasedWith);
+    }
+
+    private function haltTeam(): void
+    {
+        Bus::fake();
+        Notification::fake();
+        app(HaltTeamAgentsAction::class)->execute($this->team, $this->user);
+    }
+
+    public function test_halted_team_releases_experiment_job_of_running_experiment(): void
+    {
+        $this->haltTeam();
+
+        // Started after the halt, so the halt did not pause it.
+        $job = $this->makeExperimentJob($this->makeExperiment('executing')->id);
+
+        $this->assertFalse($this->runMiddleware($job));
+        $this->assertSame(60, $job->releasedWith);
+    }
+
+    public function test_halted_team_pauses_active_crew_execution_and_records_it(): void
+    {
+        $this->haltTeam();
+
+        $execution = $this->makeExecution('executing');
+        $job = $this->makeCrewJob($execution->id);
+
+        $this->runMiddleware($job);
+
+        $this->assertNull($job->releasedWith);
+        $this->assertSame(CrewExecutionStatus::Paused, $execution->fresh()?->status);
+
+        $entry = AuditEntry::withoutGlobalScopes()
+            ->where('team_id', $this->team->id)
+            ->where('event', 'team.agents_halted')
+            ->sole();
+        /** @var array<string, mixed> $properties */
+        $properties = $entry->getAttribute('properties');
+        $this->assertSame([$execution->id], $properties['paused_crew_execution_ids']);
+    }
+
+    public function test_halted_team_crew_task_job_does_not_run_agent_and_is_requeued_on_resume(): void
+    {
+        $this->mock(ExecuteAgentAction::class, function (MockInterface $mock) {
+            $mock->shouldNotReceive('execute');
+        });
+        $this->haltTeam();
+
+        $execution = $this->makeExecution('executing');
+        $execution->update(['config_snapshot' => ['process_type' => CrewProcessType::Sequential->value]]);
+        $task = $this->makeTask($execution, CrewTaskStatus::Assigned);
+
+        $job = new ExecuteCrewTaskJob(
+            crewExecutionId: $execution->id,
+            taskExecutionId: $task->id,
+            teamId: $this->team->id,
+        );
+        $this->runThroughMiddleware($job, fn (ExecuteCrewTaskJob $j) => $j->handle(app(ExecuteAgentAction::class)));
+
+        $this->assertSame(CrewExecutionStatus::Paused, $execution->fresh()?->status);
+        $this->assertSame(CrewTaskStatus::Pending, $task->fresh()?->status);
+
+        app(ResumeTeamAgentsAction::class)->execute($this->team, $this->user);
+
+        $this->assertSame(CrewExecutionStatus::Executing, $execution->refresh()->status);
+        Bus::assertDispatched(ExecuteCrewJob::class, fn (ExecuteCrewJob $j) => $j->crewExecutionId === $execution->id && $j->resume);
+    }
+
+    public function test_jobs_run_again_after_the_halt_is_resumed(): void
+    {
+        $this->haltTeam();
+        app(ResumeTeamAgentsAction::class)->execute($this->team, $this->user);
+
+        $this->assertTrue($this->runMiddleware($this->makeExperimentJob($this->makeExperiment('executing')->id)));
+
+        $execution = $this->makeExecution('executing');
+        $this->assertTrue($this->runMiddleware($this->makeCrewJob($execution->id)));
+        $this->assertSame(CrewExecutionStatus::Executing, $execution->fresh()?->status);
+    }
+
+    public function test_halt_of_another_team_does_not_affect_jobs(): void
+    {
+        $other = Team::factory()->create();
+        Bus::fake();
+        Notification::fake();
+        app(HaltTeamAgentsAction::class)->execute($other, $this->user);
+
+        $this->assertTrue($this->runMiddleware($this->makeExperimentJob($this->makeExperiment('executing')->id)));
+
+        $execution = $this->makeExecution('executing');
+        $this->assertTrue($this->runMiddleware($this->makeCrewJob($execution->id)));
+        $this->assertSame(CrewExecutionStatus::Executing, $execution->fresh()?->status);
     }
 
     public function test_runs_job_without_experiment_or_crew_execution(): void

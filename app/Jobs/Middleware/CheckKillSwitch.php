@@ -6,6 +6,8 @@ use App\Domain\Crew\Enums\CrewExecutionStatus;
 use App\Domain\Crew\Models\CrewExecution;
 use App\Domain\Experiment\Enums\ExperimentStatus;
 use App\Domain\Experiment\Models\Experiment;
+use App\Domain\Shared\Actions\HaltTeamAgentsAction;
+use App\Domain\Shared\Models\Team;
 use Closure;
 use Illuminate\Support\Facades\Log;
 
@@ -38,6 +40,17 @@ class CheckKillSwitch
                 'experiment_id' => $experiment->id,
                 'job' => class_basename($job),
             ]);
+
+            return;
+        }
+
+        if (Team::isHaltedById($experiment->team_id)) {
+            Log::info('CheckKillSwitch: Team halted, releasing job back to queue', [
+                'experiment_id' => $experiment->id,
+                'team_id' => $experiment->team_id,
+                'job' => class_basename($job),
+            ]);
+            $job->release(60);
 
             return;
         }
@@ -84,6 +97,18 @@ class CheckKillSwitch
             ]);
 
             return false;
+        }
+
+        // Team emergency stop: pause the active execution and record it so resume
+        // restarts it. The job itself still runs and sees the paused execution, as
+        // with a manual pause (a task job puts its task back to Pending, QA of a
+        // finished task completes, nothing new is dispatched). Skipping it instead
+        // would leave its task Assigned, which a resume treats as still in flight.
+        if (Team::isHaltedById($execution->team_id) && $status?->isActive()) {
+            $execution->update(['status' => CrewExecutionStatus::Paused]);
+            HaltTeamAgentsAction::recordPausedCrewExecution((string) $execution->team_id, (string) $execution->id);
+
+            Log::info('CheckKillSwitch: Team halted, crew execution paused', $context);
         }
 
         // Paused cases are left unchanged (pending an owner decision): a paused crew
