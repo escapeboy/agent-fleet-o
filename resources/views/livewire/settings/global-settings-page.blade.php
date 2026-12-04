@@ -481,6 +481,36 @@ fleetq-bridge install</pre>
                                 <div>
                                     <p class="text-sm font-medium text-(--color-on-surface)">{{ $agentConfig['name'] }}</p>
                                     <p class="text-xs text-(--color-on-surface-muted)">{{ $agentConfig['description'] }}</p>
+                                    @if(!empty($localAgentUsage[$key]))
+                                        <div class="mt-1.5 space-y-1">
+                                            @foreach($localAgentUsage[$key] as $window)
+                                                @php
+                                                    $windowLabel = match ($window['rate_limit_type']) {
+                                                        'five_hour' => '5-hour',
+                                                        'seven_day' => 'Weekly',
+                                                        default => $window['rate_limit_type'],
+                                                    };
+                                                    $windowBadge = match ($window['status']) {
+                                                        'allowed' => 'bg-green-100 text-green-800',
+                                                        'allowed_warning' => 'bg-amber-100 text-amber-800',
+                                                        'rejected' => 'bg-red-100 text-red-800',
+                                                        default => 'bg-(--color-surface) text-(--color-on-surface-muted)',
+                                                    };
+                                                    $windowResetsAt = $window['resets_at'] !== null ? \Carbon\CarbonImmutable::createFromTimestampUTC($window['resets_at']) : null;
+                                                @endphp
+                                                <p class="flex flex-wrap items-center gap-2 text-xs text-(--color-on-surface-muted)">
+                                                    <span class="font-medium text-(--color-on-surface)">{{ $windowLabel }}</span>
+                                                    @if($window['utilization'] !== null)
+                                                        <span>{{ (int) round($window['utilization'] * 100) }}%</span>
+                                                    @endif
+                                                    <span class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium {{ $windowBadge }}">{{ $window['status'] }}</span>
+                                                    @if($windowResetsAt && $window['status'] !== 'reset')
+                                                        <span title="{{ $windowResetsAt->format('Y-m-d H:i') }} UTC">resets {{ $windowResetsAt->diffForHumans() }}</span>
+                                                    @endif
+                                                </p>
+                                            @endforeach
+                                        </div>
+                                    @endif
                                 </div>
                                 <div>
                                     @if($detected)

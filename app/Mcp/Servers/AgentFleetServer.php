@@ -459,6 +459,7 @@ use App\Mcp\Tools\Shared\ApiTokenManageTool;
 use App\Mcp\Tools\Shared\ContactHealthScoreTool;
 use App\Mcp\Tools\Shared\CustomEndpointManageTool;
 use App\Mcp\Tools\Shared\LocalAgentCustomManageTool;
+use App\Mcp\Tools\Shared\LocalAgentUsageGetTool;
 use App\Mcp\Tools\Shared\LocalLlmTool;
 use App\Mcp\Tools\Shared\ModelCatalogTool;
 use App\Mcp\Tools\Shared\NotificationTool;
@@ -1384,6 +1385,7 @@ class AgentFleetServer extends Server
         LocalLlmTool::class,
         ModelCatalogTool::class,
         LocalAgentCustomManageTool::class,
+        LocalAgentUsageGetTool::class,
         TeamByokCredentialManageTool::class,
         TeamClaudeCodeVpsAccessTool::class,
         PortkeyGatewayTool::class,
