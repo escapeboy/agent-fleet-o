@@ -3,7 +3,9 @@
 namespace Tests\Feature\Http;
 
 use App\Domain\Agent\DTOs\CommandRule;
+use App\Domain\Approval\Actions\CreatePermissionDenialProposalsAction;
 use App\Http\Controllers\DocsController;
+use App\Infrastructure\AI\Gateways\ClaudeCodeSettingsBuilder;
 use Tests\TestCase;
 
 /**
@@ -38,6 +40,12 @@ class LocalAgentsDocsPageTest extends TestCase
         $response->assertSee('codex exec --json --full-auto', false);
         $response->assertSee('Troubleshooting');
         $response->assertSee('Claude Code rejected the selected model');
+        // The error a model problem actually raises (LocalAgentModelUnavailableException).
+        $response->assertSee('says it does not exist or this account has no access to it');
+        $response->assertSee('At most '.CreatePermissionDenialProposalsAction::MAX_PROPOSALS_PER_RUN.' requests');
+        $response->assertSee(ClaudeCodeSettingsBuilder::GRANTS_CONFIG_KEY);
+        // allow_shell has no form switch, so the page must say how to set it.
+        $response->assertSee('"allow_shell": false', false);
     }
 
     public function test_troubleshooting_lists_every_configured_claude_code_model(): void
@@ -65,6 +73,8 @@ class LocalAgentsDocsPageTest extends TestCase
         }
 
         $response->assertSee('not yet enforced');
+        // CommandRuleMatcher has no callers, so no run type enforces the rules.
+        $response->assertDontSee('not yet enforced</strong> in Claude Code runs', false);
     }
 
     public function test_page_is_registered_and_linked(): void

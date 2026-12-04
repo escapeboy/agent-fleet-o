@@ -22,7 +22,9 @@
     <ul class="mt-3 list-disc space-y-1 pl-6 text-sm text-gray-600">
         <li><code class="text-xs">Read</code>, <code class="text-xs">Glob</code> and <code class="text-xs">Grep</code> are always allowed.</li>
         <li><code class="text-xs">Edit</code> and <code class="text-xs">Write</code> are allowed only inside the run's working directory.</li>
-        <li><code class="text-xs">Bash</code> is allowed unless the agent's shell access is turned off (<code class="text-xs">allow_shell = false</code>).</li>
+        <li><code class="text-xs">Bash</code> is allowed unless the agent's shell access is turned off (<code class="text-xs">allow_shell = false</code>).
+            There is no switch for this in the agent form yet; set it through the REST API with
+            <code class="text-xs">PUT /api/v1/agents/{id}</code> and <code class="text-xs">{"config": {"allow_shell": false}}</code>.</li>
         <li><code class="text-xs">Bash(sudo:*)</code> is always denied.</li>
         <li>MCP servers attached to the run are allowed as <code class="text-xs">mcp__&lt;server&gt;</code>, unless the tool is on the agent's deny list — then it is denied.</li>
         <li>Lasting per-agent grants (see below) are merged in.</li>
@@ -55,13 +57,13 @@
     <h2 class="mt-10 text-xl font-bold text-gray-900">Approvals for refused tool calls</h2>
     <p class="mt-2 text-sm text-gray-600">
         When Claude Code, run directly on the FleetQ host, refuses a tool call because it is not on the allow list, FleetQ turns the refusal into a
-        pending approval request (target type <code class="rounded bg-gray-100 px-1 text-xs">claude_code_permission</code>).
-        At most 10 requests are created per run. The request holds only the permission rule and the tool name —
+        pending approval request (target type <code class="rounded bg-gray-100 px-1 text-xs">{{ \App\Domain\Approval\Actions\CreatePermissionDenialProposalsAction::TARGET_TYPE }}</code>).
+        At most {{ \App\Domain\Approval\Actions\CreatePermissionDenialProposalsAction::MAX_PROPOSALS_PER_RUN }} requests are created per run. The request holds only the permission rule and the tool name —
         never the raw command or tool arguments.
     </p>
     <p class="mt-2 text-sm text-gray-600">
         Approving a request saves a lasting allow rule in the agent's
-        <code class="rounded bg-gray-100 px-1 text-xs">claude_code_permissions</code>, so the next run may use that tool.
+        <code class="rounded bg-gray-100 px-1 text-xs">{{ \App\Infrastructure\AI\Gateways\ClaudeCodeSettingsBuilder::GRANTS_CONFIG_KEY }}</code>, so the next run may use that tool.
         An allow rule never lifts <code class="text-xs">sudo</code>, a deny rule, a denied MCP server or
         <code class="text-xs">allow_shell = false</code>.
         See <a href="{{ route('docs.show', 'approvals') }}" class="text-primary-600 hover:underline">Approvals &amp; Human Tasks</a>.
@@ -83,8 +85,9 @@
     </ul>
 
     <x-docs.callout type="warning">
-        Command rules are saved and validated, but they are <strong>not yet enforced</strong> in Claude Code runs.
-        Today, use the shell toggle (<code>allow_shell</code>) and the permission list above to limit what an agent can run.
+        Command rules are saved and validated, but they are <strong>not yet enforced</strong> in any run (Claude Code or Codex).
+        Today, turn shell access off with <code class="rounded bg-gray-100 px-1 text-xs">allow_shell = false</code> and use
+        the permission list above to limit what a Claude Code agent can run.
     </x-docs.callout>
 
     {{-- Codex --}}
@@ -100,12 +103,14 @@
     <h3 class="mt-6 text-lg font-semibold text-gray-900">Claude Code rejected the selected model</h3>
     <p class="mt-2 text-sm text-gray-600">
         The run fails with an error like
+        <code class="rounded bg-gray-100 px-1 text-xs">Local agent 'Claude Code' cannot use the model '...': Claude Code says it does not exist or this account has no access to it.</code>
+        Older CLI versions may instead exit with
         <code class="rounded bg-gray-100 px-1 text-xs">Local agent 'Claude Code' failed (exit code N): ...</code>
-        and the CLI output mentions the model. The installed <code class="text-xs">claude</code> CLI does not accept the
-        model set on the agent.
+        and output that mentions the model. Either way, the installed <code class="text-xs">claude</code> CLI, or the
+        account it is signed in with, does not accept the model set on the agent.
     </p>
     <p class="mt-2 text-sm text-gray-600">
-        To fix it, open the agent, click <strong>Edit</strong>, set <strong>Provider</strong> to
+        To fix it, open the agent, click the <strong>Edit Agent</strong> (pencil) button, set <strong>Provider</strong> to
         <em>Claude Code (Local)</em> and pick one of these models:
     </p>
     <ul class="mt-2 list-disc space-y-1 pl-6 text-sm text-gray-600">
@@ -116,7 +121,8 @@
     <p class="mt-2 text-sm text-gray-600">
         Aliases such as <code class="text-xs">sonnet</code>, <code class="text-xs">opus</code> and
         <code class="text-xs">haiku</code> follow the latest model available to the installed CLI. If a model is still
-        rejected, update the <code class="text-xs">claude</code> CLI on the host.
+        rejected, update the <code class="text-xs">claude</code> CLI on the host and check that its account has access
+        to that model.
     </p>
 
     <x-docs.callout type="tip">
