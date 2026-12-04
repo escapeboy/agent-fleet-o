@@ -25,6 +25,7 @@ use App\Domain\Tool\Services\SemanticToolSelector;
 use App\Domain\Tool\Services\ToolApprovalGate;
 use App\Domain\Tool\Services\ToolErrorGuard;
 use App\Domain\Tool\Services\ToolFederationResolver;
+use App\Domain\Tool\Services\ToolInputGuard;
 use App\Domain\Tool\Services\ToolOutputGuard;
 use App\Domain\Tool\Services\ToolProgramContext;
 use App\Domain\Tool\Services\ToolRagSelector;
@@ -435,6 +436,11 @@ class ResolveAgentToolsAction
             // Tool results reach the model without passing the gateway classifier;
             // scan them for indirect prompt injection (ai_safety.tool_output_scan).
             $translated = app(ToolOutputGuard::class)->wrap($translated, $agent, $tool);
+
+            // Outermost wrapper on purpose: arguments are checked for secrets and
+            // personal data (ai_safety.tool_input_scan) before ToolApprovalGate
+            // stores them in an approval request and before MCP/HTTP execution.
+            $translated = app(ToolInputGuard::class)->wrap($translated, $agent, $tool);
 
             $prismTools = array_merge($prismTools, $translated);
         }

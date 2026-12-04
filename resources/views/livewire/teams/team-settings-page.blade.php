@@ -687,6 +687,17 @@
         <div class="flex items-center gap-4">
             <x-form-checkbox wire:model="piiRedactionEnabled" label="Mask personal data before sending to cloud AI providers" />
         </div>
+        <div class="mt-4 max-w-sm">
+            <x-form-select id="tool-input-scan-mode" wire:model="toolInputScanMode" label="Sensitive data in tool-call arguments" :error="$errors->first('toolInputScanMode')">
+                <option value="annotate">Record only</option>
+                <option value="block">Block the call</option>
+                <option value="off">Off</option>
+            </x-form-select>
+        </div>
+        <p class="mt-1 text-xs text-gray-500">
+            Tool-call arguments are checked for API keys and personal data (emails, IBANs, card numbers) before the tool runs.
+            Block also stops tools that legitimately send email addresses. The platform administrator must enable this feature.
+        </p>
         <button wire:click="savePrivacySettings" class="mt-4 rounded-lg bg-primary-600 px-4 py-2 text-sm font-medium text-white hover:bg-primary-700">
             Save
         </button>
