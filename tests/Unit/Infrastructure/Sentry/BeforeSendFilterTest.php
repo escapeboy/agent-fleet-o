@@ -2,6 +2,9 @@
 
 namespace Tests\Unit\Infrastructure\Sentry;
 
+use App\Infrastructure\AI\Exceptions\LocalAgentErrorResultException;
+use App\Infrastructure\AI\Exceptions\LocalAgentModelUnavailableException;
+use App\Infrastructure\AI\Exceptions\LocalAgentRateLimitException;
 use App\Infrastructure\Sentry\BeforeSendFilter;
 use Predis\Connection\ConnectionException;
 use Predis\Connection\NodeConnectionInterface;
@@ -76,6 +79,71 @@ class BeforeSendFilterTest extends TestCase
         $result = BeforeSendFilter::filter($event, $hint);
 
         $this->assertSame($event, $result);
+    }
+
+    public function test_drops_local_agent_model_unavailable_exception(): void
+    {
+        [$event, $hint] = $this->eventFor(new LocalAgentModelUnavailableException(
+            'Coder',
+            'error',
+            "There's an issue with the selected model (x). It may not exist or you may not have access to it.",
+            'x',
+        ));
+
+        $this->assertNull(BeforeSendFilter::filter($event, $hint));
+    }
+
+    public function test_drops_local_agent_rate_limit_exception(): void
+    {
+        [$event, $hint] = $this->eventFor(new LocalAgentRateLimitException(
+            'Coder',
+            'error',
+            'Claude AI usage limit reached|1767225600',
+            null,
+            'five_hour',
+        ));
+
+        $this->assertNull(BeforeSendFilter::filter($event, $hint));
+    }
+
+    public function test_drops_base_local_agent_error_with_selected_model_text(): void
+    {
+        [$event, $hint] = $this->eventFor(new LocalAgentErrorResultException(
+            'Coder',
+            'error',
+            "There's an issue with the selected model (x). It may not exist or you may not have access to it.",
+        ));
+
+        $this->assertNull(BeforeSendFilter::filter($event, $hint));
+    }
+
+    public function test_drops_base_local_agent_error_with_usage_limit_text(): void
+    {
+        [$event, $hint] = $this->eventFor(new LocalAgentErrorResultException(
+            'Coder',
+            'error',
+            'Claude AI usage limit reached|1767225600',
+        ));
+
+        $this->assertNull(BeforeSendFilter::filter($event, $hint));
+    }
+
+    public function test_keeps_unrelated_local_agent_error_result(): void
+    {
+        [$event, $hint] = $this->eventFor(new LocalAgentErrorResultException(
+            'Coder',
+            'error_max_turns',
+            'Reached maximum number of turns',
+        ));
+
+        $this->assertSame($event, BeforeSendFilter::filter($event, $hint));
+    }
+
+    public function test_keeps_plain_runtime_exception_with_selected_model_text(): void
+    {
+        [$event, $hint] = $this->eventFor(new RuntimeException('issue with the selected model'));
+
+        $this->assertSame($event, BeforeSendFilter::filter($event, $hint));
     }
 
     public function test_returns_event_when_hint_has_no_exception(): void
