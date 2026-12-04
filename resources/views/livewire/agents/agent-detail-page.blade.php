@@ -508,7 +508,7 @@
                     wire:click="toggleStatus"
                     @click="active = !active"
                     wire:loading.attr="disabled"
-                    title="Disabling refuses new runs of this agent. See the note below for what it covers."
+                    title="Disabling refuses every new run of this agent. Enable it to run again."
                     aria-describedby="agent-disable-note"
                     :class="active ? 'border-red-300 text-red-700 hover:bg-red-50' : 'border-green-300 text-green-700 hover:bg-green-50'"
                     class="rounded-lg border px-3 py-1.5 text-sm font-medium">
@@ -529,7 +529,7 @@
                     This agent is disabled: new runs are refused.
                 </div>
             @endif
-            <p id="agent-disable-note" class="text-xs text-gray-500">Disabling refuses new runs of this agent started from the API, MCP, workflows, schedules or as a crew task worker. Crew coordinator and QA steps and streamed chatbot replies are not blocked yet. Runs already in progress finish. Enable it to run again.</p>
+            <p id="agent-disable-note" class="text-xs text-gray-500">Disabling refuses every new run of this agent (API, MCP, workflows, crews, schedules). Runs already in progress finish. Enable it to run again.</p>
         </div>
 
         {{-- Stats --}}
