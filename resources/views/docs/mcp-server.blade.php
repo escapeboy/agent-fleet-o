@@ -96,6 +96,12 @@
     <x-docs.code lang="bash">
 php artisan mcp:start agent-fleet</x-docs.code>
 
+    <p class="mt-3 text-sm text-gray-600">
+        This connects your own Claude Code session to FleetQ. When FleetQ itself runs an agent on Claude Code directly
+        on its host, it controls what the CLI may do with a per-run allow/deny list — see
+        <a href="{{ route('docs.show', 'local-agents') }}" class="text-primary-600 hover:underline">Local Agents</a>.
+    </p>
+
     {{-- HTTP setup --}}
     <h2 class="mt-10 text-xl font-bold text-gray-900">Setting up HTTP (Cursor, remote)</h2>
     <p class="mt-2 text-sm text-gray-600">

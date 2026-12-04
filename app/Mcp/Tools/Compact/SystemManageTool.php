@@ -13,6 +13,7 @@ use App\Mcp\Tools\System\GlobalSettingsUpdateTool;
 use App\Mcp\Tools\System\SecurityPolicyManageTool;
 use App\Mcp\Tools\System\SystemHealthTool;
 use App\Mcp\Tools\System\SystemVersionCheckTool;
+use App\Mcp\Tools\System\TeamHaltTool;
 use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
 
 #[IsDestructive]
@@ -37,6 +38,7 @@ Write actions:
 - cache_purge (DESTRUCTIVE, PLATFORM ADMIN) — purges semantic cache cross-team.
 - compute (PLATFORM ADMIN) — sub-actions on compute resources.
 - runpod (PLATFORM ADMIN, costs real $) — sub-actions on RunPod GPU instances; spinning up pods bills the platform account immediately.
+- team_halt (OWNER/ADMIN) — status/halt/resume a team-wide emergency stop: pauses running experiments and crew executions and refuses their queued jobs until resumed.
 TXT;
 
     protected function toolMap(): array
@@ -53,6 +55,7 @@ TXT;
             'cache_purge' => SemanticCachePurgeTool::class,
             'compute' => ComputeManageTool::class,
             'runpod' => RunPodManageTool::class,
+            'team_halt' => TeamHaltTool::class,
         ];
     }
 }

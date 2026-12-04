@@ -53,6 +53,8 @@
     <x-docs.callout type="tip">
         Local agents (Claude Code, Codex) are auto-detected on the host machine and cost <strong>zero credits</strong>.
         They're perfect for development and testing without consuming your API budget.
+        See <a href="{{ route('docs.show', 'local-agents') }}" class="font-medium underline">Local Agents</a>
+        for how FleetQ controls their permissions and how to fix model errors.
     </x-docs.callout>
 
     <p class="mt-3 text-sm text-gray-600"><strong>Resolution hierarchy</strong> (highest to lowest priority):</p>
@@ -250,6 +252,7 @@ curl -X PATCH {{ url('/api/v1/agents/AGENT_ID/status') }} \
     <x-docs.callout type="tip">
         See also: <a href="{{ route('docs.show', 'skills') }}" class="font-medium underline">Skills</a> (reusable capabilities),
         <a href="{{ route('docs.show', 'tools') }}" class="font-medium underline">Tools</a> (MCP servers &amp; built-in tools),
-        <a href="{{ route('docs.show', 'crews') }}" class="font-medium underline">Crews</a> (multi-agent teams).
+        <a href="{{ route('docs.show', 'crews') }}" class="font-medium underline">Crews</a> (multi-agent teams),
+        <a href="{{ route('docs.show', 'local-agents') }}" class="font-medium underline">Local Agents</a> (Claude Code &amp; Codex permissions).
     </x-docs.callout>
 </x-layouts.docs>

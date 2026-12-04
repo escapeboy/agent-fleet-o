@@ -14,6 +14,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
 
 /**
@@ -24,6 +25,8 @@ use Illuminate\Support\Str;
  * @property float|null $credit_margin_multiplier
  * @property int|null $max_credits_per_call
  * @property int|null $byok_platform_fee_per_call
+ * @property Carbon|null $agents_halted_at
+ * @property string|null $agents_halted_by_user_id
  */
 class Team extends Model
 {
@@ -68,6 +71,8 @@ class Team extends Model
         'git_webhook_secret',
         'default_bug_fix_workflow_id',
         'signal_relevance_threshold',
+        'agents_halted_at',
+        'agents_halted_by_user_id',
     ];
 
     protected $hidden = [
@@ -87,6 +92,7 @@ class Team extends Model
             'dashboard_config' => 'array',
             'credential_key' => 'encrypted',
             'signal_relevance_threshold' => 'float',
+            'agents_halted_at' => 'datetime',
         ];
     }
 
@@ -169,6 +175,29 @@ class Team extends Model
     public function effectiveByokPlatformFee(): int
     {
         return (int) config('llm_pricing.byok_platform_fee_per_call', 0);
+    }
+
+    /**
+     * Team-wide emergency stop: true while agents_halted_at is set.
+     */
+    public function isAgentsHalted(): bool
+    {
+        return $this->agents_halted_at !== null;
+    }
+
+    /**
+     * Reads the halt flag without global scopes (queue workers have no team context).
+     */
+    public static function isHaltedById(?string $teamId): bool
+    {
+        if (! $teamId) {
+            return false;
+        }
+
+        return self::withoutGlobalScopes()
+            ->where('id', $teamId)
+            ->whereNotNull('agents_halted_at')
+            ->exists();
     }
 
     /**
