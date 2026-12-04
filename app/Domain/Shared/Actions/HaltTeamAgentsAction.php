@@ -85,7 +85,22 @@ class HaltTeamAgentsAction
      */
     public static function recordPausedCrewExecution(string $teamId, string $crewExecutionId): void
     {
-        DB::transaction(function () use ($teamId, $crewExecutionId) {
+        self::appendToLatestHaltEntry($teamId, 'paused_crew_execution_ids', $crewExecutionId);
+    }
+
+    /**
+     * Records a crew task whose QA job CheckKillSwitch skipped while the team was
+     * halted, so resume queues the QA job again (the task would otherwise stay
+     * Completed and the crew would wait for it forever).
+     */
+    public static function recordSkippedValidation(string $teamId, string $taskExecutionId): void
+    {
+        self::appendToLatestHaltEntry($teamId, 'skipped_validation_task_ids', $taskExecutionId);
+    }
+
+    private static function appendToLatestHaltEntry(string $teamId, string $key, string $id): void
+    {
+        DB::transaction(function () use ($teamId, $key, $id) {
             $entry = AuditEntry::withoutGlobalScopes()
                 ->where('team_id', $teamId)
                 ->where('event', self::AUDIT_EVENT)
@@ -101,15 +116,15 @@ class HaltTeamAgentsAction
             /** @var mixed $raw (cast to array on the model; PHPStan reads the json column as string) */
             $raw = $entry->getAttribute('properties');
             $properties = is_array($raw) ? $raw : [];
-            $ids = $properties['paused_crew_execution_ids'] ?? [];
+            $ids = $properties[$key] ?? [];
             $ids = is_array($ids) ? $ids : [];
 
-            if (in_array($crewExecutionId, $ids, true)) {
+            if (in_array($id, $ids, true)) {
                 return;
             }
 
-            $ids[] = $crewExecutionId;
-            $properties['paused_crew_execution_ids'] = $ids;
+            $ids[] = $id;
+            $properties[$key] = $ids;
             $entry->update(['properties' => $properties]);
         });
     }

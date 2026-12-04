@@ -5,8 +5,11 @@ namespace App\Domain\Shared\Actions;
 use App\Domain\Audit\Models\AuditEntry;
 use App\Domain\Audit\Services\OcsfMapper;
 use App\Domain\Crew\Enums\CrewExecutionStatus;
+use App\Domain\Crew\Enums\CrewTaskStatus;
 use App\Domain\Crew\Jobs\ExecuteCrewJob;
+use App\Domain\Crew\Jobs\ValidateCrewTaskJob;
 use App\Domain\Crew\Models\CrewExecution;
+use App\Domain\Crew\Models\CrewTaskExecution;
 use App\Domain\Experiment\Actions\ResumeExperimentAction;
 use App\Domain\Experiment\Enums\ExperimentStatus;
 use App\Domain\Experiment\Models\Experiment;
@@ -70,6 +73,10 @@ class ResumeTeamAgentsAction
 
         $resumedExperimentIds = $this->resumeExperiments($team->id, $experimentIds, $actor);
         $resumedCrewExecutionIds = $this->resumeCrewExecutions($team->id, $crewExecutionIds);
+        $requeuedValidationTaskIds = $this->requeueSkippedValidations(
+            $team->id,
+            $this->ids($properties['skipped_validation_task_ids'] ?? []),
+        );
 
         $ocsf = OcsfMapper::classify(self::AUDIT_EVENT);
         AuditEntry::create([
@@ -85,6 +92,7 @@ class ResumeTeamAgentsAction
                 'resumed_crew_executions' => count($resumedCrewExecutionIds),
                 'resumed_experiment_ids' => $resumedExperimentIds,
                 'resumed_crew_execution_ids' => $resumedCrewExecutionIds,
+                'requeued_validation_task_ids' => $requeuedValidationTaskIds,
             ],
             'created_at' => now(),
         ]);
@@ -157,6 +165,45 @@ class ResumeTeamAgentsAction
         }
 
         return $resumed;
+    }
+
+    /**
+     * Queues again the QA jobs CheckKillSwitch skipped during the halt, for tasks
+     * still waiting for QA in a non-terminal crew execution of the team.
+     *
+     * @param  list<string>  $taskIds
+     * @return list<string>
+     */
+    private function requeueSkippedValidations(string $teamId, array $taskIds): array
+    {
+        if ($taskIds === []) {
+            return [];
+        }
+
+        $executionIds = CrewExecution::withoutGlobalScopes()
+            ->where('team_id', $teamId)
+            ->whereNotIn('status', [
+                CrewExecutionStatus::Completed->value,
+                CrewExecutionStatus::Failed->value,
+                CrewExecutionStatus::Terminated->value,
+            ])
+            ->pluck('id')
+            ->all();
+
+        $tasks = CrewTaskExecution::withoutGlobalScopes()
+            ->whereIn('id', $taskIds)
+            ->whereIn('crew_execution_id', $executionIds)
+            ->where('status', CrewTaskStatus::Completed->value)
+            ->get();
+
+        $requeued = [];
+
+        foreach ($tasks as $task) {
+            ValidateCrewTaskJob::dispatch((string) $task->crew_execution_id, (string) $task->id, $teamId);
+            $requeued[] = (string) $task->id;
+        }
+
+        return $requeued;
     }
 
     /**

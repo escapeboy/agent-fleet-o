@@ -5,11 +5,13 @@ namespace Tests\Feature\Jobs\Middleware;
 use App\Domain\Agent\Actions\ExecuteAgentAction;
 use App\Domain\Agent\Models\Agent;
 use App\Domain\Audit\Models\AuditEntry;
+use App\Domain\Crew\Actions\ValidateTaskOutputAction;
 use App\Domain\Crew\Enums\CrewExecutionStatus;
 use App\Domain\Crew\Enums\CrewProcessType;
 use App\Domain\Crew\Enums\CrewTaskStatus;
 use App\Domain\Crew\Jobs\ExecuteCrewJob;
 use App\Domain\Crew\Jobs\ExecuteCrewTaskJob;
+use App\Domain\Crew\Jobs\ValidateCrewTaskJob;
 use App\Domain\Crew\Models\Crew;
 use App\Domain\Crew\Models\CrewExecution;
 use App\Domain\Crew\Models\CrewTaskExecution;
@@ -290,7 +292,7 @@ class CheckKillSwitchTest extends TestCase
         $execution = $this->makeExecution('executing');
         $job = $this->makeCrewJob($execution->id);
 
-        $this->runMiddleware($job);
+        $this->assertFalse($this->runMiddleware($job));
 
         $this->assertNull($job->releasedWith);
         $this->assertSame(CrewExecutionStatus::Paused, $execution->fresh()?->status);
@@ -304,11 +306,20 @@ class CheckKillSwitchTest extends TestCase
         $this->assertSame([$execution->id], $properties['paused_crew_execution_ids']);
     }
 
-    public function test_halted_team_crew_task_job_does_not_run_agent_and_is_requeued_on_resume(): void
+    public function test_halted_team_skips_crew_job_of_already_paused_execution(): void
     {
-        $this->mock(ExecuteAgentAction::class, function (MockInterface $mock) {
-            $mock->shouldNotReceive('execute');
-        });
+        $this->haltTeam();
+
+        $execution = $this->makeExecution('paused');
+        $job = $this->makeCrewJob($execution->id);
+
+        $this->assertFalse($this->runMiddleware($job));
+        $this->assertNull($job->releasedWith);
+        $this->assertSame(CrewExecutionStatus::Paused, $execution->fresh()?->status);
+    }
+
+    public function test_halted_team_skips_crew_task_job_and_it_is_requeued_on_resume(): void
+    {
         $this->haltTeam();
 
         $execution = $this->makeExecution('executing');
@@ -320,8 +331,12 @@ class CheckKillSwitchTest extends TestCase
             taskExecutionId: $task->id,
             teamId: $this->team->id,
         );
-        $this->runThroughMiddleware($job, fn (ExecuteCrewTaskJob $j) => $j->handle(app(ExecuteAgentAction::class)));
+        $handled = false;
+        $this->runThroughMiddleware($job, function () use (&$handled) {
+            $handled = true;
+        });
 
+        $this->assertFalse($handled);
         $this->assertSame(CrewExecutionStatus::Paused, $execution->fresh()?->status);
         $this->assertSame(CrewTaskStatus::Pending, $task->fresh()?->status);
 
@@ -329,6 +344,51 @@ class CheckKillSwitchTest extends TestCase
 
         $this->assertSame(CrewExecutionStatus::Executing, $execution->refresh()->status);
         Bus::assertDispatched(ExecuteCrewJob::class, fn (ExecuteCrewJob $j) => $j->crewExecutionId === $execution->id && $j->resume);
+
+        // The task is Pending again, so the crew resume dispatches it.
+        Bus::fake();
+        app(CrewOrchestrator::class)->dispatchSequential($execution, new CrewExecutionScope($execution));
+        Bus::assertDispatched(ExecuteCrewTaskJob::class, fn (ExecuteCrewTaskJob $j) => $j->taskExecutionId === $task->id);
+    }
+
+    public function test_halted_team_skips_qa_job_without_llm_call_and_resume_requeues_it(): void
+    {
+        $this->mock(ValidateTaskOutputAction::class, function (MockInterface $mock) {
+            $mock->shouldNotReceive('execute');
+            $mock->shouldNotReceive('executeParallel');
+        });
+        $this->haltTeam();
+
+        $execution = $this->makeExecution('executing');
+        $task = $this->makeTask($execution, CrewTaskStatus::Completed);
+
+        $job = new ValidateCrewTaskJob(
+            crewExecutionId: $execution->id,
+            taskExecutionId: $task->id,
+            teamId: $this->team->id,
+        );
+
+        /** @var QueueJob&MockInterface $queueJob */
+        $queueJob = Mockery::mock(QueueJob::class);
+        $queueJob->shouldNotReceive('release');
+        $queueJob->shouldIgnoreMissing();
+        $job->setJob($queueJob);
+
+        $handled = false;
+        (new CheckKillSwitch)->handle($job, function () use (&$handled) {
+            $handled = true;
+        });
+
+        $this->assertFalse($handled);
+        $this->assertSame(CrewExecutionStatus::Paused, $execution->fresh()?->status);
+        $this->assertSame(CrewTaskStatus::Completed, $task->fresh()?->status);
+
+        app(ResumeTeamAgentsAction::class)->execute($this->team, $this->user);
+
+        Bus::assertDispatched(
+            ValidateCrewTaskJob::class,
+            fn (ValidateCrewTaskJob $j) => $j->taskExecutionId === $task->id && $j->crewExecutionId === $execution->id,
+        );
     }
 
     public function test_jobs_run_again_after_the_halt_is_resumed(): void
