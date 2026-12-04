@@ -161,6 +161,8 @@ class TeamSettingsPage extends Component
     // Data privacy — mask PII before cloud provider calls
     public bool $piiRedactionEnabled = false;
 
+    public string $toolInputScanMode = 'annotate';
+
     // API token form
     public string $tokenName = '';
 
@@ -194,6 +196,7 @@ class TeamSettingsPage extends Component
         $this->chatbotEnabled = (bool) ($settings['chatbot_enabled'] ?? false);
         $this->formatGuide = (string) ($settings['format_guide'] ?? '');
         $this->piiRedactionEnabled = (bool) ($settings['pii_redaction_enabled'] ?? config('ai_safety.pii_redaction.default', false));
+        $this->toolInputScanMode = (string) ($settings['tool_input_scan_mode'] ?? 'annotate');
 
         // Billing & limits — only meaningful in cloud builds (columns may not exist in community).
         if (Schema::hasColumn('teams', 'max_credits_per_call')) {
@@ -486,9 +489,12 @@ class TeamSettingsPage extends Component
     {
         $this->authorize('manage-team', auth()->user()->currentTeam);
 
+        $this->validate(['toolInputScanMode' => 'required|in:annotate,block,off']);
+
         $team = auth()->user()->currentTeam;
         $settings = $team->settings ?? [];
         $settings['pii_redaction_enabled'] = $this->piiRedactionEnabled;
+        $settings['tool_input_scan_mode'] = $this->toolInputScanMode;
         $team->update(['settings' => $settings]);
 
         session()->flash('message', 'Data privacy settings saved.');
