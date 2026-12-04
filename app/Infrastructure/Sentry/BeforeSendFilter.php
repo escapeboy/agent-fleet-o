@@ -72,9 +72,10 @@ final class BeforeSendFilter
         // Same two cases recorded as the base class (older classification).
         // Patterns mirror LocalAgentOutputParser::detectError(); every other
         // agent error result (error_max_turns, error_during_execution, ...)
-        // still reports.
+        // still reports. Matched on detail (Claude Code's own result text) only:
+        // the message also embeds the user-chosen agent name.
         if ($e instanceof LocalAgentErrorResultException
-            && preg_match('/issue with the selected model|usage limit reached|hit your limit/i', $e->detail.' '.$msg) === 1) {
+            && preg_match('/issue with the selected model|usage limit reached|hit your limit/i', $e->detail) === 1) {
             return null;
         }
 

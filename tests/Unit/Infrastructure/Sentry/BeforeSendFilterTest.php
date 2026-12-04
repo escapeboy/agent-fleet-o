@@ -139,6 +139,17 @@ class BeforeSendFilterTest extends TestCase
         $this->assertSame($event, BeforeSendFilter::filter($event, $hint));
     }
 
+    public function test_keeps_local_agent_error_when_only_agent_name_matches_pattern(): void
+    {
+        [$event, $hint] = $this->eventFor(new LocalAgentErrorResultException(
+            'Hit Your Limit Bot',
+            'error_max_turns',
+            'Reached maximum number of turns',
+        ));
+
+        $this->assertSame($event, BeforeSendFilter::filter($event, $hint));
+    }
+
     public function test_keeps_plain_runtime_exception_with_selected_model_text(): void
     {
         [$event, $hint] = $this->eventFor(new RuntimeException('issue with the selected model'));
