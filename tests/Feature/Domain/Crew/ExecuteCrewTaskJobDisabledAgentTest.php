@@ -3,7 +3,6 @@
 namespace Tests\Feature\Domain\Crew;
 
 use App\Domain\Agent\Actions\ExecuteAgentAction;
-use App\Domain\Agent\Enums\AgentStatus;
 use App\Domain\Agent\Models\Agent;
 use App\Domain\Agent\Models\AgentExecution;
 use App\Domain\Crew\Enums\CrewExecutionStatus;
@@ -45,9 +44,8 @@ class ExecuteCrewTaskJobDisabledAgentTest extends TestCase
             'settings' => [],
         ]);
 
-        $this->agent = Agent::factory()->create([
+        $this->agent = Agent::factory()->disabled()->create([
             'team_id' => $this->team->id,
-            'status' => AgentStatus::Disabled,
         ]);
         $this->crew = Crew::factory()->create([
             'team_id' => $this->team->id,

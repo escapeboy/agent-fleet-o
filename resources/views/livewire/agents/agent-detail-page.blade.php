@@ -528,7 +528,7 @@
                     This agent is disabled: new runs are refused.
                 </div>
             @endif
-            <p class="text-xs text-gray-500">Disabling refuses new runs of this agent started from the API, MCP, workflows, schedules or as a crew task worker. Crew coordinator and QA steps and chatbot replies are not blocked yet. Runs already in progress finish. Enable it to run again.</p>
+            <p class="text-xs text-gray-500">Disabling refuses new runs of this agent started from the API, MCP, workflows, schedules or as a crew task worker. Crew coordinator and QA steps and streamed chatbot replies are not blocked yet. Runs already in progress finish. Enable it to run again.</p>
         </div>
 
         {{-- Stats --}}

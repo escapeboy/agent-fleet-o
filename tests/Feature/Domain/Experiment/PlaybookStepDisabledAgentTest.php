@@ -58,14 +58,8 @@ class PlaybookStepDisabledAgentTest extends TestCase
             'description' => 'Test balance',
         ]);
 
-        $agent = Agent::withoutGlobalScopes()->create([
+        $agent = Agent::factory()->disabled()->create([
             'team_id' => $this->team->id,
-            'name' => 'Disabled Agent',
-            'slug' => 'disabled-agent',
-            'role' => 'assistant',
-            'goal' => 'Test',
-            'backstory' => 'Test',
-            'status' => 'disabled',
             'provider' => 'openai',
             'model' => 'gpt-4o-mini',
         ]);

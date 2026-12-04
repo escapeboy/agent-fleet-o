@@ -52,18 +52,9 @@ class ExecuteAgentDisabledTest extends TestCase
             'description' => 'Test credit',
         ]);
 
-        $response = new AiResponseDTO(
-            content: 'ok',
-            parsedOutput: null,
-            usage: new AiUsageDTO(promptTokens: 1, completionTokens: 1, costCredits: 0),
-            provider: 'anthropic',
-            model: 'claude-sonnet-4-5',
-            latencyMs: 10,
-        );
-
         /** @var MockInterface&AiGatewayInterface $gateway */
         $gateway = Mockery::mock(AiGatewayInterface::class);
-        $gateway->shouldReceive('stream')->andReturn($response)->byDefault();
+        $gateway->shouldReceive('stream')->andReturn($this->okResponse())->byDefault();
         $gateway->shouldReceive('estimateCost')->andReturn(0)->byDefault();
         $this->gateway = $gateway;
         $this->app->instance(AiGatewayInterface::class, $gateway);
@@ -79,20 +70,12 @@ class ExecuteAgentDisabledTest extends TestCase
 
         $this->assertNull($result['output']);
         $this->assertSame('failed', $result['execution']->status);
-        $this->assertStringContainsString('Agent is disabled', (string) $result['execution']->error_message);
         $this->assertSame(ExecuteAgentAction::DISABLED_ERROR, $result['execution']->error_message);
     }
 
     public function test_re_enabled_agent_is_no_longer_refused(): void
     {
-        $this->gateway->shouldReceive('complete')->andReturn(new AiResponseDTO(
-            content: 'ok',
-            parsedOutput: null,
-            usage: new AiUsageDTO(promptTokens: 1, completionTokens: 1, costCredits: 0),
-            provider: 'anthropic',
-            model: 'claude-sonnet-4-5',
-            latencyMs: 10,
-        ));
+        $this->gateway->shouldReceive('complete')->andReturn($this->okResponse());
 
         $agent = $this->makeAgent(AgentStatus::Disabled);
         $this->assertStringContainsString(
@@ -108,18 +91,23 @@ class ExecuteAgentDisabledTest extends TestCase
 
     public function test_degraded_agent_is_not_refused(): void
     {
-        $this->gateway->shouldReceive('complete')->andReturn(new AiResponseDTO(
+        $this->gateway->shouldReceive('complete')->andReturn($this->okResponse());
+
+        $result = $this->runAgent($this->makeAgent(AgentStatus::Degraded));
+
+        $this->assertStringNotContainsString('Agent is disabled', (string) ($result['execution']->error_message ?? ''));
+    }
+
+    private function okResponse(): AiResponseDTO
+    {
+        return new AiResponseDTO(
             content: 'ok',
             parsedOutput: null,
             usage: new AiUsageDTO(promptTokens: 1, completionTokens: 1, costCredits: 0),
             provider: 'anthropic',
             model: 'claude-sonnet-4-5',
             latencyMs: 10,
-        ));
-
-        $result = $this->runAgent($this->makeAgent(AgentStatus::Degraded));
-
-        $this->assertStringNotContainsString('Agent is disabled', (string) ($result['execution']->error_message ?? ''));
+        );
     }
 
     private function makeAgent(AgentStatus $status): Agent

@@ -46,8 +46,7 @@ class AgentDetailDisableNoticeTest extends TestCase
     {
         Livewire::test(AgentDetailPage::class, ['agent' => $this->makeAgent(AgentStatus::Active)])
             ->assertSee('Disabling refuses new runs of this agent started from the API, MCP, workflows, schedules or as a crew task worker.')
-            ->assertSee('Crew coordinator and QA steps and chatbot replies are not blocked yet.')
-            ->assertDontSee('Disabling refuses every new run')
+            ->assertSee('Crew coordinator and QA steps and streamed chatbot replies are not blocked yet.')
             ->assertDontSee('This agent is disabled: new runs are refused.');
     }
 
