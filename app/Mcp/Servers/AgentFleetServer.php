@@ -589,6 +589,7 @@ use App\Mcp\Tools\System\SystemDiscoveryGetTool;
 use App\Mcp\Tools\System\SystemHealthTool;
 use App\Mcp\Tools\System\SystemRecentErrorsTool;
 use App\Mcp\Tools\System\SystemVersionCheckTool;
+use App\Mcp\Tools\System\TeamHaltTool;
 use App\Mcp\Tools\Telegram\TelegramBotTool;
 use App\Mcp\Tools\Testing\TestSuiteGetTool;
 use App\Mcp\Tools\Testing\TestSuiteListTool;
@@ -1495,6 +1496,7 @@ class AgentFleetServer extends Server
         GlobalSettingsUpdateTool::class,
         BlacklistManageTool::class,
         SecurityPolicyManageTool::class,
+        TeamHaltTool::class,
         InspectDiffCommentsTool::class,
         LangfuseConfigTool::class,
         MetricsAggregationsTool::class,
