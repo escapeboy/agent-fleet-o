@@ -509,6 +509,7 @@
                     @click="active = !active"
                     wire:loading.attr="disabled"
                     title="Disabling refuses new runs of this agent. See the note below for what it covers."
+                    aria-describedby="agent-disable-note"
                     :class="active ? 'border-red-300 text-red-700 hover:bg-red-50' : 'border-green-300 text-green-700 hover:bg-green-50'"
                     class="rounded-lg border px-3 py-1.5 text-sm font-medium">
                     <span wire:loading wire:target="toggleStatus"><i class="fa-solid fa-spinner fa-spin text-xs"></i></span>
@@ -521,14 +522,14 @@
         </div>
 
         {{-- What disabling does (enforced server-side in ExecuteAgentAction) --}}
-        <div class="mb-6 -mt-2">
+        <div class="mb-6 -mt-2" aria-live="polite">
             @if($agent->status === \App\Domain\Agent\Enums\AgentStatus::Disabled)
                 <div class="mb-2 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-                    <i class="fa-solid fa-circle-pause text-xs"></i>
+                    <i class="fa-solid fa-circle-pause text-xs" aria-hidden="true"></i>
                     This agent is disabled: new runs are refused.
                 </div>
             @endif
-            <p class="text-xs text-gray-500">Disabling refuses new runs of this agent started from the API, MCP, workflows, schedules or as a crew task worker. Crew coordinator and QA steps and streamed chatbot replies are not blocked yet. Runs already in progress finish. Enable it to run again.</p>
+            <p id="agent-disable-note" class="text-xs text-gray-500">Disabling refuses new runs of this agent started from the API, MCP, workflows, schedules or as a crew task worker. Crew coordinator and QA steps and streamed chatbot replies are not blocked yet. Runs already in progress finish. Enable it to run again.</p>
         </div>
 
         {{-- Stats --}}
