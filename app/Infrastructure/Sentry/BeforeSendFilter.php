@@ -3,6 +3,9 @@
 namespace App\Infrastructure\Sentry;
 
 use App\Domain\Shared\Exceptions\AiAccessUnavailableException;
+use App\Infrastructure\AI\Exceptions\LocalAgentErrorResultException;
+use App\Infrastructure\AI\Exceptions\LocalAgentModelUnavailableException;
+use App\Infrastructure\AI\Exceptions\LocalAgentRateLimitException;
 use ErrorException;
 use Illuminate\Database\QueryException;
 use Illuminate\Queue\MaxAttemptsExceededException;
@@ -54,6 +57,25 @@ final class BeforeSendFilter
         // workers (#938/#880/#881). before_send is the only hook that reliably
         // wins against that path. Expected backpressure, not a defect.
         if ($e instanceof AiAccessUnavailableException) {
+            return null;
+        }
+
+        // Claude Code local agent reported an unavailable model or a reached
+        // usage limit. LocalAgentGateway::assertNoAgentError() throws these; the
+        // run already shows the error to the user and the gateway logs a
+        // warning, but Sentry's queue integration captures them on a path that
+        // skips dontReport(). Agent setup / usage problem, not a FleetQ defect.
+        if ($e instanceof LocalAgentModelUnavailableException || $e instanceof LocalAgentRateLimitException) {
+            return null;
+        }
+
+        // Same two cases recorded as the base class (older classification).
+        // Patterns mirror LocalAgentOutputParser::detectError(); every other
+        // agent error result (error_max_turns, error_during_execution, ...)
+        // still reports. Matched on detail (Claude Code's own result text) only:
+        // the message also embeds the user-chosen agent name.
+        if ($e instanceof LocalAgentErrorResultException
+            && preg_match('/issue with the selected model|usage limit reached|hit your limit/i', $e->detail) === 1) {
             return null;
         }
 
