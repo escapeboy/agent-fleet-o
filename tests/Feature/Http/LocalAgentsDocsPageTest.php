@@ -1,0 +1,91 @@
+<?php
+
+namespace Tests\Feature\Http;
+
+use App\Domain\Agent\DTOs\CommandRule;
+use App\Http\Controllers\DocsController;
+use Tests\TestCase;
+
+/**
+ * Covers the public /docs/local-agents reference page.
+ */
+class LocalAgentsDocsPageTest extends TestCase
+{
+    // No RefreshDatabase — every page under test is a pure render.
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->withoutVite();
+    }
+
+    public function test_local_agents_docs_page_renders_key_sections(): void
+    {
+        $response = $this->get('/docs/local-agents');
+
+        $response->assertOk();
+        $response->assertSee('How Claude Code is controlled');
+        $response->assertSee('--permission-mode dontAsk', false);
+        $response->assertSee('Bash(sudo:*)', false);
+        $response->assertSee('Approvals for refused tool calls');
+        $response->assertSee('claude_code_permission');
+        $response->assertSee('Shell command rules');
+        $response->assertSee('Codex');
+        $response->assertSee('codex exec --json --full-auto', false);
+        $response->assertSee('Troubleshooting');
+        $response->assertSee('Claude Code rejected the selected model');
+    }
+
+    public function test_troubleshooting_lists_every_configured_claude_code_model(): void
+    {
+        $models = config('llm_providers.claude-code.models');
+        $this->assertIsArray($models);
+        $this->assertNotEmpty($models);
+
+        $response = $this->get('/docs/local-agents');
+        $response->assertOk();
+
+        foreach ($models as $key => $model) {
+            $response->assertSee((string) $key, false);
+            $response->assertSee($model['label']);
+        }
+    }
+
+    public function test_command_rules_section_shows_defaults_and_not_enforced_notice(): void
+    {
+        $response = $this->get('/docs/local-agents');
+        $response->assertOk();
+
+        foreach (CommandRule::defaults() as $rule) {
+            $response->assertSee($rule->toLine());
+        }
+
+        $response->assertSee('not yet enforced');
+    }
+
+    public function test_page_is_registered_and_linked(): void
+    {
+        $this->assertContains('local-agents', DocsController::PAGES);
+
+        $href = 'href="'.route('docs.show', 'local-agents').'"';
+
+        $this->get('/docs/agents')->assertOk()->assertSee($href, false);
+        $this->get('/docs/mcp-server')->assertOk()->assertSee($href, false);
+
+        $html = $this->get('/docs/local-agents')->assertOk()->getContent();
+        $this->assertIsString($html);
+        $this->assertMatchesRegularExpression(
+            '#<a href="'.preg_quote(route('docs.show', 'local-agents'), '#').'"\s+class="[^"]*bg-primary-50[^"]*"#',
+            $html,
+        );
+    }
+
+    public function test_sitemap_includes_local_agents_docs(): void
+    {
+        $response = $this->get('/sitemap.xml');
+
+        $response->assertOk();
+        $response->assertSee(url('/docs/local-agents'), false);
+    }
+}
