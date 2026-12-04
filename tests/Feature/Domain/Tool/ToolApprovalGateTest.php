@@ -26,6 +26,7 @@ use App\Livewire\Approvals\ApprovalInboxPage;
 use App\Models\User;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
@@ -144,7 +145,7 @@ class ToolApprovalGateTest extends TestCase
         $this->assertSame(['todos' => $this->todos()], $proposal->payload['arguments']);
         $this->assertSame($this->agent->id, $proposal->payload['agent_id']);
         $this->assertSame('deny', $proposal->payload['timeout_action']);
-        $this->assertTrue($proposal->expires_at->between(now()->addMinutes(44), now()->addMinutes(46)));
+        $this->assertTrue(Carbon::parse($proposal->expires_at)->between(now()->addMinutes(44), now()->addMinutes(46)));
     }
 
     public function test_tool_description_tells_the_model_approval_is_required(): void
@@ -334,7 +335,7 @@ class ToolApprovalGateTest extends TestCase
         $proposal = ActionProposal::sole();
         $this->assertSame(['first' => 'a', 'second' => 'b'], $proposal->payload['arguments']);
         $this->assertSame((string) $toolModel->id, $proposal->target_id);
-        $this->assertTrue($proposal->expires_at->between(now()->addMinutes(29), now()->addMinutes(31)), 'default window is 30 minutes');
+        $this->assertTrue(Carbon::parse($proposal->expires_at)->between(now()->addMinutes(29), now()->addMinutes(31)), 'default window is 30 minutes');
 
         $out = ToolApprovalGate::withBypass('pair_tool', $this->agent->id, fn () => $gated->handle(first: 'a', second: 'b'));
         $this->assertSame('ran a b', $out);
@@ -496,7 +497,101 @@ class ToolApprovalGateTest extends TestCase
     }
 
     /**
-     * @param  array<string, mixed>  $overrides
+     * @param  array<int, array<string, mixed>>  $conditions
+     */
+    private function attachConditionalPlanTool(array $conditions, string $mode = 'auto'): Tool
+    {
+        $tool = $this->attachPlanTool(mode: $mode);
+        $this->agent->tools()->updateExistingPivot($tool->id, ['approval_conditions' => $conditions]);
+
+        return $tool;
+    }
+
+    private function deployTodos(): string
+    {
+        return json_encode([['content' => 'deploy to prod', 'status' => 'pending']]);
+    }
+
+    public function test_auto_tool_with_condition_asks_only_when_argument_matches(): void
+    {
+        $this->attachConditionalPlanTool([
+            ['arg' => 'todos', 'op' => 'contains', 'value' => 'deploy', 'action' => 'require_approval', 'reason' => 'Deploys need a human'],
+        ]);
+        $tool = $this->updatePlanTool();
+
+        $this->assertStringContainsString('Some calls need human approval', $tool->description());
+
+        $plain = (string) $tool->handle(todos: $this->todos());
+        $this->assertStringContainsString('[ ] ship it', $plain);
+        $this->assertSame(0, ActionProposal::count());
+
+        $held = (string) $tool->handle(todos: $this->deployTodos());
+        $proposal = ActionProposal::sole();
+        $this->assertStringContainsString('waiting for human approval', $held);
+        $this->assertStringContainsString($proposal->id, $held);
+        $this->assertStringNotContainsString('[ ] deploy to prod', $held);
+        $this->assertSame(ActionProposalStatus::Pending, $proposal->status);
+        $this->assertSame(ToolApprovalGate::SOURCE_CONDITION, $proposal->payload['source']);
+        $this->assertSame(['arg' => 'todos', 'op' => 'contains'], $proposal->payload['condition']);
+        $this->assertSame(['todos' => $this->deployTodos()], $proposal->payload['arguments']);
+        $this->assertStringContainsString('Deploys need a human', $proposal->summary);
+    }
+
+    public function test_condition_held_call_is_replayed_once_after_approval(): void
+    {
+        $this->attachConditionalPlanTool([
+            ['arg' => 'todos', 'op' => 'contains', 'value' => 'deploy', 'action' => 'require_approval'],
+        ]);
+        $this->updatePlanTool()->handle(todos: $this->deployTodos());
+
+        $proposal = $this->approveAndRun(ActionProposal::sole());
+
+        $this->assertSame(ActionProposalStatus::Executed, $proposal->status, (string) $proposal->execution_error);
+        $this->assertStringContainsString('[ ] deploy to prod', json_encode($proposal->execution_result));
+        $this->assertSame(1, ActionProposal::count(), 'the replay must not raise a second proposal');
+        $this->assertFalse(app()->bound(ToolApprovalGate::BYPASS_BINDING));
+    }
+
+    public function test_condition_with_block_action_refuses_without_proposal(): void
+    {
+        $this->attachConditionalPlanTool([
+            ['arg' => 'todos', 'op' => 'contains', 'value' => 'deploy', 'action' => 'block', 'reason' => 'No deploys from agents'],
+        ]);
+
+        $result = (string) $this->updatePlanTool()->handle(todos: $this->deployTodos());
+
+        $this->assertStringContainsString('refused by an approval rule', $result);
+        $this->assertStringContainsString('No deploys from agents', $result);
+        $this->assertStringNotContainsString('[ ] deploy to prod', $result);
+        $this->assertSame(0, ActionProposal::count());
+    }
+
+    public function test_ask_mode_ignores_conditions_and_always_asks(): void
+    {
+        $this->attachConditionalPlanTool([
+            ['arg' => 'todos', 'op' => 'contains', 'value' => 'deploy', 'action' => 'block'],
+        ], mode: 'ask');
+        $tool = $this->updatePlanTool();
+
+        $this->assertStringNotContainsString('Some calls need human approval', $tool->description());
+
+        $result = (string) $tool->handle(todos: $this->todos());
+        $this->assertStringContainsString('waiting for human approval', $result);
+        $this->assertSame(ToolApprovalGate::CONSUMER_ASK, ActionProposal::sole()->payload['source']);
+    }
+
+    public function test_auto_mode_without_conditions_is_unchanged(): void
+    {
+        $this->attachConditionalPlanTool([]);
+        $tool = $this->updatePlanTool();
+
+        $this->assertStringNotContainsString('approval', strtolower($tool->description()));
+        $this->assertStringContainsString('[ ] deploy to prod', (string) $tool->handle(todos: $this->deployTodos()));
+        $this->assertSame(0, ActionProposal::count());
+    }
+
+    /**
+     * @param  array<model-property<ActionProposal>, mixed>  $overrides
      */
     private function heldProposal(string $timeoutAction, array $overrides = []): ActionProposal
     {

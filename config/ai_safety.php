@@ -157,6 +157,33 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Tool Input Scan (secrets / personal data in tool-call arguments)
+    |--------------------------------------------------------------------------
+    |
+    | When enabled, the arguments of every tool call built from a Tool row are
+    | scanned before the tool runs (and before an approval request stores them).
+    | Agent-as-tool, workflow-as-tool and local agents are not covered.
+    |
+    | Per-team switch: teams.settings['tool_input_scan_mode'] =
+    |   'annotate' (default) — the call runs unchanged, the hit is recorded
+    |   'block'              — the tool does not run, the model gets a notice
+    |   'off'                — no scan
+    | Every hit is recorded as an audit entry
+    | (tool_input.sensitive_data_detected) without the matched value.
+    |
+    */
+    'tool_input_scan' => [
+        'enabled' => env('AI_TOOL_INPUT_SCAN_ENABLED', false),
+        // pii matches emails, IBANs and card numbers; tools that legitimately
+        // send email addresses will be flagged too.
+        'scanners' => ['secrets', 'pii'],
+        'scanner_options' => [],
+        // Window size for scanning; longer values are scanned in overlapping windows.
+        'max_scan_chars' => (int) env('AI_TOOL_INPUT_SCAN_MAX_CHARS', 200000),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Redact Secrets Before Persist
     |--------------------------------------------------------------------------
     |

@@ -25,6 +25,7 @@ use App\Domain\Tool\Services\SemanticToolSelector;
 use App\Domain\Tool\Services\ToolApprovalGate;
 use App\Domain\Tool\Services\ToolErrorGuard;
 use App\Domain\Tool\Services\ToolFederationResolver;
+use App\Domain\Tool\Services\ToolInputGuard;
 use App\Domain\Tool\Services\ToolOutputGuard;
 use App\Domain\Tool\Services\ToolProgramContext;
 use App\Domain\Tool\Services\ToolRagSelector;
@@ -413,11 +414,33 @@ class ResolveAgentToolsAction
                 );
 
                 $programContext?->exclude(array_map(fn ($t) => $t->name(), $translated));
+            } elseif (in_array($this->pivotApprovalMode($tool), [null, ToolApprovalMode::Auto->value], true)
+                && is_array($conditions = $tool->pivot->approval_conditions ?? null)
+                && $conditions !== []) {
+                // approval_mode=auto with argument conditions: only calls whose
+                // arguments match a rule are held for approval (or refused). The
+                // batch path cannot evaluate them, so these tools are excluded too.
+                $translated = app(ToolApprovalGate::class)->wrapConditional(
+                    $translated,
+                    $agent,
+                    $tool,
+                    array_values($conditions),
+                    $tool->pivot->approval_timeout_minutes ?? null,
+                    $tool->pivot->approval_timeout_action ?? null,
+                    $replayContext,
+                );
+
+                $programContext?->exclude(array_map(fn ($t) => $t->name(), $translated));
             }
 
             // Tool results reach the model without passing the gateway classifier;
             // scan them for indirect prompt injection (ai_safety.tool_output_scan).
             $translated = app(ToolOutputGuard::class)->wrap($translated, $agent, $tool);
+
+            // Outermost wrapper on purpose: arguments are checked for secrets and
+            // personal data (ai_safety.tool_input_scan) before ToolApprovalGate
+            // stores them in an approval request and before MCP/HTTP execution.
+            $translated = app(ToolInputGuard::class)->wrap($translated, $agent, $tool);
 
             $prismTools = array_merge($prismTools, $translated);
         }
