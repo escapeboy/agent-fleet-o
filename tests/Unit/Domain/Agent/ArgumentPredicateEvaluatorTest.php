@@ -109,6 +109,24 @@ class ArgumentPredicateEvaluatorTest extends TestCase
         $this->assertSame('block', $match['action']);
     }
 
+    public function test_domain_not_in_matches_external_recipient(): void
+    {
+        $rule = fn (mixed $allowed): array => [['arg' => 'to', 'op' => 'domain_not_in', 'value' => $allowed]];
+
+        $this->assertNotNull($this->evaluator->evaluate($rule(['example.com']), ['to' => 'bob@evil.io']));
+        $this->assertNull($this->evaluator->evaluate($rule(['example.com']), ['to' => 'a@example.com']));
+        $this->assertNull($this->evaluator->evaluate($rule(['example.com']), ['to' => 'a@sales.example.com']));
+        $this->assertNotNull($this->evaluator->evaluate($rule(['example.com']), ['to' => 'Ann <ann@Example.COM>, x@evil.io']));
+        $this->assertNull($this->evaluator->evaluate($rule(['@Example.com']), ['to' => 'Ann <ann@Example.COM>; b@example.com']));
+        $this->assertNull($this->evaluator->evaluate($rule('example.com'), ['to' => 'a@notexample.com.example.com']));
+        $this->assertNotNull($this->evaluator->evaluate($rule('example.com'), ['to' => 'a@notexample.com']));
+        $this->assertNotNull($this->evaluator->evaluate($rule(['example.com']), ['to' => ['a@example.com', 'c@other.org']]));
+        $this->assertNull($this->evaluator->evaluate($rule(['example.com']), ['to' => ['a@example.com', 'b@x.example.com']]));
+        $this->assertNull($this->evaluator->evaluate($rule(['example.com']), ['to' => 'no address here']), 'no address → no match');
+        $this->assertNull($this->evaluator->evaluate($rule([]), ['to' => 'bob@evil.io']), 'empty allowlist → no match');
+        $this->assertNull($this->evaluator->evaluate($rule(42), ['to' => 'bob@evil.io']), 'invalid allowlist → no match');
+    }
+
     public function test_first_matching_predicate_wins(): void
     {
         $predicates = [
