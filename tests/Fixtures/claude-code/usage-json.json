@@ -1,0 +1,1 @@
+{"type":"result","subtype":"success","is_error":false,"duration_ms":2100,"num_turns":2,"result":"Usage answer","session_id":"sess-usage-json","total_cost_usd":0.0421,"usage":{"input_tokens":123,"output_tokens":456,"cache_read_input_tokens":7890,"cache_creation_input_tokens":321}}

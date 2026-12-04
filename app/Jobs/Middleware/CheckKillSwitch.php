@@ -3,9 +3,15 @@
 namespace App\Jobs\Middleware;
 
 use App\Domain\Crew\Enums\CrewExecutionStatus;
+use App\Domain\Crew\Enums\CrewTaskStatus;
+use App\Domain\Crew\Jobs\ExecuteCrewTaskJob;
+use App\Domain\Crew\Jobs\ValidateCrewTaskJob;
 use App\Domain\Crew\Models\CrewExecution;
+use App\Domain\Crew\Models\CrewTaskExecution;
 use App\Domain\Experiment\Enums\ExperimentStatus;
 use App\Domain\Experiment\Models\Experiment;
+use App\Domain\Shared\Actions\HaltTeamAgentsAction;
+use App\Domain\Shared\Models\Team;
 use Closure;
 use Illuminate\Support\Facades\Log;
 
@@ -38,6 +44,17 @@ class CheckKillSwitch
                 'experiment_id' => $experiment->id,
                 'job' => class_basename($job),
             ]);
+
+            return;
+        }
+
+        if (Team::isHaltedById($experiment->team_id)) {
+            Log::info('CheckKillSwitch: Team halted, releasing job back to queue', [
+                'experiment_id' => $experiment->id,
+                'team_id' => $experiment->team_id,
+                'job' => class_basename($job),
+            ]);
+            $job->release(60);
 
             return;
         }
@@ -86,6 +103,16 @@ class CheckKillSwitch
             return false;
         }
 
+        // Team emergency stop: pause the active execution, record it so resume
+        // restarts it, and skip the job (not released: crew jobs have only 1-2 attempts).
+        if (Team::isHaltedById($execution->team_id)) {
+            $this->skipCrewJobForHaltedTeam($job, $execution, $status);
+
+            Log::info('CheckKillSwitch: Team halted, skipping crew job', $context);
+
+            return false;
+        }
+
         // Paused cases are left unchanged (pending an owner decision): a paused crew
         // execution is handled by each crew job itself (ExecuteCrewTaskJob puts its
         // task back to Pending so resume dispatches it again), and releasing on a
@@ -103,5 +130,36 @@ class CheckKillSwitch
         }
 
         return true;
+    }
+
+    /**
+     * Leaves the crew so a resume can continue it without the skipped job:
+     * - a task job's Assigned task goes back to Pending (as the job itself does when
+     *   its execution is paused), else the orchestrator treats it as still in flight;
+     * - a QA job's task id is recorded so resume queues the QA job again;
+     * - coordinator and planning jobs are dispatched again by the crew resume.
+     */
+    private function skipCrewJobForHaltedTeam(object $job, CrewExecution $execution, ?CrewExecutionStatus $status): void
+    {
+        $teamId = (string) $execution->team_id;
+
+        if ($status?->isActive()) {
+            $execution->update(['status' => CrewExecutionStatus::Paused]);
+            HaltTeamAgentsAction::recordPausedCrewExecution($teamId, (string) $execution->id);
+        }
+
+        if ($job instanceof ExecuteCrewTaskJob) {
+            CrewTaskExecution::withoutGlobalScopes()
+                ->where('id', $job->taskExecutionId)
+                ->where('crew_execution_id', $execution->id)
+                ->where('status', CrewTaskStatus::Assigned->value)
+                ->update(['status' => CrewTaskStatus::Pending->value]);
+
+            return;
+        }
+
+        if ($job instanceof ValidateCrewTaskJob) {
+            HaltTeamAgentsAction::recordSkippedValidation($teamId, $job->taskExecutionId);
+        }
     }
 }
