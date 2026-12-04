@@ -5,6 +5,7 @@ namespace Tests\Feature\Infrastructure\AI;
 use App\Infrastructure\AI\DTOs\AiRequestDTO;
 use App\Infrastructure\AI\DTOs\AiResponseDTO;
 use App\Infrastructure\AI\Exceptions\LocalAgentErrorResultException;
+use App\Infrastructure\AI\Exceptions\LocalAgentModelUnavailableException;
 use App\Infrastructure\AI\Exceptions\LocalAgentRateLimitException;
 use App\Infrastructure\AI\Gateways\LocalAgentGateway;
 use App\Infrastructure\AI\Services\LocalAgentDiscovery;
@@ -100,6 +101,27 @@ class LocalAgentGatewayErrorResultTest extends ApiTestCase
             $this->assertStringContainsString('2026-01-01T00:00:00', $e->getMessage());
             $this->assertSame(0, $e->secondsUntilReset());
         }
+    }
+
+    public function test_model_unavailable_result_throws_model_unavailable_exception(): void
+    {
+        try {
+            $this->runBridge(['success' => true, 'output' => $this->fixture('model-unavailable.json'), 'execution_time_ms' => 5]);
+            $this->fail('Expected LocalAgentModelUnavailableException');
+        } catch (LocalAgentModelUnavailableException $e) {
+            $this->assertInstanceOf(LocalAgentErrorResultException::class, $e);
+            $this->assertSame('claude-sonnet-4-5', $e->model);
+            $this->assertStringContainsString("Local agent 'Claude Code' cannot use the model 'claude-sonnet-4-5'", $e->getMessage());
+            $this->assertStringContainsString("'sonnet', 'opus' or 'haiku'", $e->getMessage());
+            $this->assertStringContainsString('issue with the selected model', $e->getMessage());
+        }
+    }
+
+    public function test_model_unavailable_exception_without_model_names_selected_model(): void
+    {
+        $e = new LocalAgentModelUnavailableException('Claude Code', 'success', 'detail', null);
+
+        $this->assertStringContainsString('cannot use the selected model:', $e->getMessage());
     }
 
     public function test_exit_one_recovery_does_not_swallow_error_result(): void
