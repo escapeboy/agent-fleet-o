@@ -12,6 +12,7 @@ use App\Infrastructure\AI\DTOs\AiRequestDTO;
 use App\Infrastructure\AI\DTOs\AiResponseDTO;
 use App\Infrastructure\AI\DTOs\AiUsageDTO;
 use App\Infrastructure\AI\Exceptions\LocalAgentErrorResultException;
+use App\Infrastructure\AI\Exceptions\LocalAgentModelUnavailableException;
 use App\Infrastructure\AI\Exceptions\LocalAgentRateLimitException;
 use App\Infrastructure\AI\Exceptions\VpsLocalAgentException;
 use App\Infrastructure\AI\Services\AgentToolAllowlistContext;
@@ -271,7 +272,7 @@ class LocalAgentGateway implements AiGatewayInterface
                     'stdout_length' => strlen($stdout),
                 ]);
 
-                $this->assertNoAgentError($agentKey, $this->discovery->agentConfig($agentKey) ?? [], $stdout);
+                $this->assertNoAgentError($agentKey, $this->discovery->agentConfig($agentKey) ?? [], $stdout, $request->model);
 
                 try {
                     $parsed = LocalAgentOutputParser::parseOutput($agentKey, $stdout);
@@ -302,7 +303,7 @@ class LocalAgentGateway implements AiGatewayInterface
         }
 
         $output = $process->getOutput();
-        $this->assertNoAgentError($agentKey, $this->discovery->agentConfig($agentKey) ?? [], $output);
+        $this->assertNoAgentError($agentKey, $this->discovery->agentConfig($agentKey) ?? [], $output, $request->model);
         $parsed = LocalAgentOutputParser::parseOutput($agentKey, $output);
 
         if ($agentKey === 'claude-code') {
@@ -326,11 +327,13 @@ class LocalAgentGateway implements AiGatewayInterface
     /**
      * Throw when a Claude Code result reports an error (is_error, an error_*
      * subtype or a reached usage limit), so the error text is never returned
-     * as the agent's answer. Other agents are not checked.
+     * as the agent's answer. An unavailable model throws
+     * LocalAgentModelUnavailableException naming $model. Other agents are not
+     * checked.
      *
      * @param  array<string, mixed>  $config
      */
-    private function assertNoAgentError(string $agentKey, array $config, string $output): void
+    private function assertNoAgentError(string $agentKey, array $config, string $output, ?string $model = null): void
     {
         if (! str_starts_with($agentKey, 'claude-code')) {
             return;
@@ -353,6 +356,15 @@ class LocalAgentGateway implements AiGatewayInterface
             ]);
 
             throw new LocalAgentRateLimitException($name, $error['subtype'], $error['message'], $resetsAt, $error['rate_limit_type']);
+        }
+
+        if ($error['model_unavailable']) {
+            Log::warning("LocalAgentGateway: {$agentKey} cannot use the selected model", [
+                'agent_key' => $agentKey,
+                'model' => $model,
+            ]);
+
+            throw new LocalAgentModelUnavailableException($name, $error['subtype'], $error['message'], $model);
         }
 
         throw new LocalAgentErrorResultException($name, $error['subtype'], $error['message']);
@@ -667,7 +679,7 @@ class LocalAgentGateway implements AiGatewayInterface
                 $this->maybeIngestTranscript($stdout, $request, 'claude-code-vps');
             }
 
-            $this->assertNoAgentError($agentKey, $config, $stdout);
+            $this->assertNoAgentError($agentKey, $config, $stdout, $request->model);
 
             return new AiResponseDTO(
                 content: $parsed['content'],
@@ -1118,7 +1130,7 @@ class LocalAgentGateway implements AiGatewayInterface
                     'stderr' => substr($stderr, 0, 500),
                 ]);
 
-                $this->assertNoAgentError($agentKey, $config, $stdout);
+                $this->assertNoAgentError($agentKey, $config, $stdout, $request->model);
 
                 try {
                     $parsed = LocalAgentOutputParser::parseOutput($agentKey, $stdout);
@@ -1165,7 +1177,7 @@ class LocalAgentGateway implements AiGatewayInterface
 
         $this->maybeIngestTranscript($output, $request, 'bridge_agent');
 
-        $this->assertNoAgentError($agentKey, $config, $output);
+        $this->assertNoAgentError($agentKey, $config, $output, $request->model);
 
         $parsed = LocalAgentOutputParser::parseOutput($agentKey, $output);
 
@@ -1325,7 +1337,7 @@ class LocalAgentGateway implements AiGatewayInterface
             ]);
 
             if ($fullOutput !== '') {
-                $this->assertNoAgentError($agentKey, $config, $fullOutput);
+                $this->assertNoAgentError($agentKey, $config, $fullOutput, $request->model);
                 $parsed = LocalAgentOutputParser::parseOutput($agentKey, $fullOutput);
                 if ($parsed['content'] !== '') {
                     return new AiResponseDTO(
@@ -1369,7 +1381,7 @@ class LocalAgentGateway implements AiGatewayInterface
                     'output_length' => strlen($recoveryOutput),
                 ]);
 
-                $this->assertNoAgentError($agentKey, $config, $recoveryOutput);
+                $this->assertNoAgentError($agentKey, $config, $recoveryOutput, $request->model);
 
                 try {
                     $parsed = LocalAgentOutputParser::parseOutput($agentKey, $recoveryOutput);
@@ -1414,7 +1426,7 @@ class LocalAgentGateway implements AiGatewayInterface
 
         $this->maybeIngestTranscript($finalOutput, $request, 'bridge_agent');
 
-        $this->assertNoAgentError($agentKey, $config, $finalOutput);
+        $this->assertNoAgentError($agentKey, $config, $finalOutput, $request->model);
 
         $parsed = LocalAgentOutputParser::parseOutput($agentKey, $finalOutput);
 

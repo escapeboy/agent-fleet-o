@@ -115,9 +115,12 @@ final class LocalAgentOutputParser
      * event has is_error true or an error_* subtype. A reached usage limit is
      * flagged as rate limited (a rejected rate_limit_event, or the result text
      * says the limit was reached), with the reset epoch when it is known.
+     * A result saying "There's an issue with the selected model" (straight or
+     * curly apostrophe; only the stable part of the text is matched) is
+     * flagged as model_unavailable, unless it is rate limited.
      * Returns null when there is no result event or the result succeeded.
      *
-     * @return array{subtype: string, message: string, rate_limited: bool, resets_at: ?int, rate_limit_type: ?string}|null
+     * @return array{subtype: string, message: string, rate_limited: bool, resets_at: ?int, rate_limit_type: ?string, model_unavailable: bool}|null
      */
     public static function detectError(string $rawOutput): ?array
     {
@@ -175,12 +178,16 @@ final class LocalAgentOutputParser
             $limitType = is_string($info['rateLimitType'] ?? null) ? $info['rateLimitType'] : null;
         }
 
+        $modelUnavailable = ! $rateLimited
+            && preg_match('/issue with the selected model/i', $text) === 1;
+
         return [
             'subtype' => $subtype !== '' ? $subtype : 'error',
             'message' => $text !== '' ? $text : ($subtype !== '' ? $subtype : 'error'),
             'rate_limited' => $rateLimited,
             'resets_at' => $resetsAt,
             'rate_limit_type' => $limitType,
+            'model_unavailable' => $modelUnavailable,
         ];
     }
 

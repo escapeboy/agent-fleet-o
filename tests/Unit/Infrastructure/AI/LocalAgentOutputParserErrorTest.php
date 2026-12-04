@@ -39,6 +39,7 @@ class LocalAgentOutputParserErrorTest extends TestCase
         $this->assertFalse($error['rate_limited']);
         $this->assertNull($error['resets_at']);
         $this->assertNull($error['rate_limit_type']);
+        $this->assertFalse($error['model_unavailable']);
     }
 
     public function test_detect_error_reports_error_max_turns_without_result_text(): void
@@ -49,6 +50,30 @@ class LocalAgentOutputParserErrorTest extends TestCase
         $this->assertSame('error_max_turns', $error['subtype']);
         $this->assertSame('error_max_turns', $error['message']);
         $this->assertFalse($error['rate_limited']);
+        $this->assertFalse($error['model_unavailable']);
+    }
+
+    public function test_detect_error_flags_model_unavailable(): void
+    {
+        $error = LocalAgentOutputParser::detectError($this->fixture('model-unavailable.json'));
+
+        $this->assertNotNull($error);
+        $this->assertTrue($error['model_unavailable']);
+        $this->assertFalse($error['rate_limited']);
+        $this->assertSame(
+            "There's an issue with the selected model (claude-sonnet-4-5). It may not exist or you may not have access to it. Run --model to pick a different model.",
+            $error['message'],
+        );
+    }
+
+    public function test_detect_error_flags_model_unavailable_with_curly_apostrophe(): void
+    {
+        $error = LocalAgentOutputParser::detectError(
+            '{"type":"result","subtype":"success","is_error":true,"result":"There’s an issue with the selected model (x)."}',
+        );
+
+        $this->assertNotNull($error);
+        $this->assertTrue($error['model_unavailable']);
     }
 
     public function test_detect_error_reports_error_subtype_even_without_is_error_flag(): void

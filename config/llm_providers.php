@@ -146,6 +146,9 @@ return [
             'claude-sonnet-4-5' => ['label' => 'Claude Sonnet 4.5', 'input_cost' => 0, 'output_cost' => 0],
             'claude-opus-4-6' => ['label' => 'Claude Opus 4.6', 'input_cost' => 0, 'output_cost' => 0],
             'claude-haiku-4-5' => ['label' => 'Claude Haiku 4.5', 'input_cost' => 0, 'output_cost' => 0],
+            'sonnet' => ['label' => 'Claude Sonnet (latest)', 'input_cost' => 0, 'output_cost' => 0],
+            'opus' => ['label' => 'Claude Opus (latest)', 'input_cost' => 0, 'output_cost' => 0],
+            'haiku' => ['label' => 'Claude Haiku (latest)', 'input_cost' => 0, 'output_cost' => 0],
         ],
     ],
     'claude-code-vps' => [
@@ -157,6 +160,9 @@ return [
             'claude-sonnet-4-5' => ['label' => 'Claude Sonnet 4.5', 'input_cost' => 0, 'output_cost' => 0],
             'claude-opus-4-6' => ['label' => 'Claude Opus 4.6', 'input_cost' => 0, 'output_cost' => 0],
             'claude-haiku-4-5' => ['label' => 'Claude Haiku 4.5', 'input_cost' => 0, 'output_cost' => 0],
+            'sonnet' => ['label' => 'Claude Sonnet (latest)', 'input_cost' => 0, 'output_cost' => 0],
+            'opus' => ['label' => 'Claude Opus (latest)', 'input_cost' => 0, 'output_cost' => 0],
+            'haiku' => ['label' => 'Claude Haiku (latest)', 'input_cost' => 0, 'output_cost' => 0],
         ],
     ],
     'gemini-cli' => [
