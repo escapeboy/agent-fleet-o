@@ -54,13 +54,26 @@
                 @endif
             </div>
 
-            @if($execution->status->isActive())
-                <button wire:click="terminateExecution"
-                    wire:confirm="Are you sure you want to terminate this execution?"
-                    class="rounded bg-red-100 px-3 py-1 text-xs font-medium text-red-700 hover:bg-red-200">
-                    Terminate
-                </button>
-            @endif
+            <div class="flex items-center gap-2">
+                @if($execution->status->isActive())
+                    <button wire:click="pauseExecution"
+                        class="rounded bg-yellow-100 px-3 py-1 text-xs font-medium text-yellow-700 hover:bg-yellow-200">
+                        Pause
+                    </button>
+                @elseif($execution->status->value === 'paused')
+                    <button wire:click="resumeExecution"
+                        class="rounded bg-green-100 px-3 py-1 text-xs font-medium text-green-700 hover:bg-green-200">
+                        Resume
+                    </button>
+                @endif
+                @if($execution->status->isActive())
+                    <button wire:click="terminateExecution"
+                        wire:confirm="Are you sure you want to terminate this execution?"
+                        class="rounded bg-red-100 px-3 py-1 text-xs font-medium text-red-700 hover:bg-red-200">
+                        Terminate
+                    </button>
+                @endif
+            </div>
         </div>
 
         {{-- Task list --}}

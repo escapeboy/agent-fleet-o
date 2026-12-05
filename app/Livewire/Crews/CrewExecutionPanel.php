@@ -2,9 +2,13 @@
 
 namespace App\Livewire\Crews;
 
+use App\Domain\Crew\Actions\PauseCrewExecutionAction;
+use App\Domain\Crew\Actions\ResumeCrewExecutionAction;
 use App\Domain\Crew\Enums\CrewExecutionStatus;
 use App\Domain\Crew\Enums\CrewTaskStatus;
+use App\Domain\Crew\Exceptions\InvalidCrewExecutionStateException;
 use App\Domain\Crew\Models\CrewExecution;
+use Illuminate\Support\Facades\Gate;
 use Livewire\Attributes\Reactive;
 use Livewire\Component;
 
@@ -26,6 +30,42 @@ class CrewExecutionPanel extends Component
                 'error_message' => 'Terminated by user.',
                 'completed_at' => now(),
             ]);
+        }
+    }
+
+    public function pauseExecution(): void
+    {
+        Gate::authorize('edit-content');
+
+        // TeamScope: another team's executionId resolves to null.
+        $execution = CrewExecution::query()->find($this->executionId);
+
+        if (! $execution) {
+            return;
+        }
+
+        try {
+            app(PauseCrewExecutionAction::class)->execute($execution);
+        } catch (InvalidCrewExecutionStateException) {
+            // Status changed since the last poll; the re-render shows the current one.
+        }
+    }
+
+    public function resumeExecution(): void
+    {
+        Gate::authorize('edit-content');
+
+        // TeamScope: another team's executionId resolves to null.
+        $execution = CrewExecution::query()->find($this->executionId);
+
+        if (! $execution) {
+            return;
+        }
+
+        try {
+            app(ResumeCrewExecutionAction::class)->execute($execution);
+        } catch (InvalidCrewExecutionStateException) {
+            // Status changed since the last poll; the re-render shows the current one.
         }
     }
 
