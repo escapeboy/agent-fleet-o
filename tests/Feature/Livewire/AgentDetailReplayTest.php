@@ -173,11 +173,27 @@ class AgentDetailReplayTest extends TestCase
 
         foreach ([$noInput, $contextOnly] as $execution) {
             Livewire::test(AgentDetailPage::class, ['agent' => $this->agent])
+                ->set('activeTab', 'executions')
                 ->call('replayExecution', $execution->id)
                 ->assertSet('dryRunError', 'This run has no text input to replay.')
+                ->assertSet('activeTab', 'heartbeat')
+                ->assertSee('This run has no text input to replay.')
                 ->assertSet('replayOriginal', null)
                 ->assertSet('dryRunResult', null);
         }
+    }
+
+    public function test_replay_with_malformed_execution_id_shows_not_found(): void
+    {
+        $this->mockGatewayNever();
+
+        Livewire::test(AgentDetailPage::class, ['agent' => $this->agent])
+            ->set('activeTab', 'executions')
+            ->call('replayExecution', 'not-a-uuid')
+            ->assertSet('dryRunError', 'Run not found for this agent.')
+            ->assertSet('activeTab', 'heartbeat')
+            ->assertSee('Run not found for this agent.')
+            ->assertSet('dryRunResult', null);
     }
 
     public function test_unauthorized_user_cannot_replay(): void

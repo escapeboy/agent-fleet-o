@@ -796,14 +796,20 @@ class AgentDetailPage extends Component
     {
         $this->authorize('edit-content');
 
+        // Switch first so "not found" / "no text input" errors are visible:
+        // dryRunError only renders in the Dry Run panel on the heartbeat tab.
+        $this->activeTab = 'heartbeat';
         $this->dryRunResult = null;
         $this->dryRunError = null;
         $this->replayOriginal = null;
 
-        $execution = AgentExecution::withoutGlobalScopes()
-            ->where('team_id', $this->agent->team_id)
-            ->where('agent_id', $this->agent->id)
-            ->find($executionId);
+        // Non-UUID ids would make PostgreSQL throw on the uuid column.
+        $execution = Str::isUuid($executionId)
+            ? AgentExecution::withoutGlobalScopes()
+                ->where('team_id', $this->agent->team_id)
+                ->where('agent_id', $this->agent->id)
+                ->find($executionId)
+            : null;
 
         if (! $execution instanceof AgentExecution) {
             $this->dryRunError = 'Run not found for this agent.';
@@ -818,7 +824,6 @@ class AgentDetailPage extends Component
             return;
         }
 
-        $this->activeTab = 'heartbeat';
         $this->dryRunInput = $text;
 
         $this->dryRun();
