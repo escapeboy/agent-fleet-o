@@ -471,6 +471,47 @@ class ApprovalChatLinksTest extends TestCase
         Http::assertSent(fn (Request $request) => ($request['template']['language']['code'] ?? null) === 'en_US');
     }
 
+    public function test_whatsapp_accepts_recipient_saved_as_int_or_with_plus(): void
+    {
+        Http::fake();
+        $base = ['phone_number_id' => '1234567890', 'access_token' => 'wa-secret-token'];
+
+        foreach ([15551234567, '+15551234567'] as $to) {
+            OutboundConnectorConfig::withoutGlobalScopes()->delete();
+            $this->connector('whatsapp', array_merge($base, ['approvals_to' => $to]));
+            (new SendApprovalChatLinksJob($this->approval()->id))->handle();
+        }
+
+        Http::assertSentCount(2);
+        Http::assertSent(fn (Request $request) => $request['to'] === '15551234567');
+    }
+
+    public function test_whatsapp_skipped_when_recipient_has_no_country_code(): void
+    {
+        Http::fake();
+        $this->connector('whatsapp', ['phone_number_id' => '1234567890', 'access_token' => 'wa-secret-token', 'approvals_to' => '07700900123']);
+
+        (new SendApprovalChatLinksJob($this->approval()->id))->handle();
+
+        Http::assertNothingSent();
+    }
+
+    public function test_whatsapp_template_title_never_empty(): void
+    {
+        Http::fake();
+        $this->connector('whatsapp', [
+            'phone_number_id' => '1234567890',
+            'access_token' => 'wa-secret-token',
+            'approvals_to' => '15551234567',
+            'approvals_template' => 'approval_request',
+        ]);
+        $approval = $this->approval(['context' => ['experiment_title' => "  \n "]]);
+
+        (new SendApprovalChatLinksJob($approval->id))->handle();
+
+        Http::assertSent(fn (Request $request) => ($request['template']['components'][0]['parameters'][0]['text'] ?? null) === 'Approval request');
+    }
+
     public function test_whatsapp_skipped_when_inactive_missing_recipient_non_numeric_id_or_other_team(): void
     {
         Http::fake();

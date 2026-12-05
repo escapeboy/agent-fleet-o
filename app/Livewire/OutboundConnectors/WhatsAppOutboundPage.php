@@ -80,7 +80,7 @@ class WhatsAppOutboundPage extends Component
             'phoneNumberId' => 'required|string|max:64|regex:/^\d+$/',
             'businessAccountId' => 'nullable|string|max:64',
             'verifyToken' => 'nullable|string|max:255',
-            'approvalsTo' => 'nullable|string|regex:/^\d{6,15}$/',
+            'approvalsTo' => 'nullable|string|regex:/^[1-9]\d{5,14}$/',
             'approvalsTemplate' => 'nullable|string|max:512|regex:/^[a-z0-9_]+$/',
             'approvalsTemplateLanguage' => 'nullable|string|max:10|regex:/^[A-Za-z]{2,3}(_[A-Za-z]{2,4})?$/',
         ]);

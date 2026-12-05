@@ -127,8 +127,9 @@ class ConnectorConfigModal extends Component
 
         $teamId = $this->resolveTeamId();
 
-        // The popup has no fields for the approval-link settings set on the
-        // WhatsApp page, so keep the stored ones instead of wiping them.
+        // The popup only edits the phone number ID and access token; keep every
+        // other setting stored from the WhatsApp page (business account ID,
+        // webhook verify token, approval-link settings) instead of wiping it.
         if ($this->channel === 'whatsapp') {
             $existing = OutboundConnectorConfig::withoutGlobalScopes()
                 ->where('team_id', $teamId)
@@ -136,11 +137,7 @@ class ConnectorConfigModal extends Component
                 ->first();
             $existingCredentials = is_array($existing?->credentials) ? $existing->credentials : [];
 
-            foreach (['approvals_to', 'approvals_template', 'approvals_template_language'] as $key) {
-                if (array_key_exists($key, $existingCredentials)) {
-                    $credentials[$key] = $existingCredentials[$key];
-                }
-            }
+            $credentials = array_merge($existingCredentials, $credentials);
         }
 
         $config = OutboundConnectorConfig::withoutGlobalScopes()->updateOrCreate(

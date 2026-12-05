@@ -332,11 +332,18 @@ class SendApprovalChatLinksJob implements ShouldQueue
             $phoneNumberId = (string) $phoneNumberId;
         }
         $accessToken = $credentials['access_token'] ?? null;
+        // Credentials saved through the API or MCP tool may hold the number as an int or with a leading "+".
         $to = $credentials['approvals_to'] ?? null;
+        if (is_int($to)) {
+            $to = (string) $to;
+        }
+        if (is_string($to)) {
+            $to = ltrim(trim($to), '+');
+        }
 
         if (! is_string($phoneNumberId) || $phoneNumberId === '' || ! ctype_digit($phoneNumberId)
             || ! is_string($accessToken) || $accessToken === ''
-            || ! is_string($to) || preg_match('/^\d{6,15}$/', $to) !== 1) {
+            || ! is_string($to) || preg_match('/^[1-9]\d{5,14}$/', $to) !== 1) {
             return;
         }
 
@@ -345,7 +352,11 @@ class SendApprovalChatLinksJob implements ShouldQueue
         if (is_string($template) && $template !== '') {
             $language = $credentials['approvals_template_language'] ?? null;
             $language = is_string($language) && $language !== '' ? $language : 'en_US';
+            // Template parameters may not be empty or contain newlines / runs of spaces.
             $parameterTitle = Str::limit(trim((string) preg_replace('/\s+/', ' ', $title)), 300);
+            if ($parameterTitle === '') {
+                $parameterTitle = 'Approval request';
+            }
             $text = fn (string $value): array => ['type' => 'text', 'text' => $value];
 
             $payload = [

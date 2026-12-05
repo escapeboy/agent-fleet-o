@@ -110,4 +110,19 @@ class WhatsAppOutboundPageTest extends TestCase
 
         $this->assertFalse(OutboundConnectorConfig::withoutGlobalScopes()->where('channel', 'whatsapp')->exists());
     }
+
+    public function test_approval_number_without_country_code_is_rejected_and_shown(): void
+    {
+        $component = Livewire::test(WhatsAppOutboundPage::class)
+            ->set('phoneNumberId', '1234567890')
+            ->set('approvalsTo', '07700 900123')
+            ->call('save')
+            ->assertHasErrors(['approvalsTo']);
+
+        $message = $component->errors()->first('approvalsTo');
+        $this->assertNotSame('', $message);
+        $component->assertSee($message);
+
+        $this->assertFalse(OutboundConnectorConfig::withoutGlobalScopes()->where('channel', 'whatsapp')->exists());
+    }
 }

@@ -110,6 +110,7 @@
                     label="Approvals phone number"
                     placeholder="15551234567"
                     autocomplete="off"
+                    :error="$errors->first('approvalsTo')"
                 >
                     <x-slot:hint>Recipient in E.164 format, country code first (for example +1 555 123 4567).</x-slot:hint>
                 </x-form-input>
@@ -119,6 +120,7 @@
                     label="Approval template name"
                     placeholder="approval_request"
                     autocomplete="off"
+                    :error="$errors->first('approvalsTemplate')"
                 >
                     <x-slot:hint>
                         Optional. Free-text messages only reach a number that messaged the business in the last 24 hours,
@@ -132,6 +134,7 @@
                     label="Approval template language"
                     placeholder="en_US"
                     autocomplete="off"
+                    :error="$errors->first('approvalsTemplateLanguage')"
                 >
                     <x-slot:hint>Language code of the template. Defaults to en_US.</x-slot:hint>
                 </x-form-input>
