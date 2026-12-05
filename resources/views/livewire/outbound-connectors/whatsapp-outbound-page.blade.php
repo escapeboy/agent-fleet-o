@@ -107,9 +107,13 @@
             <div class="grid grid-cols-1 gap-5 p-6 sm:grid-cols-2">
                 <x-form-input
                     wire:model="approvalsTo"
+                    id="whatsapp-approvals-to"
+                    type="tel"
+                    inputmode="tel"
                     label="Approvals phone number"
                     placeholder="15551234567"
                     autocomplete="off"
+                    :aria-invalid="$errors->has('approvalsTo') ? 'true' : null"
                     :error="$errors->first('approvalsTo')"
                 >
                     <x-slot:hint>Recipient in E.164 format, country code first (for example +1 555 123 4567).</x-slot:hint>
@@ -117,9 +121,11 @@
 
                 <x-form-input
                     wire:model="approvalsTemplate"
+                    id="whatsapp-approvals-template"
                     label="Approval template name"
                     placeholder="approval_request"
                     autocomplete="off"
+                    :aria-invalid="$errors->has('approvalsTemplate') ? 'true' : null"
                     :error="$errors->first('approvalsTemplate')"
                 >
                     <x-slot:hint>
@@ -131,9 +137,11 @@
 
                 <x-form-input
                     wire:model="approvalsTemplateLanguage"
+                    id="whatsapp-approvals-template-language"
                     label="Approval template language"
                     placeholder="en_US"
                     autocomplete="off"
+                    :aria-invalid="$errors->has('approvalsTemplateLanguage') ? 'true' : null"
                     :error="$errors->first('approvalsTemplateLanguage')"
                 >
                     <x-slot:hint>Language code of the template. Defaults to en_US.</x-slot:hint>
