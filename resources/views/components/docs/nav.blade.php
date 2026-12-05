@@ -10,6 +10,7 @@ $sections = [
         ['slug' => 'experiments',  'label' => 'Experiments'],
         ['slug' => 'agents',         'label' => 'Agents'],
         ['slug' => 'agent-sessions', 'label' => 'Agent Sessions'],
+        ['slug' => 'local-agents',   'label' => 'Local Agents'],
         ['slug' => 'skills',       'label' => 'Skills'],
         ['slug' => 'tools',        'label' => 'Tools'],
         ['slug' => 'toolsets',     'label' => 'Toolsets'],

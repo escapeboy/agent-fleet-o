@@ -10,7 +10,6 @@ use App\Domain\Tool\Enums\ToolStatus;
 use App\Infrastructure\AI\Contracts\AiGatewayInterface;
 use App\Infrastructure\AI\DTOs\AiRequestDTO;
 use App\Infrastructure\AI\DTOs\AiResponseDTO;
-use App\Infrastructure\AI\DTOs\AiUsageDTO;
 use App\Infrastructure\AI\Exceptions\LocalAgentErrorResultException;
 use App\Infrastructure\AI\Exceptions\LocalAgentModelUnavailableException;
 use App\Infrastructure\AI\Exceptions\LocalAgentRateLimitException;
@@ -285,11 +284,7 @@ class LocalAgentGateway implements AiGatewayInterface
                         return new AiResponseDTO(
                             content: $parsed['content'],
                             parsedOutput: $parsed['structured'],
-                            usage: new AiUsageDTO(
-                                promptTokens: LocalAgentOutputParser::estimateTokens($prompt),
-                                completionTokens: LocalAgentOutputParser::estimateTokens($parsed['content']),
-                                costCredits: 0,
-                            ),
+                            usage: LocalAgentOutputParser::usage($agentKey, $parsed['structured'], $prompt, $parsed['content']),
                             provider: $request->provider,
                             model: $request->model,
                             latencyMs: $latencyMs,
@@ -314,11 +309,7 @@ class LocalAgentGateway implements AiGatewayInterface
         return new AiResponseDTO(
             content: $parsed['content'],
             parsedOutput: $parsed['structured'],
-            usage: new AiUsageDTO(
-                promptTokens: LocalAgentOutputParser::estimateTokens($prompt),
-                completionTokens: LocalAgentOutputParser::estimateTokens($parsed['content']),
-                costCredits: 0,
-            ),
+            usage: LocalAgentOutputParser::usage($agentKey, $parsed['structured'], $prompt, $parsed['content']),
             provider: $request->provider,
             model: $request->model,
             latencyMs: $latencyMs,
@@ -706,11 +697,7 @@ class LocalAgentGateway implements AiGatewayInterface
             return new AiResponseDTO(
                 content: $parsed['content'],
                 parsedOutput: $parsed['structured'],
-                usage: new AiUsageDTO(
-                    promptTokens: LocalAgentOutputParser::estimateTokens($prompt),
-                    completionTokens: LocalAgentOutputParser::estimateTokens($parsed['content']),
-                    costCredits: 0,
-                ),
+                usage: LocalAgentOutputParser::usage($agentKey, $parsed['structured'], $prompt, $parsed['content']),
                 provider: $request->provider,
                 model: $request->model,
                 latencyMs: $latencyMs,
@@ -1160,11 +1147,7 @@ class LocalAgentGateway implements AiGatewayInterface
                         return new AiResponseDTO(
                             content: $parsed['content'],
                             parsedOutput: $parsed['structured'],
-                            usage: new AiUsageDTO(
-                                promptTokens: LocalAgentOutputParser::estimateTokens($prompt),
-                                completionTokens: LocalAgentOutputParser::estimateTokens($parsed['content']),
-                                costCredits: 0,
-                            ),
+                            usage: LocalAgentOutputParser::usage($agentKey, $parsed['structured'], $prompt, $parsed['content']),
                             provider: $request->provider,
                             model: $request->model,
                             latencyMs: $data['execution_time_ms'] ?? $latencyMs,
@@ -1206,11 +1189,7 @@ class LocalAgentGateway implements AiGatewayInterface
         return new AiResponseDTO(
             content: $parsed['content'],
             parsedOutput: $parsed['structured'],
-            usage: new AiUsageDTO(
-                promptTokens: LocalAgentOutputParser::estimateTokens($prompt),
-                completionTokens: LocalAgentOutputParser::estimateTokens($parsed['content']),
-                costCredits: 0,
-            ),
+            usage: LocalAgentOutputParser::usage($agentKey, $parsed['structured'], $prompt, $parsed['content']),
             provider: $request->provider,
             model: $request->model,
             latencyMs: $data['execution_time_ms'] ?? $latencyMs,
@@ -1365,11 +1344,7 @@ class LocalAgentGateway implements AiGatewayInterface
                     return new AiResponseDTO(
                         content: $parsed['content'],
                         parsedOutput: $parsed['structured'],
-                        usage: new AiUsageDTO(
-                            promptTokens: LocalAgentOutputParser::estimateTokens($prompt),
-                            completionTokens: LocalAgentOutputParser::estimateTokens($parsed['content']),
-                            costCredits: 0,
-                        ),
+                        usage: LocalAgentOutputParser::usage($agentKey, $parsed['structured'], $prompt, $parsed['content']),
                         provider: $request->provider,
                         model: $request->model,
                         latencyMs: $latencyMs,
@@ -1411,11 +1386,7 @@ class LocalAgentGateway implements AiGatewayInterface
                         return new AiResponseDTO(
                             content: $parsed['content'],
                             parsedOutput: $parsed['structured'],
-                            usage: new AiUsageDTO(
-                                promptTokens: LocalAgentOutputParser::estimateTokens($prompt),
-                                completionTokens: LocalAgentOutputParser::estimateTokens($parsed['content']),
-                                costCredits: 0,
-                            ),
+                            usage: LocalAgentOutputParser::usage($agentKey, $parsed['structured'], $prompt, $parsed['content']),
                             provider: $request->provider,
                             model: $request->model,
                             latencyMs: $doneEvent['execution_time_ms'] ?? $latencyMs,
@@ -1455,11 +1426,7 @@ class LocalAgentGateway implements AiGatewayInterface
         return new AiResponseDTO(
             content: $parsed['content'],
             parsedOutput: $parsed['structured'],
-            usage: new AiUsageDTO(
-                promptTokens: LocalAgentOutputParser::estimateTokens($prompt),
-                completionTokens: LocalAgentOutputParser::estimateTokens($parsed['content']),
-                costCredits: 0,
-            ),
+            usage: LocalAgentOutputParser::usage($agentKey, $parsed['structured'], $prompt, $parsed['content']),
             provider: $request->provider,
             model: $request->model,
             latencyMs: $doneEvent['execution_time_ms'] ?? $latencyMs,

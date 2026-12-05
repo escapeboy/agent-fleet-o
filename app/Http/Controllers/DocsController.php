@@ -13,6 +13,7 @@ class DocsController extends Controller
         'experiments',
         'agents',
         'agent-sessions',
+        'local-agents',
         'skills',
         'tools',
         'toolsets',

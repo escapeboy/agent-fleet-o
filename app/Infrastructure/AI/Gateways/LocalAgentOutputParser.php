@@ -2,6 +2,8 @@
 
 namespace App\Infrastructure\AI\Gateways;
 
+use App\Infrastructure\AI\DTOs\AiUsageDTO;
+
 final class LocalAgentOutputParser
 {
     /**
@@ -623,6 +625,56 @@ final class LocalAgentOutputParser
         }
 
         return $quote !== null ? null : [$raw, $text];
+    }
+
+    /**
+     * Token usage of a local agent run. For Claude Code (claude-code and
+     * claude-code-vps) the counts come from the `usage` block of the claude -p
+     * result (JSON result object or stream-json result event): input_tokens is
+     * the uncached input, cache_read_input_tokens and
+     * cache_creation_input_tokens go to their own fields. When the block is
+     * missing or malformed, or for any other agent, the 4-characters-per-token
+     * estimate is used.
+     *
+     * total_cost_usd is deliberately ignored: claude -p runs on the CLI's own
+     * credentials, so it is a list price, not a charge (see ClaudeCliDriver).
+     * costCredits is always 0.
+     *
+     * @param  array<mixed>|null  $structured
+     */
+    public static function usage(string $agentKey, ?array $structured, string $prompt, string $content): AiUsageDTO
+    {
+        $usage = $structured['usage'] ?? null;
+
+        if (in_array($agentKey, ['claude-code', 'claude-code-vps'], true)
+            && is_array($usage)
+            && self::isTokenCount($usage['input_tokens'] ?? null)
+            && self::isTokenCount($usage['output_tokens'] ?? null)) {
+            $cacheRead = $usage['cache_read_input_tokens'] ?? null;
+            $cacheWrite = $usage['cache_creation_input_tokens'] ?? null;
+
+            return new AiUsageDTO(
+                promptTokens: $usage['input_tokens'],
+                completionTokens: $usage['output_tokens'],
+                costCredits: 0,
+                cachedInputTokens: self::isTokenCount($cacheRead) ? $cacheRead : 0,
+                cacheWriteInputTokens: self::isTokenCount($cacheWrite) ? $cacheWrite : 0,
+            );
+        }
+
+        return new AiUsageDTO(
+            promptTokens: self::estimateTokens($prompt),
+            completionTokens: self::estimateTokens($content),
+            costCredits: 0,
+        );
+    }
+
+    /**
+     * @phpstan-assert-if-true int<0, max> $value
+     */
+    private static function isTokenCount(mixed $value): bool
+    {
+        return is_int($value) && $value >= 0;
     }
 
     /**
