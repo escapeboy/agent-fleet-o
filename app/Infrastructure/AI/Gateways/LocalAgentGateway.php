@@ -16,6 +16,7 @@ use App\Infrastructure\AI\Exceptions\LocalAgentRateLimitException;
 use App\Infrastructure\AI\Exceptions\VpsLocalAgentException;
 use App\Infrastructure\AI\Services\AgentToolAllowlistContext;
 use App\Infrastructure\AI\Services\ClaudeCodeMcpConfigBuilder;
+use App\Infrastructure\AI\Services\ClaudeCodeUsageMeter;
 use App\Infrastructure\AI\Services\ClaudeCodeVpsConcurrencyCap;
 use App\Infrastructure\AI\Services\ClaudeCodeVpsGate;
 use App\Infrastructure\AI\Services\ClaudeSessionContext;
@@ -330,6 +331,8 @@ class LocalAgentGateway implements AiGatewayInterface
             return;
         }
 
+        $this->recordUsage($agentKey, $output);
+
         $error = LocalAgentOutputParser::detectError($output);
         if ($error === null) {
             return;
@@ -359,6 +362,25 @@ class LocalAgentGateway implements AiGatewayInterface
         }
 
         throw new LocalAgentErrorResultException($name, $error['subtype'], $error['message']);
+    }
+
+    /**
+     * Store the last rate_limit_event per limit window of a Claude Code
+     * output in the usage meter. Never breaks a run.
+     */
+    private function recordUsage(string $agentKey, string $output): void
+    {
+        try {
+            $windows = LocalAgentOutputParser::rateLimitInfo($output);
+            if ($windows !== []) {
+                app(ClaudeCodeUsageMeter::class)->record($agentKey, $windows);
+            }
+        } catch (\Throwable $e) {
+            Log::warning('LocalAgentGateway: could not record usage', [
+                'agent_key' => $agentKey,
+                'error' => $e->getMessage(),
+            ]);
+        }
     }
 
     /**

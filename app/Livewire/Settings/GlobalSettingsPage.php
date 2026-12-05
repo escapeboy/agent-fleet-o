@@ -11,6 +11,7 @@ use App\Domain\Shared\Services\DeploymentMode;
 use App\Domain\System\Services\VersionCheckService;
 use App\Domain\Tool\Actions\ImportMcpServersAction;
 use App\Domain\Tool\Services\McpConfigDiscovery;
+use App\Infrastructure\AI\Services\ClaudeCodeUsageMeter;
 use App\Infrastructure\AI\Services\LocalAgentDiscovery;
 use App\Infrastructure\AI\Services\ManagedModelDiscovery;
 use App\Infrastructure\AI\Services\ProviderResolver;
@@ -575,8 +576,10 @@ class GlobalSettingsPage extends Component
 
         $bridgeSecretMissing = false;
         $relayMode = false;
+        $localAgentUsage = [];
 
         if ($mode->isSelfHosted()) {
+            $localAgentUsage = app(ClaudeCodeUsageMeter::class)->all();
             $discovery = app(LocalAgentDiscovery::class);
             $relayMode = $discovery->isRelayMode();
             $bridgeMode = $relayMode || $discovery->isBridgeMode();
@@ -630,6 +633,7 @@ class GlobalSettingsPage extends Component
             'localAgentsEnabled' => $localAgentsEnabled,
             'detectedLocalAgents' => $detectedLocalAgents,
             'allLocalAgents' => $allLocalAgents,
+            'localAgentUsage' => $localAgentUsage,
             'bridgeMode' => $bridgeMode,
             'bridgeConnected' => $bridgeConnected,
             'bridgeSecretMissing' => $bridgeSecretMissing,

@@ -194,6 +194,58 @@ final class LocalAgentOutputParser
     }
 
     /**
+     * The last Claude Code rate_limit_event per limit window (rateLimitType,
+     * e.g. five_hour or seven_day), in the order the windows first appear.
+     * status falls back to 'unknown'; resets_at and utilization are null
+     * when missing or not numeric.
+     *
+     * @return list<array{rate_limit_type: string, status: string, resets_at: ?int, utilization: ?float}>
+     */
+    public static function rateLimitInfo(string $rawOutput): array
+    {
+        $rawOutput = trim($rawOutput);
+        if ($rawOutput === '') {
+            return [];
+        }
+
+        $json = json_decode($rawOutput, true);
+        $events = is_array($json) ? [$json] : [];
+
+        if ($events === []) {
+            foreach (explode("\n", $rawOutput) as $line) {
+                $decoded = json_decode(trim($line), true);
+                if (is_array($decoded)) {
+                    $events[] = $decoded;
+                }
+            }
+        }
+
+        $windows = [];
+        foreach ($events as $event) {
+            if (($event['type'] ?? null) !== 'rate_limit_event' || ! is_array($event['rate_limit_info'] ?? null)) {
+                continue;
+            }
+
+            $info = $event['rate_limit_info'];
+            $type = $info['rateLimitType'] ?? null;
+            if (! is_string($type) || $type === '') {
+                continue;
+            }
+
+            $utilization = $info['utilization'] ?? null;
+
+            $windows[$type] = [
+                'rate_limit_type' => $type,
+                'status' => is_string($info['status'] ?? null) ? $info['status'] : 'unknown',
+                'resets_at' => is_int($info['resetsAt'] ?? null) ? $info['resetsAt'] : null,
+                'utilization' => is_int($utilization) || is_float($utilization) ? (float) $utilization : null,
+            ];
+        }
+
+        return array_values($windows);
+    }
+
+    /**
      * The Claude Code session id from a parsed result (the JSON result object
      * or the stream-json result event), or null when it is missing or does not
      * look like a session id.
