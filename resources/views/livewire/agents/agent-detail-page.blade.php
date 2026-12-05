@@ -1169,6 +1169,7 @@
                             <th class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Time</th>
                             <th class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Run by</th>
                             <th class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Feedback</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Actions</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-gray-200">
@@ -1228,10 +1229,22 @@
                                         </div>
                                     </div>
                                 </td>
+                                <td class="px-6 py-4">
+                                    <button
+                                        wire:click="replayExecution('{{ $exec->id }}')"
+                                        wire:loading.attr="disabled"
+                                        wire:target="replayExecution('{{ $exec->id }}')"
+                                        class="whitespace-nowrap rounded-lg border border-gray-300 px-2.5 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                                        title="Dry-run this run's input with the agent's current prompt, model and rules. Costs credits; nothing is saved."
+                                    >
+                                        <span wire:loading.remove wire:target="replayExecution('{{ $exec->id }}')">Try with current settings</span>
+                                        <span wire:loading wire:target="replayExecution('{{ $exec->id }}')">Running…</span>
+                                    </button>
+                                </td>
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="7" class="px-6 py-8 text-center text-sm text-gray-400">No executions yet</td>
+                                <td colspan="8" class="px-6 py-8 text-center text-sm text-gray-400">No executions yet</td>
                             </tr>
                         @endforelse
                     </tbody>
@@ -1579,7 +1592,63 @@
                         </button>
                     </div>
 
-                    @if($dryRunResult)
+                    @if($dryRunResult && $replayOriginal)
+                        <div class="mt-4 space-y-3" wire:key="replay-{{ $replayOriginal['execution_id'] }}" x-data x-init="$el.scrollIntoView({ behavior: 'smooth', block: 'start' })">
+                            <p class="text-xs text-gray-500">Replaying run from {{ $replayOriginal['created_at'] ? \Illuminate\Support\Carbon::parse($replayOriginal['created_at'])->toDayDateTimeString() : 'unknown time' }}</p>
+                            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                <div class="space-y-3 rounded-lg border border-gray-200 p-3">
+                                    <h4 class="text-xs font-semibold uppercase tracking-wide text-gray-500">Original run</h4>
+                                    <dl class="rounded-lg border border-gray-100 bg-gray-50 p-3">
+                                        <dt class="mb-1 text-xs font-medium text-gray-500">Output</dt>
+                                        @if($replayOriginal['output'] !== '')
+                                            <dd class="whitespace-pre-wrap break-words text-sm text-gray-900">{{ $replayOriginal['output'] }}</dd>
+                                        @else
+                                            <dd class="text-sm italic text-gray-500">No output recorded</dd>
+                                        @endif
+                                    </dl>
+                                    <dl class="grid grid-cols-2 gap-3 text-xs">
+                                        <div class="rounded-lg border border-gray-100 bg-gray-50 p-3">
+                                            <dt class="text-gray-500">Status</dt>
+                                            <dd class="mt-0.5"><x-status-badge :status="$replayOriginal['status']" /></dd>
+                                        </div>
+                                        <div class="rounded-lg border border-gray-100 bg-gray-50 p-3">
+                                            <dt class="text-gray-500">Duration</dt>
+                                            <dd class="mt-0.5 font-mono text-gray-900">{{ number_format($replayOriginal['duration_ms']) }} ms</dd>
+                                        </div>
+                                        <div class="rounded-lg border border-gray-100 bg-gray-50 p-3">
+                                            <dt class="text-gray-500">Cost</dt>
+                                            <dd class="mt-0.5 font-mono text-gray-900">{{ number_format($replayOriginal['cost_credits']) }} credits</dd>
+                                        </div>
+                                    </dl>
+                                </div>
+                                <div class="space-y-3 rounded-lg border border-primary-200 p-3">
+                                    <h4 class="text-xs font-semibold uppercase tracking-wide text-primary-700">Current settings</h4>
+                                    <dl class="rounded-lg border border-gray-100 bg-gray-50 p-3">
+                                        <dt class="mb-1 text-xs font-medium text-gray-500">Output</dt>
+                                        <dd class="whitespace-pre-wrap break-words text-sm text-gray-900">{{ $dryRunResult['output'] }}</dd>
+                                    </dl>
+                                    <dl class="grid grid-cols-2 gap-3 text-xs">
+                                        <div class="rounded-lg border border-gray-100 bg-gray-50 p-3">
+                                            <dt class="text-gray-500">Provider / Model</dt>
+                                            <dd class="mt-0.5 break-all font-mono text-gray-900">{{ $dryRunResult['provider'] }} · {{ $dryRunResult['model'] }}</dd>
+                                        </div>
+                                        <div class="rounded-lg border border-gray-100 bg-gray-50 p-3">
+                                            <dt class="text-gray-500">Latency</dt>
+                                            <dd class="mt-0.5 font-mono text-gray-900">{{ number_format($dryRunResult['latency_ms']) }} ms</dd>
+                                        </div>
+                                        <div class="rounded-lg border border-gray-100 bg-gray-50 p-3">
+                                            <dt class="text-gray-500">Cost</dt>
+                                            <dd class="mt-0.5 font-mono text-gray-900">{{ number_format($dryRunResult['cost_credits']) }} credits</dd>
+                                        </div>
+                                        <div class="rounded-lg border border-gray-100 bg-gray-50 p-3">
+                                            <dt class="text-gray-500">Tokens (in / out)</dt>
+                                            <dd class="mt-0.5 font-mono text-gray-900">{{ number_format($dryRunResult['tokens_input']) }} / {{ number_format($dryRunResult['tokens_output']) }}</dd>
+                                        </div>
+                                    </dl>
+                                </div>
+                            </div>
+                        </div>
+                    @elseif($dryRunResult)
                         <div class="mt-4 space-y-3">
                             <div class="rounded-lg border border-gray-100 bg-gray-50 p-3">
                                 <dt class="mb-1 text-xs font-medium text-gray-500">Output</dt>
