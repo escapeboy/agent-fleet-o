@@ -16,8 +16,8 @@ use Throwable;
 
 /**
  * Posts a new approval to the team's own Slack / Telegram / Discord /
- * Microsoft Teams / Google Chat channel with
- * Approve / Reject buttons that open signed confirmation links.
+ * Microsoft Teams / Google Chat channel, or to a WhatsApp number, with
+ * Approve / Reject buttons or links that open signed confirmation links.
  *
  * Only the team's own active OutboundConnectorConfig rows are used — never the
  * global .env fallback, which would leak one tenant's approvals elsewhere.
@@ -28,10 +28,10 @@ class SendApprovalChatLinksJob implements ShouldQueue
     use Queueable;
 
     /** Per-request HTTP timeout; every channel is posted one after another. */
-    public const REQUEST_TIMEOUT_SECONDS = 15;
+    public const REQUEST_TIMEOUT_SECONDS = 12;
 
-    /** Slack, Telegram, Discord, Microsoft Teams, Google Chat. */
-    public const CHANNEL_COUNT = 5;
+    /** Slack, Telegram, Discord, Microsoft Teams, Google Chat, WhatsApp. */
+    public const CHANNEL_COUNT = 6;
 
     /**
      * No retries: a retry would re-post to every channel that already got the
@@ -40,7 +40,7 @@ class SendApprovalChatLinksJob implements ShouldQueue
     public int $tries = 1;
 
     /**
-     * Must exceed CHANNEL_COUNT × REQUEST_TIMEOUT_SECONDS (75s) so slow webhooks
+     * Must exceed CHANNEL_COUNT × REQUEST_TIMEOUT_SECONDS (72s) so slow webhooks
      * cannot get the job killed, and stay below the database queue's retry_after (90s).
      */
     public int $timeout = 85;
@@ -97,6 +97,11 @@ class SendApprovalChatLinksJob implements ShouldQueue
         $googleChat = $this->config($teamId, 'google_chat');
         if ($googleChat) {
             $this->sendGoogleChat($approval, $googleChat, $title, $summary, $approveUrl, $rejectUrl);
+        }
+
+        $whatsapp = $this->config($teamId, 'whatsapp');
+        if ($whatsapp) {
+            $this->sendWhatsApp($approval, $whatsapp, $title, $summary, $approveUrl, $rejectUrl);
         }
     }
 
@@ -312,16 +317,81 @@ class SendApprovalChatLinksJob implements ShouldQueue
     }
 
     /**
-     * Posts to a webhook; failures are logged without the URL, payload or
-     * exception message (webhook URLs and the Telegram bot URL embed their
-     * secret token).
+     * Sends to the WhatsApp Cloud API. Free text only reaches a number that
+     * messaged the business in the last 24 hours, so an optional pre-approved
+     * template (body {{1}} title, {{2}} approve link, {{3}} reject link) can be
+     * used instead. The phone number ID must be digits so it cannot alter the
+     * Graph API path; the access token is sent as a bearer header.
+     *
+     * @param  array<string, mixed>  $credentials
+     */
+    private function sendWhatsApp(ApprovalRequest $approval, array $credentials, string $title, ?string $summary, string $approveUrl, string $rejectUrl): void
+    {
+        $phoneNumberId = $credentials['phone_number_id'] ?? null;
+        if (is_int($phoneNumberId)) {
+            $phoneNumberId = (string) $phoneNumberId;
+        }
+        $accessToken = $credentials['access_token'] ?? null;
+        $to = $credentials['approvals_to'] ?? null;
+
+        if (! is_string($phoneNumberId) || $phoneNumberId === '' || ! ctype_digit($phoneNumberId)
+            || ! is_string($accessToken) || $accessToken === ''
+            || ! is_string($to) || preg_match('/^\d{6,15}$/', $to) !== 1) {
+            return;
+        }
+
+        $template = $credentials['approvals_template'] ?? null;
+
+        if (is_string($template) && $template !== '') {
+            $language = $credentials['approvals_template_language'] ?? null;
+            $language = is_string($language) && $language !== '' ? $language : 'en_US';
+            $parameterTitle = Str::limit(trim((string) preg_replace('/\s+/', ' ', $title)), 300);
+            $text = fn (string $value): array => ['type' => 'text', 'text' => $value];
+
+            $payload = [
+                'messaging_product' => 'whatsapp',
+                'to' => $to,
+                'type' => 'template',
+                'template' => [
+                    'name' => $template,
+                    'language' => ['code' => $language],
+                    'components' => [[
+                        'type' => 'body',
+                        'parameters' => [$text($parameterTitle), $text($approveUrl), $text($rejectUrl)],
+                    ]],
+                ],
+            ];
+        } else {
+            $body = 'Approval needed: '.Str::limit($title, 300)
+                .($summary !== null ? "\n".Str::limit($summary, 1500) : '')
+                ."\n\nApprove: {$approveUrl}\nReject: {$rejectUrl}\nInbox: ".route('approvals.index');
+
+            $payload = [
+                'messaging_product' => 'whatsapp',
+                'to' => $to,
+                'type' => 'text',
+                'text' => ['preview_url' => false, 'body' => $body],
+            ];
+        }
+
+        $this->postWebhook($approval, 'whatsapp', "https://graph.facebook.com/v21.0/{$phoneNumberId}/messages", $payload, $accessToken);
+    }
+
+    /**
+     * Posts to a webhook; failures are logged without the URL, payload,
+     * headers or exception message (webhook URLs and the Telegram bot URL
+     * embed their secret token, and WhatsApp sends a bearer token).
      *
      * @param  array<string, mixed>  $payload
      */
-    private function postWebhook(ApprovalRequest $approval, string $channel, string $url, array $payload): void
+    private function postWebhook(ApprovalRequest $approval, string $channel, string $url, array $payload, ?string $bearerToken = null): void
     {
         try {
-            Http::timeout(self::REQUEST_TIMEOUT_SECONDS)->post($url, $payload)->throw();
+            $request = Http::timeout(self::REQUEST_TIMEOUT_SECONDS);
+            if ($bearerToken !== null) {
+                $request = $request->withToken($bearerToken);
+            }
+            $request->post($url, $payload)->throw();
         } catch (Throwable $e) {
             Log::warning('Approval chat link delivery failed', [
                 'approval_id' => $approval->id,

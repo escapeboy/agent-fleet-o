@@ -343,7 +343,7 @@ class ApprovalChatLinksTest extends TestCase
         $job = new SendApprovalChatLinksJob('id');
         $worstCase = SendApprovalChatLinksJob::CHANNEL_COUNT * SendApprovalChatLinksJob::REQUEST_TIMEOUT_SECONDS;
 
-        $this->assertSame(5, SendApprovalChatLinksJob::CHANNEL_COUNT);
+        $this->assertSame(6, SendApprovalChatLinksJob::CHANNEL_COUNT);
         $this->assertGreaterThan($worstCase, $job->timeout);
         $this->assertLessThan((int) config('queue.connections.database.retry_after'), $job->timeout);
         $this->assertSame(1, $job->tries);
@@ -362,6 +362,7 @@ class ApprovalChatLinksTest extends TestCase
         $this->connector('discord', ['webhook_url' => 'https://discord.example.test/api/webhooks/1/tok']);
         $this->connector('teams', ['webhook_url' => 'https://teams.example.test/workflow']);
         $this->connector('google_chat', ['webhook_url' => 'https://chat.example.test/v1/spaces/x/messages']);
+        $this->connector('whatsapp', ['phone_number_id' => '1234567890', 'access_token' => 'wa-secret-token', 'approvals_to' => '15551234567']);
         $approval = $this->approval();
 
         (new SendApprovalChatLinksJob($approval->id))->handle();
@@ -372,10 +373,166 @@ class ApprovalChatLinksTest extends TestCase
             'discord.example.test',
             'teams.example.test',
             'chat.example.test',
+            'graph.facebook.com',
         ], $attempted);
         $log->shouldHaveReceived('warning')
             ->withArgs(fn (string $message, array $context) => $context['error'] === 'ConnectionException')
-            ->times(5);
+            ->times(6);
+    }
+
+    public function test_whatsapp_receives_text_with_signed_links(): void
+    {
+        Http::fake();
+        $this->connector('whatsapp', [
+            'phone_number_id' => '1234567890',
+            'access_token' => 'wa-secret-token',
+            'approvals_to' => '15551234567',
+        ]);
+        $approval = $this->approval(['context' => [
+            'experiment_title' => 'Launch Q4 promo',
+            'ai_summary' => ['summary' => 'Sends the Q4 newsletter'],
+        ]]);
+
+        (new SendApprovalChatLinksJob($approval->id))->handle();
+
+        Http::assertSentCount(1);
+        Http::assertSent(function (Request $request) use ($approval) {
+            if ($request->url() !== 'https://graph.facebook.com/v21.0/1234567890/messages' || $request->method() !== 'POST') {
+                return false;
+            }
+            $body = $request['text']['body'] ?? '';
+
+            return $request->hasHeader('Authorization', 'Bearer wa-secret-token')
+                && ! str_contains($request->url(), 'wa-secret-token')
+                && $request['messaging_product'] === 'whatsapp'
+                && $request['to'] === '15551234567'
+                && $request['type'] === 'text'
+                && $request['text']['preview_url'] === false
+                && str_contains($body, 'Approval needed: Launch Q4 promo')
+                && str_contains($body, 'Sends the Q4 newsletter')
+                && str_contains($body, "/approvals/{$approval->id}/chat/approve")
+                && str_contains($body, "/approvals/{$approval->id}/chat/reject")
+                && str_contains($body, 'signature=')
+                && mb_strlen($body) <= 4096;
+        });
+    }
+
+    public function test_whatsapp_uses_template_when_configured(): void
+    {
+        Http::fake();
+        $this->connector('whatsapp', [
+            'phone_number_id' => '1234567890',
+            'access_token' => 'wa-secret-token',
+            'approvals_to' => '15551234567',
+            'approvals_template' => 'approval_request',
+            'approvals_template_language' => 'bg',
+        ]);
+        $approval = $this->approval(['context' => ['experiment_title' => "Launch\n\tQ4    promo"]]);
+
+        (new SendApprovalChatLinksJob($approval->id))->handle();
+
+        Http::assertSentCount(1);
+        Http::assertSent(function (Request $request) use ($approval) {
+            if ($request->url() !== 'https://graph.facebook.com/v21.0/1234567890/messages') {
+                return false;
+            }
+            $template = $request['template'] ?? [];
+            $components = $template['components'] ?? [];
+            $parameters = $components[0]['parameters'] ?? [];
+
+            return $request['type'] === 'template'
+                && $request['to'] === '15551234567'
+                && ! isset($request['text'])
+                && $template['name'] === 'approval_request'
+                && $template['language']['code'] === 'bg'
+                && count($components) === 1
+                && $components[0]['type'] === 'body'
+                && count($parameters) === 3
+                && $parameters[0] === ['type' => 'text', 'text' => 'Launch Q4 promo']
+                && $parameters[1]['type'] === 'text'
+                && str_contains($parameters[1]['text'], "/approvals/{$approval->id}/chat/approve")
+                && str_contains($parameters[2]['text'], "/approvals/{$approval->id}/chat/reject");
+        });
+    }
+
+    public function test_whatsapp_template_language_defaults_to_en_us(): void
+    {
+        Http::fake();
+        $this->connector('whatsapp', [
+            'phone_number_id' => '1234567890',
+            'access_token' => 'wa-secret-token',
+            'approvals_to' => '15551234567',
+            'approvals_template' => 'approval_request',
+        ]);
+        $approval = $this->approval();
+
+        (new SendApprovalChatLinksJob($approval->id))->handle();
+
+        Http::assertSent(fn (Request $request) => ($request['template']['language']['code'] ?? null) === 'en_US');
+    }
+
+    public function test_whatsapp_skipped_when_inactive_missing_recipient_non_numeric_id_or_other_team(): void
+    {
+        Http::fake();
+        $full = ['phone_number_id' => '1234567890', 'access_token' => 'wa-secret-token', 'approvals_to' => '15551234567'];
+
+        $cases = [
+            fn () => $this->connector('whatsapp', $full, active: false),
+            fn () => $this->connector('whatsapp', ['phone_number_id' => '1234567890', 'access_token' => 'wa-secret-token']),
+            fn () => $this->connector('whatsapp', array_merge($full, ['phone_number_id' => '12/../me'])),
+            function () use ($full) {
+                OutboundConnectorConfig::withoutGlobalScopes()->create([
+                    'team_id' => Team::factory()->create()->id,
+                    'channel' => 'whatsapp',
+                    'credentials' => $full,
+                    'is_active' => true,
+                ]);
+            },
+        ];
+
+        foreach ($cases as $setup) {
+            OutboundConnectorConfig::withoutGlobalScopes()->delete();
+            $setup();
+            $approval = $this->approval();
+
+            (new SendApprovalChatLinksJob($approval->id))->handle();
+        }
+
+        Http::assertNothingSent();
+    }
+
+    public function test_whatsapp_failure_is_logged_without_access_token(): void
+    {
+        $log = Log::spy();
+        $this->connector('whatsapp', ['phone_number_id' => '1234567890', 'access_token' => 'wa-secret-token', 'approvals_to' => '15551234567']);
+
+        $calls = 0;
+        Http::fake(function () use (&$calls) {
+            if (++$calls === 1) {
+                return Http::response(['error' => ['message' => 'bad wa-secret-token']], 401);
+            }
+            throw new ConnectionException('Failed with token wa-secret-token');
+        });
+        $approval = $this->approval();
+        (new SendApprovalChatLinksJob($approval->id))->handle();
+
+        $log->shouldHaveReceived('warning')->withArgs(function (string $message, array $context) use ($approval) {
+            return $message === 'Approval chat link delivery failed'
+                && $context['approval_id'] === $approval->id
+                && $context['channel'] === 'whatsapp'
+                && $context['error'] === 'HTTP 401'
+                && ! str_contains(json_encode($context), 'wa-secret-token');
+        })->once();
+
+        $second = $this->approval();
+        (new SendApprovalChatLinksJob($second->id))->handle();
+
+        $log->shouldHaveReceived('warning')->withArgs(function (string $message, array $context) use ($second) {
+            return $context['approval_id'] === $second->id
+                && $context['channel'] === 'whatsapp'
+                && $context['error'] === 'ConnectionException'
+                && ! str_contains(json_encode($context), 'wa-secret-token');
+        })->once();
     }
 
     public function test_new_channel_failure_is_logged_without_webhook_url_and_does_not_stop_others(): void

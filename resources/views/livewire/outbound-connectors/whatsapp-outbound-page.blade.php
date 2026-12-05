@@ -95,6 +95,49 @@
             </div>
         </div>
 
+        {{-- Approval links --}}
+        <div class="rounded-xl border border-gray-200 bg-white">
+            <div class="border-b border-gray-200 px-6 py-4">
+                <h2 class="text-base font-semibold text-gray-900">Approval links</h2>
+                <p class="mt-0.5 text-sm text-gray-500">
+                    Send each new pending approval to this number with signed Approve and Reject links.
+                    The team must also turn on approval chat links.
+                </p>
+            </div>
+            <div class="grid grid-cols-1 gap-5 p-6 sm:grid-cols-2">
+                <x-form-input
+                    wire:model="approvalsTo"
+                    label="Approvals phone number"
+                    placeholder="15551234567"
+                    autocomplete="off"
+                >
+                    <x-slot:hint>Recipient in E.164 format, country code first (for example +1 555 123 4567).</x-slot:hint>
+                </x-form-input>
+
+                <x-form-input
+                    wire:model="approvalsTemplate"
+                    label="Approval template name"
+                    placeholder="approval_request"
+                    autocomplete="off"
+                >
+                    <x-slot:hint>
+                        Optional. Free-text messages only reach a number that messaged the business in the last 24 hours,
+                        so set a pre-approved template for reliable delivery. The template needs three body variables:
+                        @{{1}} title, @{{2}} approve link, @{{3}} reject link.
+                    </x-slot:hint>
+                </x-form-input>
+
+                <x-form-input
+                    wire:model="approvalsTemplateLanguage"
+                    label="Approval template language"
+                    placeholder="en_US"
+                    autocomplete="off"
+                >
+                    <x-slot:hint>Language code of the template. Defaults to en_US.</x-slot:hint>
+                </x-form-input>
+            </div>
+        </div>
+
         {{-- Template Messages --}}
         <div class="rounded-xl border border-gray-200 bg-white">
             <div class="border-b border-gray-200 px-6 py-4">

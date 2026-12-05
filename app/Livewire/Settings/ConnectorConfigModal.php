@@ -127,6 +127,22 @@ class ConnectorConfigModal extends Component
 
         $teamId = $this->resolveTeamId();
 
+        // The popup has no fields for the approval-link settings set on the
+        // WhatsApp page, so keep the stored ones instead of wiping them.
+        if ($this->channel === 'whatsapp') {
+            $existing = OutboundConnectorConfig::withoutGlobalScopes()
+                ->where('team_id', $teamId)
+                ->where('channel', 'whatsapp')
+                ->first();
+            $existingCredentials = is_array($existing?->credentials) ? $existing->credentials : [];
+
+            foreach (['approvals_to', 'approvals_template', 'approvals_template_language'] as $key) {
+                if (array_key_exists($key, $existingCredentials)) {
+                    $credentials[$key] = $existingCredentials[$key];
+                }
+            }
+        }
+
         $config = OutboundConnectorConfig::withoutGlobalScopes()->updateOrCreate(
             ['team_id' => $teamId, 'channel' => $this->channel],
             ['credentials' => $credentials, 'is_active' => true],

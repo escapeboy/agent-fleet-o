@@ -28,6 +28,15 @@ class WhatsAppOutboundPage extends Component
     /** Webhook verify token — sent to Meta during webhook registration. */
     public string $verifyToken = '';
 
+    /** Phone number (E.164 digits) that receives approval links. */
+    public string $approvalsTo = '';
+
+    /** Optional pre-approved template for approval messages. */
+    public string $approvalsTemplate = '';
+
+    /** Language code of the approval template (defaults to en_US when sent). */
+    public string $approvalsTemplateLanguage = '';
+
     /** Whether this connector is enabled. */
     public bool $isActive = true;
 
@@ -51,6 +60,9 @@ class WhatsAppOutboundPage extends Component
             $this->phoneNumberId = $creds['phone_number_id'] ?? '';
             $this->businessAccountId = $creds['business_account_id'] ?? '';
             $this->verifyToken = $creds['verify_token'] ?? '';
+            $this->approvalsTo = (string) ($creds['approvals_to'] ?? '');
+            $this->approvalsTemplate = (string) ($creds['approvals_template'] ?? '');
+            $this->approvalsTemplateLanguage = (string) ($creds['approvals_template_language'] ?? '');
             // access_token is never pre-filled (write-only)
             $this->isActive = (bool) $config->is_active;
             $this->lastTestedAt = $config->last_tested_at?->diffForHumans();
@@ -62,10 +74,15 @@ class WhatsAppOutboundPage extends Component
     {
         Gate::authorize('manage-team');
 
+        $this->approvalsTo = (string) preg_replace('/^\+/', '', str_replace([' ', '-', '(', ')'], '', trim($this->approvalsTo)));
+
         $this->validate([
             'phoneNumberId' => 'required|string|max:64|regex:/^\d+$/',
             'businessAccountId' => 'nullable|string|max:64',
             'verifyToken' => 'nullable|string|max:255',
+            'approvalsTo' => 'nullable|string|regex:/^\d{6,15}$/',
+            'approvalsTemplate' => 'nullable|string|max:512|regex:/^[a-z0-9_]+$/',
+            'approvalsTemplateLanguage' => 'nullable|string|max:10|regex:/^[A-Za-z]{2,3}(_[A-Za-z]{2,4})?$/',
         ]);
 
         $team = auth()->user()->currentTeam;
@@ -78,6 +95,9 @@ class WhatsAppOutboundPage extends Component
             'phone_number_id' => $this->phoneNumberId,
             'business_account_id' => $this->businessAccountId ?: null,
             'verify_token' => $this->verifyToken ?: null,
+            'approvals_to' => $this->approvalsTo ?: null,
+            'approvals_template' => $this->approvalsTemplate ?: null,
+            'approvals_template_language' => $this->approvalsTemplateLanguage ?: null,
         ];
 
         // Preserve existing access_token when the field is left blank
