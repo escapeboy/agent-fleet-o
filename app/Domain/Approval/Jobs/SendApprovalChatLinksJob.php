@@ -14,7 +14,8 @@ use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /**
- * Posts a new approval to the team's own Slack / Telegram channel with
+ * Posts a new approval to the team's own Slack / Telegram / Discord /
+ * Microsoft Teams / Google Chat channel with
  * Approve / Reject buttons that open signed confirmation links.
  *
  * Only the team's own active OutboundConnectorConfig rows are used — never the
@@ -66,6 +67,21 @@ class SendApprovalChatLinksJob implements ShouldQueue
         $telegram = $this->config($teamId, 'telegram');
         if ($telegram) {
             $this->sendTelegram($approval, $telegram, $title, $summary, $approveUrl, $rejectUrl);
+        }
+
+        $discord = $this->config($teamId, 'discord');
+        if ($discord) {
+            $this->sendDiscord($approval, $discord, $title, $summary, $approveUrl, $rejectUrl);
+        }
+
+        $teams = $this->config($teamId, 'teams');
+        if ($teams) {
+            $this->sendTeams($approval, $teams, $title, $summary, $approveUrl, $rejectUrl);
+        }
+
+        $googleChat = $this->config($teamId, 'google_chat');
+        if ($googleChat) {
+            $this->sendGoogleChat($approval, $googleChat, $title, $summary, $approveUrl, $rejectUrl);
         }
     }
 
@@ -177,6 +193,139 @@ class SendApprovalChatLinksJob implements ShouldQueue
                     : class_basename($e),
             ]);
         }
+    }
+
+    /**
+     * @param  array<string, mixed>  $credentials
+     */
+    private function sendDiscord(ApprovalRequest $approval, array $credentials, string $title, ?string $summary, string $approveUrl, string $rejectUrl): void
+    {
+        $webhookUrl = $credentials['webhook_url'] ?? null;
+        if (! is_string($webhookUrl) || $webhookUrl === '') {
+            return;
+        }
+
+        $escapedTitle = $this->escapeDiscordMarkdown($title);
+        $description = $escapedTitle;
+        if ($summary !== null) {
+            $description .= "\n".$this->escapeDiscordMarkdown($summary);
+        }
+        // Plain (non-application) webhooks cannot send button components, so use markdown links.
+        $description .= "\n\n[Approve]({$approveUrl}) · [Reject]({$rejectUrl}) · [Open approvals inbox](".route('approvals.index').')';
+
+        $this->postWebhook($approval, 'discord', $webhookUrl, [
+            'content' => 'Approval needed: '.$escapedTitle,
+            'allowed_mentions' => ['parse' => []],
+            'embeds' => [[
+                'title' => 'Approval needed',
+                'description' => $description,
+            ]],
+        ]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $credentials
+     */
+    private function sendTeams(ApprovalRequest $approval, array $credentials, string $title, ?string $summary, string $approveUrl, string $rejectUrl): void
+    {
+        $webhookUrl = $credentials['webhook_url'] ?? null;
+        if (! is_string($webhookUrl) || $webhookUrl === '') {
+            return;
+        }
+
+        $body = [
+            ['type' => 'TextBlock', 'text' => 'Approval needed', 'weight' => 'Bolder', 'size' => 'Medium'],
+            ['type' => 'TextBlock', 'text' => $title, 'wrap' => true],
+        ];
+        if ($summary !== null) {
+            $body[] = ['type' => 'TextBlock', 'text' => $summary, 'wrap' => true];
+        }
+
+        $this->postWebhook($approval, 'teams', $webhookUrl, [
+            'type' => 'message',
+            'attachments' => [[
+                'contentType' => 'application/vnd.microsoft.card.adaptive',
+                'contentUrl' => null,
+                'content' => [
+                    '$schema' => 'http://adaptivecards.io/schemas/adaptive-card.json',
+                    'type' => 'AdaptiveCard',
+                    'version' => '1.4',
+                    'body' => $body,
+                    'actions' => [
+                        ['type' => 'Action.OpenUrl', 'title' => 'Approve', 'url' => $approveUrl],
+                        ['type' => 'Action.OpenUrl', 'title' => 'Reject', 'url' => $rejectUrl],
+                        ['type' => 'Action.OpenUrl', 'title' => 'Open approvals inbox', 'url' => route('approvals.index')],
+                    ],
+                ],
+            ]],
+        ]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $credentials
+     */
+    private function sendGoogleChat(ApprovalRequest $approval, array $credentials, string $title, ?string $summary, string $approveUrl, string $rejectUrl): void
+    {
+        $webhookUrl = $credentials['webhook_url'] ?? null;
+        if (! is_string($webhookUrl) || $webhookUrl === '') {
+            return;
+        }
+
+        $paragraph = e($title);
+        if ($summary !== null) {
+            $paragraph .= '<br>'.e($summary);
+        }
+
+        $button = fn (string $text, string $url): array => [
+            'text' => $text,
+            'onClick' => ['openLink' => ['url' => $url]],
+        ];
+
+        $this->postWebhook($approval, 'google_chat', $webhookUrl, [
+            'text' => "Approval needed: {$title}\nApprove: {$approveUrl}\nReject: {$rejectUrl}",
+            'cardsV2' => [[
+                'cardId' => 'approval-'.$approval->id,
+                'card' => [
+                    'header' => ['title' => 'Approval needed'],
+                    'sections' => [[
+                        'widgets' => [
+                            ['textParagraph' => ['text' => $paragraph]],
+                            ['buttonList' => ['buttons' => [
+                                $button('Approve', $approveUrl),
+                                $button('Reject', $rejectUrl),
+                                $button('Open approvals inbox', route('approvals.index')),
+                            ]]],
+                        ],
+                    ]],
+                ],
+            ]],
+        ]);
+    }
+
+    /**
+     * Posts to a webhook; failures are logged without the URL, payload or
+     * exception message (webhook URLs embed their secret token).
+     *
+     * @param  array<string, mixed>  $payload
+     */
+    private function postWebhook(ApprovalRequest $approval, string $channel, string $url, array $payload): void
+    {
+        try {
+            Http::timeout(15)->post($url, $payload)->throw();
+        } catch (Throwable $e) {
+            Log::warning('Approval chat link delivery failed', [
+                'approval_id' => $approval->id,
+                'channel' => $channel,
+                'error' => $e instanceof RequestException
+                    ? 'HTTP '.$e->response->status()
+                    : class_basename($e),
+            ]);
+        }
+    }
+
+    private function escapeDiscordMarkdown(string $value): string
+    {
+        return (string) preg_replace('/([\\\\*_~`|>\[\]()#])/', '\\\\$1', $value);
     }
 
     private function escapeMrkdwn(string $value): string
