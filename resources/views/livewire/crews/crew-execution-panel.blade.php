@@ -21,8 +21,8 @@
         </div>
 
         {{-- Status & controls --}}
-        <div class="mb-4 flex items-center justify-between">
-            <div class="flex items-center gap-3">
+        <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-3">
                 <span class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium
                     {{ match($execution->status->value) {
                         'completed' => 'bg-green-100 text-green-700',
@@ -56,18 +56,21 @@
 
             <div class="flex items-center gap-2">
                 @if($execution->status === \App\Domain\Crew\Enums\CrewExecutionStatus::Paused)
-                    <button wire:click="resumeExecution"
-                        class="rounded bg-green-100 px-3 py-1 text-xs font-medium text-green-700 hover:bg-green-200">
+                    <button type="button" wire:click="resumeExecution"
+                        wire:loading.attr="disabled" wire:target="resumeExecution"
+                        class="rounded bg-green-100 px-3 py-1 text-xs font-medium text-green-700 hover:bg-green-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-green-500 disabled:cursor-not-allowed disabled:opacity-50">
                         Resume
                     </button>
                 @elseif($execution->status->isActive())
-                    <button wire:click="pauseExecution"
-                        class="rounded bg-yellow-100 px-3 py-1 text-xs font-medium text-yellow-700 hover:bg-yellow-200">
+                    <button type="button" wire:click="pauseExecution"
+                        wire:loading.attr="disabled" wire:target="pauseExecution,terminateExecution"
+                        class="rounded bg-yellow-100 px-3 py-1 text-xs font-medium text-yellow-700 hover:bg-yellow-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-yellow-500 disabled:cursor-not-allowed disabled:opacity-50">
                         Pause
                     </button>
-                    <button wire:click="terminateExecution"
+                    <button type="button" wire:click="terminateExecution"
                         wire:confirm="Are you sure you want to terminate this execution?"
-                        class="rounded bg-red-100 px-3 py-1 text-xs font-medium text-red-700 hover:bg-red-200">
+                        wire:loading.attr="disabled" wire:target="pauseExecution,terminateExecution"
+                        class="rounded bg-red-100 px-3 py-1 text-xs font-medium text-red-700 hover:bg-red-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500 disabled:cursor-not-allowed disabled:opacity-50">
                         Terminate
                     </button>
                 @endif
