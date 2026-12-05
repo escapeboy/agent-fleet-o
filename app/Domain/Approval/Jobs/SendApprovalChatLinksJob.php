@@ -27,9 +27,23 @@ class SendApprovalChatLinksJob implements ShouldQueue
 {
     use Queueable;
 
-    public int $tries = 3;
+    /** Per-request HTTP timeout; every channel is posted one after another. */
+    public const REQUEST_TIMEOUT_SECONDS = 15;
 
-    public int $timeout = 30;
+    /** Slack, Telegram, Discord, Microsoft Teams, Google Chat. */
+    public const CHANNEL_COUNT = 5;
+
+    /**
+     * No retries: a retry would re-post to every channel that already got the
+     * message. Failures per channel are already caught and logged.
+     */
+    public int $tries = 1;
+
+    /**
+     * Must exceed CHANNEL_COUNT × REQUEST_TIMEOUT_SECONDS (75s) so slow webhooks
+     * cannot get the job killed, and stay below the database queue's retry_after (90s).
+     */
+    public int $timeout = 85;
 
     public function __construct(
         public readonly string $approvalRequestId,
@@ -143,7 +157,7 @@ class SendApprovalChatLinksJob implements ShouldQueue
         ];
 
         try {
-            Http::timeout(15)->post($webhookUrl, $payload)->throw();
+            Http::timeout(self::REQUEST_TIMEOUT_SECONDS)->post($webhookUrl, $payload)->throw();
         } catch (Throwable $e) {
             Log::warning('Approval chat link delivery failed', [
                 'approval_id' => $approval->id,
@@ -173,7 +187,7 @@ class SendApprovalChatLinksJob implements ShouldQueue
         $text .= "\n".'<a href="'.e(route('approvals.index')).'">Open approvals inbox</a>';
 
         try {
-            Http::timeout(15)->post("https://api.telegram.org/bot{$botToken}/sendMessage", [
+            Http::timeout(self::REQUEST_TIMEOUT_SECONDS)->post("https://api.telegram.org/bot{$botToken}/sendMessage", [
                 'chat_id' => $chatId,
                 'text' => $text,
                 'parse_mode' => 'HTML',
@@ -314,7 +328,7 @@ class SendApprovalChatLinksJob implements ShouldQueue
     private function postWebhook(ApprovalRequest $approval, string $channel, string $url, array $payload): void
     {
         try {
-            Http::timeout(15)->post($url, $payload)->throw();
+            Http::timeout(self::REQUEST_TIMEOUT_SECONDS)->post($url, $payload)->throw();
         } catch (Throwable $e) {
             Log::warning('Approval chat link delivery failed', [
                 'approval_id' => $approval->id,

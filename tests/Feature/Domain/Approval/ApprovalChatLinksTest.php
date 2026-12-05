@@ -332,6 +332,46 @@ class ApprovalChatLinksTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_job_time_budget_covers_all_channels_timing_out_and_never_retries(): void
+    {
+        $job = new SendApprovalChatLinksJob('id');
+        $worstCase = SendApprovalChatLinksJob::CHANNEL_COUNT * SendApprovalChatLinksJob::REQUEST_TIMEOUT_SECONDS;
+
+        $this->assertSame(5, SendApprovalChatLinksJob::CHANNEL_COUNT);
+        $this->assertGreaterThan($worstCase, $job->timeout);
+        $this->assertLessThan((int) config('queue.connections.database.retry_after'), $job->timeout);
+        $this->assertSame(1, $job->tries);
+    }
+
+    public function test_every_channel_timing_out_is_attempted_once_and_logged(): void
+    {
+        $attempted = [];
+        Http::fake(function (Request $request) use (&$attempted) {
+            $attempted[] = parse_url($request->url(), PHP_URL_HOST);
+            throw new ConnectionException('cURL error 28: Operation timed out');
+        });
+        $log = Log::spy();
+        $this->connector('slack', ['webhook_url' => 'https://hooks.example.test/team-hook']);
+        $this->connector('telegram', ['bot_token' => '123:abc', 'chat_id' => '-10042']);
+        $this->connector('discord', ['webhook_url' => 'https://discord.example.test/api/webhooks/1/tok']);
+        $this->connector('teams', ['webhook_url' => 'https://teams.example.test/workflow']);
+        $this->connector('google_chat', ['webhook_url' => 'https://chat.example.test/v1/spaces/x/messages']);
+        $approval = $this->approval();
+
+        (new SendApprovalChatLinksJob($approval->id))->handle();
+
+        $this->assertSame([
+            'hooks.example.test',
+            'api.telegram.org',
+            'discord.example.test',
+            'teams.example.test',
+            'chat.example.test',
+        ], $attempted);
+        $log->shouldHaveReceived('warning')
+            ->withArgs(fn (string $message, array $context) => $context['error'] === 'ConnectionException')
+            ->times(5);
+    }
+
     public function test_new_channel_failure_is_logged_without_webhook_url_and_does_not_stop_others(): void
     {
         Http::fake(function (Request $request) {
