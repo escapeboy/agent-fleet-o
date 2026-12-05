@@ -35,25 +35,28 @@ class CrewExecutionPanel extends Component
 
     public function pauseExecution(PauseCrewExecutionAction $action): void
     {
+        Gate::authorize('edit-content');
+
         $this->transitionExecution($action->execute(...));
     }
 
     public function resumeExecution(ResumeCrewExecutionAction $action): void
     {
+        Gate::authorize('edit-content');
+
         $this->transitionExecution($action->execute(...));
     }
 
     /**
-     * Runs a status transition on this team's execution. TeamScope resolves another
-     * team's executionId to null. A state exception means the status changed since
-     * the last poll, so it is ignored and the re-render shows the current status.
+     * Runs a status transition on this team's execution. Callers must authorize first.
+     * TeamScope resolves another team's executionId to null. A state exception means
+     * the status changed since the last poll, so it is ignored and the re-render
+     * shows the current status.
      *
      * @param  callable(CrewExecution): CrewExecution  $transition
      */
     private function transitionExecution(callable $transition): void
     {
-        Gate::authorize('edit-content');
-
         $execution = CrewExecution::query()->find($this->executionId);
 
         if (! $execution) {
