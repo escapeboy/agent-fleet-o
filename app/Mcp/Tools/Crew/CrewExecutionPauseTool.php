@@ -2,7 +2,9 @@
 
 namespace App\Mcp\Tools\Crew;
 
+use App\Domain\Crew\Actions\PauseCrewExecutionAction;
 use App\Domain\Crew\Enums\CrewExecutionStatus;
+use App\Domain\Crew\Exceptions\InvalidCrewExecutionStateException;
 use App\Domain\Crew\Models\CrewExecution;
 use App\Mcp\Attributes\AssistantTool;
 use App\Mcp\Concerns\HasStructuredErrors;
@@ -50,11 +52,11 @@ class CrewExecutionPauseTool extends Tool
             return $this->notFoundError('crew execution');
         }
 
-        if (! $execution->status->isActive()) {
-            return $this->failedPreconditionError("Cannot pause execution in status '{$execution->status->value}'. Only planning/executing executions can be paused.");
+        try {
+            app(PauseCrewExecutionAction::class)->execute($execution);
+        } catch (InvalidCrewExecutionStateException $e) {
+            return $this->failedPreconditionError($e->getMessage());
         }
-
-        $execution->update(['status' => CrewExecutionStatus::Paused]);
 
         return Response::text(json_encode([
             'success' => true,
