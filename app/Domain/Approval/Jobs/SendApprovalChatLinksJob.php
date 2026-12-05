@@ -11,6 +11,7 @@ use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Throwable;
 
 /**
@@ -205,10 +206,12 @@ class SendApprovalChatLinksJob implements ShouldQueue
             return;
         }
 
-        $escapedTitle = $this->escapeDiscordMarkdown($title);
+        // Discord rejects content over 2000 and embed descriptions over 4096 characters.
+        // Cap the raw text before escaping (escaping at most doubles its length).
+        $escapedTitle = $this->escapeDiscordMarkdown(Str::limit($title, 300));
         $description = $escapedTitle;
         if ($summary !== null) {
-            $description .= "\n".$this->escapeDiscordMarkdown($summary);
+            $description .= "\n".$this->escapeDiscordMarkdown(Str::limit($summary, 1200));
         }
         // Plain (non-application) webhooks cannot send button components, so use markdown links.
         $description .= "\n\n[Approve]({$approveUrl}) · [Reject]({$rejectUrl}) · [Open approvals inbox](".route('approvals.index').')';

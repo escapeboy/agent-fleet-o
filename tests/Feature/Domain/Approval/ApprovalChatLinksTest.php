@@ -231,6 +231,28 @@ class ApprovalChatLinksTest extends TestCase
         });
     }
 
+    public function test_discord_long_title_and_summary_fit_discord_limits(): void
+    {
+        Http::fake();
+        $this->connector('discord', ['webhook_url' => 'https://discord.example.test/api/webhooks/1/tok']);
+        $approval = $this->approval(['context' => [
+            'experiment_title' => str_repeat('*', 5000),
+            'ai_summary' => ['summary' => str_repeat('_', 10000)],
+        ]]);
+
+        (new SendApprovalChatLinksJob($approval->id))->handle();
+
+        Http::assertSentCount(1);
+        Http::assertSent(function (Request $request) use ($approval) {
+            $description = $request['embeds'][0]['description'] ?? '';
+
+            return mb_strlen($request['content']) <= 2000
+                && mb_strlen($description) <= 4096
+                && str_contains($description, "/approvals/{$approval->id}/chat/approve")
+                && str_contains($description, "/approvals/{$approval->id}/chat/reject");
+        });
+    }
+
     public function test_teams_receives_adaptive_card_with_open_url_actions(): void
     {
         Http::fake();
