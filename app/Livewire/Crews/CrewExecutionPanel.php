@@ -19,12 +19,14 @@ class CrewExecutionPanel extends Component
 
     public function terminateExecution(): void
     {
+        Gate::authorize('edit-content');
+
         // Rely on TeamScope: cross-tenant executionId resolves to null,
         // so an attacker spoofing the Reactive prop cannot terminate
-        // another team's crew run.
+        // another team's crew run. Paused runs can be terminated too.
         $execution = CrewExecution::query()->find($this->executionId);
 
-        if ($execution && $execution->status->isActive()) {
+        if ($execution && ! $execution->status->isTerminal()) {
             $execution->update([
                 'status' => CrewExecutionStatus::Terminated,
                 'error_message' => 'Terminated by user.',

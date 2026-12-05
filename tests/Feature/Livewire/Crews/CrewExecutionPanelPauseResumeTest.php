@@ -80,6 +80,20 @@ class CrewExecutionPanelPauseResumeTest extends TestCase
         Bus::assertNothingDispatched();
     }
 
+    public function test_paused_run_can_be_terminated(): void
+    {
+        $execution = $this->makeExecution($this->team, CrewExecutionStatus::Paused);
+
+        Livewire::test(CrewExecutionPanel::class, ['executionId' => $execution->id])
+            ->assertSee('Terminate')
+            ->call('terminateExecution')
+            ->assertHasNoErrors()
+            ->assertDontSee('Resume');
+
+        $this->assertSame(CrewExecutionStatus::Terminated, $execution->fresh()?->status);
+        Bus::assertNothingDispatched();
+    }
+
     public function test_cannot_pause_other_team_run(): void
     {
         $otherOwner = User::factory()->create();

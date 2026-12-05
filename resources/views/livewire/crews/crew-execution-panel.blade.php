@@ -57,7 +57,7 @@
             <div class="flex items-center gap-2">
                 @if($execution->status === \App\Domain\Crew\Enums\CrewExecutionStatus::Paused)
                     <button type="button" wire:click="resumeExecution"
-                        wire:loading.attr="disabled" wire:target="resumeExecution"
+                        wire:loading.attr="disabled" wire:target="resumeExecution,terminateExecution"
                         class="rounded bg-green-100 px-3 py-1 text-xs font-medium text-green-700 hover:bg-green-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-green-500 disabled:cursor-not-allowed disabled:opacity-50">
                         Resume
                     </button>
@@ -67,9 +67,11 @@
                         class="rounded bg-yellow-100 px-3 py-1 text-xs font-medium text-yellow-700 hover:bg-yellow-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-yellow-500 disabled:cursor-not-allowed disabled:opacity-50">
                         Pause
                     </button>
+                @endif
+                @if(! $execution->status->isTerminal())
                     <button type="button" wire:click="terminateExecution"
                         wire:confirm="Are you sure you want to terminate this execution?"
-                        wire:loading.attr="disabled" wire:target="pauseExecution,terminateExecution"
+                        wire:loading.attr="disabled" wire:target="pauseExecution,resumeExecution,terminateExecution"
                         class="rounded bg-red-100 px-3 py-1 text-xs font-medium text-red-700 hover:bg-red-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500 disabled:cursor-not-allowed disabled:opacity-50">
                         Terminate
                     </button>
