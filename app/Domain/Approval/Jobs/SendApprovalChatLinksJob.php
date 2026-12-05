@@ -156,17 +156,7 @@ class SendApprovalChatLinksJob implements ShouldQueue
             ],
         ];
 
-        try {
-            Http::timeout(self::REQUEST_TIMEOUT_SECONDS)->post($webhookUrl, $payload)->throw();
-        } catch (Throwable $e) {
-            Log::warning('Approval chat link delivery failed', [
-                'approval_id' => $approval->id,
-                'channel' => 'slack',
-                'error' => $e instanceof RequestException
-                    ? 'HTTP '.$e->response->status()
-                    : class_basename($e),
-            ]);
-        }
+        $this->postWebhook($approval, 'slack', $webhookUrl, $payload);
     }
 
     /**
@@ -186,31 +176,25 @@ class SendApprovalChatLinksJob implements ShouldQueue
         }
         $text .= "\n".'<a href="'.e(route('approvals.index')).'">Open approvals inbox</a>';
 
-        try {
-            Http::timeout(self::REQUEST_TIMEOUT_SECONDS)->post("https://api.telegram.org/bot{$botToken}/sendMessage", [
-                'chat_id' => $chatId,
-                'text' => $text,
-                'parse_mode' => 'HTML',
-                'reply_markup' => [
-                    'inline_keyboard' => [[
-                        ['text' => 'Approve', 'url' => $approveUrl],
-                        ['text' => 'Reject', 'url' => $rejectUrl],
-                    ]],
-                ],
-            ])->throw();
-        } catch (Throwable $e) {
-            // Exception messages may contain the bot token in the URL — log only the status.
-            Log::warning('Approval chat link delivery failed', [
-                'approval_id' => $approval->id,
-                'channel' => 'telegram',
-                'error' => $e instanceof RequestException
-                    ? 'HTTP '.$e->response->status()
-                    : class_basename($e),
-            ]);
-        }
+        $this->postWebhook($approval, 'telegram', "https://api.telegram.org/bot{$botToken}/sendMessage", [
+            'chat_id' => $chatId,
+            'text' => $text,
+            'parse_mode' => 'HTML',
+            'reply_markup' => [
+                'inline_keyboard' => [[
+                    ['text' => 'Approve', 'url' => $approveUrl],
+                    ['text' => 'Reject', 'url' => $rejectUrl],
+                ]],
+            ],
+        ]);
     }
 
     /**
+     * Discord rejects content over 2000 and embed descriptions over 4096
+     * characters, so the raw text is capped before escaping (escaping at most
+     * doubles its length). Plain (non-application) webhooks cannot send button
+     * components, so the links are markdown links.
+     *
      * @param  array<string, mixed>  $credentials
      */
     private function sendDiscord(ApprovalRequest $approval, array $credentials, string $title, ?string $summary, string $approveUrl, string $rejectUrl): void
@@ -220,14 +204,11 @@ class SendApprovalChatLinksJob implements ShouldQueue
             return;
         }
 
-        // Discord rejects content over 2000 and embed descriptions over 4096 characters.
-        // Cap the raw text before escaping (escaping at most doubles its length).
         $escapedTitle = $this->escapeDiscordMarkdown(Str::limit($title, 300));
         $description = $escapedTitle;
         if ($summary !== null) {
             $description .= "\n".$this->escapeDiscordMarkdown(Str::limit($summary, 1200));
         }
-        // Plain (non-application) webhooks cannot send button components, so use markdown links.
         $description .= "\n\n[Approve]({$approveUrl}) · [Reject]({$rejectUrl}) · [Open approvals inbox](".route('approvals.index').')';
 
         $this->postWebhook($approval, 'discord', $webhookUrl, [
@@ -241,6 +222,9 @@ class SendApprovalChatLinksJob implements ShouldQueue
     }
 
     /**
+     * Title and summary use RichTextBlock/TextRun, which (unlike TextBlock)
+     * never renders markdown, so untrusted text cannot inject links.
+     *
      * @param  array<string, mixed>  $credentials
      */
     private function sendTeams(ApprovalRequest $approval, array $credentials, string $title, ?string $summary, string $approveUrl, string $rejectUrl): void
@@ -250,12 +234,17 @@ class SendApprovalChatLinksJob implements ShouldQueue
             return;
         }
 
+        $plainText = fn (string $text): array => [
+            'type' => 'RichTextBlock',
+            'inlines' => [['type' => 'TextRun', 'text' => $text]],
+        ];
+
         $body = [
             ['type' => 'TextBlock', 'text' => 'Approval needed', 'weight' => 'Bolder', 'size' => 'Medium'],
-            ['type' => 'TextBlock', 'text' => $title, 'wrap' => true],
+            $plainText($title),
         ];
         if ($summary !== null) {
-            $body[] = ['type' => 'TextBlock', 'text' => $summary, 'wrap' => true];
+            $body[] = $plainText($summary);
         }
 
         $this->postWebhook($approval, 'teams', $webhookUrl, [
@@ -279,6 +268,9 @@ class SendApprovalChatLinksJob implements ShouldQueue
     }
 
     /**
+     * The plain `text` fallback parses `<users/all>` mentions and `<url|label>`
+     * links, so angle brackets in the title are neutralised there.
+     *
      * @param  array<string, mixed>  $credentials
      */
     private function sendGoogleChat(ApprovalRequest $approval, array $credentials, string $title, ?string $summary, string $approveUrl, string $rejectUrl): void
@@ -299,7 +291,7 @@ class SendApprovalChatLinksJob implements ShouldQueue
         ];
 
         $this->postWebhook($approval, 'google_chat', $webhookUrl, [
-            'text' => "Approval needed: {$title}\nApprove: {$approveUrl}\nReject: {$rejectUrl}",
+            'text' => 'Approval needed: '.str_replace(['<', '>'], ['‹', '›'], $title)."\nApprove: {$approveUrl}\nReject: {$rejectUrl}",
             'cardsV2' => [[
                 'cardId' => 'approval-'.$approval->id,
                 'card' => [
@@ -321,7 +313,8 @@ class SendApprovalChatLinksJob implements ShouldQueue
 
     /**
      * Posts to a webhook; failures are logged without the URL, payload or
-     * exception message (webhook URLs embed their secret token).
+     * exception message (webhook URLs and the Telegram bot URL embed their
+     * secret token).
      *
      * @param  array<string, mixed>  $payload
      */

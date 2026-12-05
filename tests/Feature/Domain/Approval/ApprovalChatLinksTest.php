@@ -270,8 +270,12 @@ class ApprovalChatLinksTest extends TestCase
             $actions = collect($attachment['content']['actions'] ?? [])->where('type', 'Action.OpenUrl')->values();
             $approve = $actions->firstWhere('title', 'Approve');
             $reject = $actions->firstWhere('title', 'Reject');
+            $titleBlock = $attachment['content']['body'][1] ?? [];
 
             return ($attachment['contentType'] ?? null) === 'application/vnd.microsoft.card.adaptive'
+                && ($titleBlock['type'] ?? null) === 'RichTextBlock'
+                && ($titleBlock['inlines'][0]['type'] ?? null) === 'TextRun'
+                && ($titleBlock['inlines'][0]['text'] ?? null) === 'Launch <b>Q4</b> & promo'
                 && $approve && $reject
                 && str_contains($approve['url'], "/approvals/{$approval->id}/chat/approve")
                 && str_contains($reject['url'], "/approvals/{$approval->id}/chat/reject")
@@ -302,7 +306,9 @@ class ApprovalChatLinksTest extends TestCase
                 && str_contains($approve['onClick']['openLink']['url'], "/approvals/{$approval->id}/chat/approve")
                 && str_contains($reject['onClick']['openLink']['url'], "/approvals/{$approval->id}/chat/reject")
                 && str_contains($approve['onClick']['openLink']['url'], 'signature=')
-                && str_contains($paragraph, 'Launch &lt;b&gt;Q4&lt;/b&gt; &amp; promo');
+                && str_contains($paragraph, 'Launch &lt;b&gt;Q4&lt;/b&gt; &amp; promo')
+                && str_contains($request['text'], 'Launch ‹b›Q4‹/b› & promo')
+                && ! str_contains($request['text'], '<');
         });
     }
 
