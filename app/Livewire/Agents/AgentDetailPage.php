@@ -187,6 +187,9 @@ class AgentDetailPage extends Component
 
     public ?string $dryRunError = null;
 
+    /** @var array<string, mixed>|null */
+    public ?array $replayOriginal = null;
+
     public function mount(Agent $agent): void
     {
         $this->agent = $agent;
@@ -771,6 +774,7 @@ class AgentDetailPage extends Component
 
         $this->dryRunResult = null;
         $this->dryRunError = null;
+        $this->replayOriginal = null;
 
         try {
             $this->dryRunResult = app(DryRunAgentAction::class)->execute(
@@ -781,6 +785,89 @@ class AgentDetailPage extends Component
         } catch (\InvalidArgumentException $e) {
             $this->dryRunError = $e->getMessage();
         }
+    }
+
+    /**
+     * Re-run a past execution's text input through a dry run with the agent's
+     * current prompt, model and rules, and keep the original output next to it.
+     * Nothing is persisted (DryRunAgentAction).
+     */
+    public function replayExecution(string $executionId): void
+    {
+        $this->authorize('edit-content');
+
+        $this->dryRunResult = null;
+        $this->dryRunError = null;
+        $this->replayOriginal = null;
+
+        $execution = AgentExecution::withoutGlobalScopes()
+            ->where('team_id', $this->agent->team_id)
+            ->where('agent_id', $this->agent->id)
+            ->find($executionId);
+
+        if (! $execution instanceof AgentExecution) {
+            $this->dryRunError = 'Run not found for this agent.';
+
+            return;
+        }
+
+        $text = $this->replayInputText($execution->input);
+        if ($text === null) {
+            $this->dryRunError = 'This run has no text input to replay.';
+
+            return;
+        }
+
+        $this->activeTab = 'heartbeat';
+        $this->dryRunInput = $text;
+
+        $this->dryRun();
+
+        if ($this->dryRunError === null && $this->dryRunResult !== null) {
+            $this->replayOriginal = [
+                'execution_id' => $execution->id,
+                'status' => (string) $execution->status,
+                'output' => $this->replayOutputText($execution->output),
+                'cost_credits' => (int) $execution->cost_credits,
+                'duration_ms' => (int) $execution->duration_ms,
+                'created_at' => $execution->created_at?->toIso8601String(),
+            ];
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $input
+     */
+    private function replayInputText(?array $input): ?string
+    {
+        foreach (['task', 'message', 'prompt', 'content'] as $key) {
+            $value = $input[$key] ?? null;
+            if (is_string($value) && trim($value) !== '') {
+                return trim($value);
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $output
+     */
+    private function replayOutputText(?array $output): string
+    {
+        if ($output === null) {
+            return '';
+        }
+
+        if (isset($output['result']) && is_string($output['result'])) {
+            return $output['result'];
+        }
+
+        if (isset($output['response']) && is_string($output['response'])) {
+            return $output['response'];
+        }
+
+        return (string) json_encode($output, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
     }
 
     public function saveHook(): void
