@@ -11,10 +11,12 @@ use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Throwable;
 
 /**
- * Posts a new approval to the team's own Slack / Telegram channel with
+ * Posts a new approval to the team's own Slack / Telegram / Discord /
+ * Microsoft Teams / Google Chat channel with
  * Approve / Reject buttons that open signed confirmation links.
  *
  * Only the team's own active OutboundConnectorConfig rows are used — never the
@@ -25,9 +27,23 @@ class SendApprovalChatLinksJob implements ShouldQueue
 {
     use Queueable;
 
-    public int $tries = 3;
+    /** Per-request HTTP timeout; every channel is posted one after another. */
+    public const REQUEST_TIMEOUT_SECONDS = 15;
 
-    public int $timeout = 30;
+    /** Slack, Telegram, Discord, Microsoft Teams, Google Chat. */
+    public const CHANNEL_COUNT = 5;
+
+    /**
+     * No retries: a retry would re-post to every channel that already got the
+     * message. Failures per channel are already caught and logged.
+     */
+    public int $tries = 1;
+
+    /**
+     * Must exceed CHANNEL_COUNT × REQUEST_TIMEOUT_SECONDS (75s) so slow webhooks
+     * cannot get the job killed, and stay below the database queue's retry_after (90s).
+     */
+    public int $timeout = 85;
 
     public function __construct(
         public readonly string $approvalRequestId,
@@ -66,6 +82,21 @@ class SendApprovalChatLinksJob implements ShouldQueue
         $telegram = $this->config($teamId, 'telegram');
         if ($telegram) {
             $this->sendTelegram($approval, $telegram, $title, $summary, $approveUrl, $rejectUrl);
+        }
+
+        $discord = $this->config($teamId, 'discord');
+        if ($discord) {
+            $this->sendDiscord($approval, $discord, $title, $summary, $approveUrl, $rejectUrl);
+        }
+
+        $teams = $this->config($teamId, 'teams');
+        if ($teams) {
+            $this->sendTeams($approval, $teams, $title, $summary, $approveUrl, $rejectUrl);
+        }
+
+        $googleChat = $this->config($teamId, 'google_chat');
+        if ($googleChat) {
+            $this->sendGoogleChat($approval, $googleChat, $title, $summary, $approveUrl, $rejectUrl);
         }
     }
 
@@ -125,17 +156,7 @@ class SendApprovalChatLinksJob implements ShouldQueue
             ],
         ];
 
-        try {
-            Http::timeout(15)->post($webhookUrl, $payload)->throw();
-        } catch (Throwable $e) {
-            Log::warning('Approval chat link delivery failed', [
-                'approval_id' => $approval->id,
-                'channel' => 'slack',
-                'error' => $e instanceof RequestException
-                    ? 'HTTP '.$e->response->status()
-                    : class_basename($e),
-            ]);
-        }
+        $this->postWebhook($approval, 'slack', $webhookUrl, $payload);
     }
 
     /**
@@ -155,28 +176,166 @@ class SendApprovalChatLinksJob implements ShouldQueue
         }
         $text .= "\n".'<a href="'.e(route('approvals.index')).'">Open approvals inbox</a>';
 
-        try {
-            Http::timeout(15)->post("https://api.telegram.org/bot{$botToken}/sendMessage", [
-                'chat_id' => $chatId,
-                'text' => $text,
-                'parse_mode' => 'HTML',
-                'reply_markup' => [
-                    'inline_keyboard' => [[
-                        ['text' => 'Approve', 'url' => $approveUrl],
-                        ['text' => 'Reject', 'url' => $rejectUrl],
+        $this->postWebhook($approval, 'telegram', "https://api.telegram.org/bot{$botToken}/sendMessage", [
+            'chat_id' => $chatId,
+            'text' => $text,
+            'parse_mode' => 'HTML',
+            'reply_markup' => [
+                'inline_keyboard' => [[
+                    ['text' => 'Approve', 'url' => $approveUrl],
+                    ['text' => 'Reject', 'url' => $rejectUrl],
+                ]],
+            ],
+        ]);
+    }
+
+    /**
+     * Discord rejects content over 2000 and embed descriptions over 4096
+     * characters, so the raw text is capped before escaping (escaping at most
+     * doubles its length). Plain (non-application) webhooks cannot send button
+     * components, so the links are markdown links.
+     *
+     * @param  array<string, mixed>  $credentials
+     */
+    private function sendDiscord(ApprovalRequest $approval, array $credentials, string $title, ?string $summary, string $approveUrl, string $rejectUrl): void
+    {
+        $webhookUrl = $credentials['webhook_url'] ?? null;
+        if (! is_string($webhookUrl) || $webhookUrl === '') {
+            return;
+        }
+
+        $escapedTitle = $this->escapeDiscordMarkdown(Str::limit($title, 300));
+        $description = $escapedTitle;
+        if ($summary !== null) {
+            $description .= "\n".$this->escapeDiscordMarkdown(Str::limit($summary, 1200));
+        }
+        $description .= "\n\n[Approve]({$approveUrl}) · [Reject]({$rejectUrl}) · [Open approvals inbox](".route('approvals.index').')';
+
+        $this->postWebhook($approval, 'discord', $webhookUrl, [
+            'content' => 'Approval needed: '.$escapedTitle,
+            'allowed_mentions' => ['parse' => []],
+            'embeds' => [[
+                'title' => 'Approval needed',
+                'description' => $description,
+            ]],
+        ]);
+    }
+
+    /**
+     * Title and summary use RichTextBlock/TextRun, which (unlike TextBlock)
+     * never renders markdown, so untrusted text cannot inject links.
+     *
+     * @param  array<string, mixed>  $credentials
+     */
+    private function sendTeams(ApprovalRequest $approval, array $credentials, string $title, ?string $summary, string $approveUrl, string $rejectUrl): void
+    {
+        $webhookUrl = $credentials['webhook_url'] ?? null;
+        if (! is_string($webhookUrl) || $webhookUrl === '') {
+            return;
+        }
+
+        $plainText = fn (string $text): array => [
+            'type' => 'RichTextBlock',
+            'inlines' => [['type' => 'TextRun', 'text' => $text]],
+        ];
+
+        $body = [
+            ['type' => 'TextBlock', 'text' => 'Approval needed', 'weight' => 'Bolder', 'size' => 'Medium'],
+            $plainText($title),
+        ];
+        if ($summary !== null) {
+            $body[] = $plainText($summary);
+        }
+
+        $this->postWebhook($approval, 'teams', $webhookUrl, [
+            'type' => 'message',
+            'attachments' => [[
+                'contentType' => 'application/vnd.microsoft.card.adaptive',
+                'contentUrl' => null,
+                'content' => [
+                    '$schema' => 'http://adaptivecards.io/schemas/adaptive-card.json',
+                    'type' => 'AdaptiveCard',
+                    'version' => '1.4',
+                    'body' => $body,
+                    'actions' => [
+                        ['type' => 'Action.OpenUrl', 'title' => 'Approve', 'url' => $approveUrl],
+                        ['type' => 'Action.OpenUrl', 'title' => 'Reject', 'url' => $rejectUrl],
+                        ['type' => 'Action.OpenUrl', 'title' => 'Open approvals inbox', 'url' => route('approvals.index')],
+                    ],
+                ],
+            ]],
+        ]);
+    }
+
+    /**
+     * The plain `text` fallback parses `<users/all>` mentions and `<url|label>`
+     * links, so angle brackets in the title are neutralised there.
+     *
+     * @param  array<string, mixed>  $credentials
+     */
+    private function sendGoogleChat(ApprovalRequest $approval, array $credentials, string $title, ?string $summary, string $approveUrl, string $rejectUrl): void
+    {
+        $webhookUrl = $credentials['webhook_url'] ?? null;
+        if (! is_string($webhookUrl) || $webhookUrl === '') {
+            return;
+        }
+
+        $paragraph = e($title);
+        if ($summary !== null) {
+            $paragraph .= '<br>'.e($summary);
+        }
+
+        $button = fn (string $text, string $url): array => [
+            'text' => $text,
+            'onClick' => ['openLink' => ['url' => $url]],
+        ];
+
+        $this->postWebhook($approval, 'google_chat', $webhookUrl, [
+            'text' => 'Approval needed: '.str_replace(['<', '>'], ['‹', '›'], $title)."\nApprove: {$approveUrl}\nReject: {$rejectUrl}",
+            'cardsV2' => [[
+                'cardId' => 'approval-'.$approval->id,
+                'card' => [
+                    'header' => ['title' => 'Approval needed'],
+                    'sections' => [[
+                        'widgets' => [
+                            ['textParagraph' => ['text' => $paragraph]],
+                            ['buttonList' => ['buttons' => [
+                                $button('Approve', $approveUrl),
+                                $button('Reject', $rejectUrl),
+                                $button('Open approvals inbox', route('approvals.index')),
+                            ]]],
+                        ],
                     ]],
                 ],
-            ])->throw();
+            ]],
+        ]);
+    }
+
+    /**
+     * Posts to a webhook; failures are logged without the URL, payload or
+     * exception message (webhook URLs and the Telegram bot URL embed their
+     * secret token).
+     *
+     * @param  array<string, mixed>  $payload
+     */
+    private function postWebhook(ApprovalRequest $approval, string $channel, string $url, array $payload): void
+    {
+        try {
+            Http::timeout(self::REQUEST_TIMEOUT_SECONDS)->post($url, $payload)->throw();
         } catch (Throwable $e) {
-            // Exception messages may contain the bot token in the URL — log only the status.
             Log::warning('Approval chat link delivery failed', [
                 'approval_id' => $approval->id,
-                'channel' => 'telegram',
+                'channel' => $channel,
                 'error' => $e instanceof RequestException
                     ? 'HTTP '.$e->response->status()
                     : class_basename($e),
             ]);
         }
+    }
+
+    private function escapeDiscordMarkdown(string $value): string
+    {
+        return (string) preg_replace('/([\\\\*_~`|>\[\]()#])/', '\\\\$1', $value);
     }
 
     private function escapeMrkdwn(string $value): string
