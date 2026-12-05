@@ -23,7 +23,7 @@ class ResumeCrewExecutionAction
             ->update(['status' => CrewExecutionStatus::Executing->value]);
 
         if ($updated === 0) {
-            $status = $execution->refresh()->getRawOriginal('status');
+            $status = $execution->fresh()?->getRawOriginal('status');
             $status = is_string($status) ? $status : 'unknown';
 
             throw new InvalidCrewExecutionStateException(
