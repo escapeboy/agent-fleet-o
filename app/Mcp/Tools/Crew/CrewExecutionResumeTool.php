@@ -2,8 +2,9 @@
 
 namespace App\Mcp\Tools\Crew;
 
+use App\Domain\Crew\Actions\ResumeCrewExecutionAction;
 use App\Domain\Crew\Enums\CrewExecutionStatus;
-use App\Domain\Crew\Jobs\ExecuteCrewJob;
+use App\Domain\Crew\Exceptions\InvalidCrewExecutionStateException;
 use App\Domain\Crew\Models\CrewExecution;
 use App\Mcp\Attributes\AssistantTool;
 use App\Mcp\Concerns\HasStructuredErrors;
@@ -51,13 +52,11 @@ class CrewExecutionResumeTool extends Tool
             return $this->notFoundError('crew execution');
         }
 
-        if ($execution->status !== CrewExecutionStatus::Paused) {
-            return $this->failedPreconditionError("Cannot resume execution in status '{$execution->status->value}'. Only paused executions can be resumed.");
+        try {
+            app(ResumeCrewExecutionAction::class)->execute($execution);
+        } catch (InvalidCrewExecutionStateException $e) {
+            return $this->failedPreconditionError($e->getMessage());
         }
-
-        $execution->update(['status' => CrewExecutionStatus::Executing]);
-
-        ExecuteCrewJob::dispatch($execution->id, $execution->team_id, resume: true);
 
         return Response::text(json_encode([
             'success' => true,
