@@ -8,6 +8,7 @@ use App\Domain\Experiment\Models\Experiment;
 use App\Domain\Shared\Models\Team;
 use App\Domain\Shared\Traits\BelongsToTeam;
 use App\Models\Artifact;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -37,6 +38,7 @@ class CrewExecution extends Model
         'completed_at',
         'quality_dimensions',
         'trust_mode',
+        'max_credits_per_run',
     ];
 
     protected function casts(): array
@@ -56,7 +58,55 @@ class CrewExecution extends Model
             'completed_at' => 'datetime',
             'error_metadata' => 'array',
             'trust_mode' => CrewExecutionTrustMode::class,
+            'max_credits_per_run' => 'integer',
         ];
+    }
+
+    /**
+     * True when this run has a per-run credit cap and its spend has reached it.
+     * A null or zero cap never blocks.
+     */
+    public function runBudgetExceeded(): bool
+    {
+        $cap = (int) $this->getAttribute('max_credits_per_run');
+
+        return $cap > 0 && (int) $this->getAttribute('total_cost_credits') >= $cap;
+    }
+
+    /**
+     * End the run as Failed because its per-run credit cap was reached.
+     * Does nothing when the run already ended.
+     */
+    public function markRunBudgetExceeded(): void
+    {
+        $status = $this->getAttribute('status');
+        if ($status instanceof CrewExecutionStatus && $status->isTerminal()) {
+            return;
+        }
+
+        $spent = (int) $this->getAttribute('total_cost_credits');
+        $cap = (int) $this->getAttribute('max_credits_per_run');
+        $error = "Crew run budget exceeded: spent {$spent} of {$cap} credits.";
+        $startedAt = $this->getAttribute('started_at');
+
+        $this->update([
+            'status' => CrewExecutionStatus::Failed,
+            'error_message' => $error,
+            'error_metadata' => [
+                'reason' => 'run_budget_exceeded',
+                'spent' => $spent,
+                'cap' => $cap,
+            ],
+            'completed_at' => now(),
+            'duration_ms' => $startedAt instanceof CarbonInterface
+                ? (int) $startedAt->diffInMilliseconds(now())
+                : null,
+        ]);
+
+        activity()
+            ->performedOn($this)
+            ->withProperties(['error' => $error])
+            ->log('crew.execution_failed');
     }
 
     public function crew(): BelongsTo

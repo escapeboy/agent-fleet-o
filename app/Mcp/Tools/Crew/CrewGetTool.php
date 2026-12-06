@@ -48,6 +48,7 @@ class CrewGetTool extends Tool
             'status' => $crew->status->value,
             'process_type' => $crew->process_type->value,
             'description' => $crew->description,
+            'max_credits_per_run' => $crew->max_credits_per_run,
             'members' => $crew->members->map(fn ($m) => [
                 'role' => $m->role->value,
                 'agent_name' => $m->agent?->name,

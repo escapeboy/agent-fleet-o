@@ -92,6 +92,7 @@ class ExecuteCrewAction
                 'skills' => $m->agent->skills->pluck('name')->toArray(),
             ])->toArray(),
             'settings' => $crew->settings ?? [],
+            'max_credits_per_run' => $crew->max_credits_per_run,
         ];
 
         $execution = CrewExecution::create([
@@ -104,6 +105,7 @@ class ExecuteCrewAction
             'config_snapshot' => $configSnapshot,
             'coordinator_iterations' => 0,
             'total_cost_credits' => 0,
+            'max_credits_per_run' => $crew->max_credits_per_run,
             'started_at' => now(),
         ]);
 

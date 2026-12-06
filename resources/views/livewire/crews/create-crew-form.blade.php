@@ -172,6 +172,10 @@
                 <x-form-input wire:model="qualityThreshold" type="number" label="Quality Threshold" min="0" max="1" step="0.05"
                     hint="Minimum QA score (0.0 - 1.0) to pass"
                     :error="$errors->first('qualityThreshold')" />
+
+                <x-form-input wire:model="maxCreditsPerRun" type="number" label="Max Credits per Run" min="1"
+                    hint="Spending cap for each run of this crew. Leave empty to rely on the team budget only."
+                    :error="$errors->first('maxCreditsPerRun')" />
             </div>
 
             {{-- Convergence Mode --}}

@@ -51,6 +51,9 @@ class CrewDetailPage extends Component
 
     public float $editQualityThreshold = 0.70;
 
+    /** Per-run credit cap; empty means no cap. */
+    public string $editMaxCreditsPerRun = '';
+
     // Inline member policy editing state
     public ?string $editingMemberId = null;
 
@@ -105,6 +108,7 @@ class CrewDetailPage extends Component
         }
         $this->editMaxIterations = $this->crew->max_task_iterations;
         $this->editQualityThreshold = $this->crew->quality_threshold;
+        $this->editMaxCreditsPerRun = $this->crew->max_credits_per_run !== null ? (string) $this->crew->max_credits_per_run : '';
         $this->editing = true;
     }
 
@@ -193,6 +197,7 @@ class CrewDetailPage extends Component
             'editProcessType' => 'required|in:sequential,parallel,hierarchical',
             'editMaxIterations' => 'required|integer|min:1|max:10',
             'editQualityThreshold' => 'required|numeric|min:0|max:1',
+            'editMaxCreditsPerRun' => 'nullable|integer|min:1',
         ]);
 
         try {
@@ -207,6 +212,8 @@ class CrewDetailPage extends Component
                 qualityThreshold: $this->editQualityThreshold,
                 workerAgentIds: $this->editWorkerIds,
                 workerConstraints: $this->editWorkerConstraints,
+                // Empty field clears the cap (0), otherwise set it
+                maxCreditsPerRun: $this->editMaxCreditsPerRun === '' ? 0 : (int) $this->editMaxCreditsPerRun,
             );
 
             $this->crew->refresh();

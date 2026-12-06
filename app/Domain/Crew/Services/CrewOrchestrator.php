@@ -227,6 +227,10 @@ class CrewOrchestrator
             return;
         }
 
+        if ($this->guardRunBudget($execution)) {
+            return;
+        }
+
         $tasks = $this->getTasks($execution);
 
         // Sequential = one at a time: if a task is already in flight (running, or
@@ -271,6 +275,10 @@ class CrewOrchestrator
         $scope->assertNotCancelled();
 
         if ($this->isPaused($execution)) {
+            return;
+        }
+
+        if ($this->guardRunBudget($execution)) {
             return;
         }
 
@@ -324,6 +332,10 @@ class CrewOrchestrator
     public function dispatchHierarchical(CrewExecution $execution, CrewExecutionScope $scope): void
     {
         $scope->assertNotCancelled();
+
+        if ($this->guardRunBudget($execution)) {
+            return;
+        }
 
         CoordinatorDecisionJob::dispatch(
             crewExecutionId: $execution->id,
@@ -501,6 +513,11 @@ class CrewOrchestrator
     {
         $this->invalidateTaskCache($execution);
 
+        // Run cap reached: no unblocked tasks, next round or synthesis.
+        if ($this->guardRunBudget($execution)) {
+            return;
+        }
+
         // Unblock tasks whose UUID-based depends_on list is now fully satisfied.
         // autoUnblock() checks that $task->status is Validated or Skipped before acting,
         // and directly dispatches ExecuteCrewTaskJob for each newly unblocked task.
@@ -526,6 +543,10 @@ class CrewOrchestrator
     public function onTaskRejected(CrewExecution $execution, CrewTaskExecution $task): void
     {
         $this->invalidateTaskCache($execution);
+
+        if ($this->guardRunBudget($execution)) {
+            return;
+        }
 
         if ($task->canRetry()) {
             // Retry: increment attempt, reset status, re-dispatch
@@ -561,6 +582,10 @@ class CrewOrchestrator
     {
         $this->invalidateTaskCache($execution);
 
+        if ($this->guardRunBudget($execution)) {
+            return;
+        }
+
         if ($task->canRetry()) {
             $task->update([
                 'status' => CrewTaskStatus::Pending,
@@ -583,6 +608,10 @@ class CrewOrchestrator
     {
         // Paused: claim nothing and do not synthesize; resume() re-seeds or completes.
         if ($this->isPaused($execution)) {
+            return;
+        }
+
+        if ($this->guardRunBudget($execution)) {
             return;
         }
 
@@ -624,6 +653,10 @@ class CrewOrchestrator
     {
         // Paused: no next round and no synthesis; resume() advances the round.
         if ($this->isPaused($execution)) {
+            return;
+        }
+
+        if ($this->guardRunBudget($execution)) {
             return;
         }
 
@@ -690,6 +723,10 @@ class CrewOrchestrator
     {
         // Paused: leave the task Pending; resume() dispatches it later.
         if ($this->isPaused($execution)) {
+            return;
+        }
+
+        if ($this->guardRunBudget($execution)) {
             return;
         }
         // Iterative skip loop — avoids infinite recursion when consecutive tasks are skipped.
@@ -1025,6 +1062,34 @@ class CrewOrchestrator
         }
 
         return array_intersect_key($context, array_flip($contextScope));
+    }
+
+    /**
+     * Per-run credit cap: once the run's spend reaches its cap, end it as Failed and
+     * dispatch nothing more. Soft cap — calls already in flight can push spend past it.
+     * Returns true when the caller must stop. A null cap never stops the run.
+     */
+    private function guardRunBudget(CrewExecution $execution): bool
+    {
+        if ((int) $execution->getAttribute('max_credits_per_run') <= 0) {
+            return false;
+        }
+
+        $execution->refresh();
+
+        if (! $execution->runBudgetExceeded()) {
+            return false;
+        }
+
+        $execution->markRunBudgetExceeded();
+
+        Log::warning('Crew run budget exceeded; no further work dispatched', [
+            'execution_id' => $execution->id,
+            'spent' => $execution->total_cost_credits,
+            'cap' => $execution->getAttribute('max_credits_per_run'),
+        ]);
+
+        return true;
     }
 
     private function isPaused(CrewExecution $execution): bool

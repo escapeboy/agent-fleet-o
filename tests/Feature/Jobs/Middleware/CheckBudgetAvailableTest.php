@@ -4,6 +4,7 @@ namespace Tests\Feature\Jobs\Middleware;
 
 use App\Domain\Agent\Models\Agent;
 use App\Domain\Budget\Models\CreditLedger;
+use App\Domain\Crew\Enums\CrewExecutionStatus;
 use App\Domain\Crew\Models\Crew;
 use App\Domain\Crew\Models\CrewExecution;
 use App\Domain\Experiment\Models\Experiment;
@@ -237,6 +238,34 @@ class CheckBudgetAvailableTest extends TestCase
     public function test_allows_crew_job_with_unknown_execution(): void
     {
         $this->assertTrue($this->runMiddleware($this->makeCrewJob((string) Str::uuid7())));
+    }
+
+    public function test_blocks_crew_job_and_fails_execution_when_run_cap_reached(): void
+    {
+        $execution = $this->makeCrewExecution(null);
+        $execution->update(['max_credits_per_run' => 100, 'total_cost_credits' => 100]);
+
+        $this->assertFalse($this->runMiddleware($this->makeCrewJob($execution->id)));
+
+        $fresh = CrewExecution::withoutGlobalScopes()->whereKey($execution->id)->firstOrFail();
+        $this->assertSame(CrewExecutionStatus::Failed, $fresh->getAttribute('status'));
+        $this->assertSame('run_budget_exceeded', data_get($fresh->getAttribute('error_metadata'), 'reason'));
+        $this->assertStringContainsString('budget', (string) $fresh->getAttribute('error_message'));
+    }
+
+    public function test_allows_crew_job_under_run_cap_and_with_null_cap(): void
+    {
+        $under = $this->makeCrewExecution(null);
+        $under->update(['max_credits_per_run' => 100, 'total_cost_credits' => 99]);
+
+        $this->assertTrue($this->runMiddleware($this->makeCrewJob($under->id)));
+        $this->assertSame(CrewExecutionStatus::Executing, $under->fresh()?->status);
+
+        $uncapped = $this->makeCrewExecution(null);
+        $uncapped->update(['max_credits_per_run' => null, 'total_cost_credits' => 1_000_000]);
+
+        $this->assertTrue($this->runMiddleware($this->makeCrewJob($uncapped->id)));
+        $this->assertSame(CrewExecutionStatus::Executing, $uncapped->fresh()?->status);
     }
 
     public function test_blocks_job_when_experiment_budget_cap_exceeded(): void

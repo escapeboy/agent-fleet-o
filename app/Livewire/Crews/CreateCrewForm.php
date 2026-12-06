@@ -41,6 +41,9 @@ class CreateCrewForm extends Component
 
     public float $minValidatedRatio = 1.0;
 
+    /** Optional per-run credit cap; empty means only the team budget applies. */
+    public string $maxCreditsPerRun = '';
+
     // AI Generate from prompt
     public bool $showGenerateModal = false;
 
@@ -61,6 +64,7 @@ class CreateCrewForm extends Component
             'qualityThreshold' => 'required|numeric|min:0|max:1',
             'convergenceMode' => 'required|in:any_validated,all_validated,threshold_ratio,quality_gate',
             'minValidatedRatio' => 'required_if:convergenceMode,threshold_ratio|numeric|min:0|max:1',
+            'maxCreditsPerRun' => 'nullable|integer|min:1',
         ];
     }
 
@@ -129,6 +133,7 @@ class CreateCrewForm extends Component
                 settings: $settings,
                 teamId: auth()->user()->currentTeam?->id,
                 workerConstraints: $this->workerConstraints,
+                maxCreditsPerRun: $this->maxCreditsPerRun !== '' ? (int) $this->maxCreditsPerRun : null,
             );
 
             session()->flash('message', "Crew '{$crew->name}' created successfully.");
