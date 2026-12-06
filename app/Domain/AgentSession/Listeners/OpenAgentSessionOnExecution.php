@@ -41,47 +41,52 @@ class OpenAgentSessionOnExecution
 
     public function handle(ExperimentTransitioned $event): void
     {
-        $experiment = $event->experiment;
+        // This side effect must not fail an already-committed transition.
+        try {
+            $experiment = $event->experiment;
 
-        if (! in_array($experiment->track, self::AGENT_TRACKS, true)) {
-            return;
+            if (! in_array($experiment->track, self::AGENT_TRACKS, true)) {
+                return;
+            }
+
+            if (! in_array($event->toState, self::OPENING_STATES, true)) {
+                return;
+            }
+
+            // One open session per experiment. Building-then-Executing, or a retry
+            // re-entering the pipeline, must not spawn a second. Team-explicit +
+            // scope-free so the check is correct regardless of ambient team context.
+            $alreadyOpen = AgentSession::withoutGlobalScopes()
+                ->where('team_id', $experiment->team_id)
+                ->where('experiment_id', $experiment->id)
+                ->whereIn('status', [
+                    AgentSessionStatus::Pending->value,
+                    AgentSessionStatus::Active->value,
+                    AgentSessionStatus::Sleeping->value,
+                ])
+                ->exists();
+
+            if ($alreadyOpen) {
+                return;
+            }
+
+            $session = $this->create->execute(
+                teamId: $experiment->team_id,
+                agentId: $experiment->agent_id,
+                experimentId: $experiment->id,
+                metadata: [
+                    'track' => $experiment->track->value,
+                    'opened_on_state' => $event->toState->value,
+                ],
+            );
+
+            $session->update([
+                'status' => AgentSessionStatus::Active,
+                'started_at' => now(),
+                'last_heartbeat_at' => now(),
+            ]);
+        } catch (\Throwable $e) {
+            report($e);
         }
-
-        if (! in_array($event->toState, self::OPENING_STATES, true)) {
-            return;
-        }
-
-        // One open session per experiment. Building-then-Executing, or a retry
-        // re-entering the pipeline, must not spawn a second. Team-explicit +
-        // scope-free so the check is correct regardless of ambient team context.
-        $alreadyOpen = AgentSession::withoutGlobalScopes()
-            ->where('team_id', $experiment->team_id)
-            ->where('experiment_id', $experiment->id)
-            ->whereIn('status', [
-                AgentSessionStatus::Pending->value,
-                AgentSessionStatus::Active->value,
-                AgentSessionStatus::Sleeping->value,
-            ])
-            ->exists();
-
-        if ($alreadyOpen) {
-            return;
-        }
-
-        $session = $this->create->execute(
-            teamId: $experiment->team_id,
-            agentId: $experiment->agent_id,
-            experimentId: $experiment->id,
-            metadata: [
-                'track' => $experiment->track->value,
-                'opened_on_state' => $event->toState->value,
-            ],
-        );
-
-        $session->update([
-            'status' => AgentSessionStatus::Active,
-            'started_at' => now(),
-            'last_heartbeat_at' => now(),
-        ]);
     }
 }

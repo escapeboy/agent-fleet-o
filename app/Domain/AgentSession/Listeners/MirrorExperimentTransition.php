@@ -22,30 +22,35 @@ class MirrorExperimentTransition
 
     public function handle(ExperimentTransitioned $event): void
     {
-        // Team-explicit + scope-free: transitions fire from Horizon queue jobs
-        // where TeamScope short-circuits (runningInConsole), so a plain
-        // where('experiment_id') would match sessions across ALL teams and could
-        // mirror one team's transition into another team's session log. Pin to
-        // the experiment's own team, matching Open/CloseAgentSession listeners.
-        $session = AgentSession::withoutGlobalScopes()
-            ->where('team_id', $event->experiment->team_id)
-            ->where('experiment_id', $event->experiment->id)
-            ->whereIn('status', ['pending', 'active', 'sleeping'])
-            ->latest('created_at')
-            ->first();
+        // This side effect must not fail an already-committed transition.
+        try {
+            // Team-explicit + scope-free: transitions fire from Horizon queue jobs
+            // where TeamScope short-circuits (runningInConsole), so a plain
+            // where('experiment_id') would match sessions across ALL teams and could
+            // mirror one team's transition into another team's session log. Pin to
+            // the experiment's own team, matching Open/CloseAgentSession listeners.
+            $session = AgentSession::withoutGlobalScopes()
+                ->where('team_id', $event->experiment->team_id)
+                ->where('experiment_id', $event->experiment->id)
+                ->whereIn('status', ['pending', 'active', 'sleeping'])
+                ->latest('created_at')
+                ->first();
 
-        if (! $session) {
-            return;
+            if (! $session) {
+                return;
+            }
+
+            $this->append->execute(
+                session: $session,
+                kind: AgentSessionEventKind::Transition,
+                payload: [
+                    'experiment_id' => $event->experiment->id,
+                    'from_state' => $event->fromState->value,
+                    'to_state' => $event->toState->value,
+                ],
+            );
+        } catch (\Throwable $e) {
+            report($e);
         }
-
-        $this->append->execute(
-            session: $session,
-            kind: AgentSessionEventKind::Transition,
-            payload: [
-                'experiment_id' => $event->experiment->id,
-                'from_state' => $event->fromState->value,
-                'to_state' => $event->toState->value,
-            ],
-        );
     }
 }

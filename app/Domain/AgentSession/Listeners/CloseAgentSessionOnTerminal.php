@@ -29,29 +29,34 @@ class CloseAgentSessionOnTerminal
 
     public function handle(ExperimentTransitioned $event): void
     {
-        $target = $this->mapStatus($event->toState);
+        // This side effect must not fail an already-committed transition.
+        try {
+            $target = $this->mapStatus($event->toState);
 
-        if ($target === null) {
-            return;
+            if ($target === null) {
+                return;
+            }
+
+            $experiment = $event->experiment;
+
+            $session = AgentSession::withoutGlobalScopes()
+                ->where('team_id', $experiment->team_id)
+                ->where('experiment_id', $experiment->id)
+                ->whereIn('status', self::OPEN_STATUSES)
+                ->latest('created_at')
+                ->first();
+
+            if (! $session) {
+                return;
+            }
+
+            $session->update([
+                'status' => $target,
+                'ended_at' => now(),
+            ]);
+        } catch (\Throwable $e) {
+            report($e);
         }
-
-        $experiment = $event->experiment;
-
-        $session = AgentSession::withoutGlobalScopes()
-            ->where('team_id', $experiment->team_id)
-            ->where('experiment_id', $experiment->id)
-            ->whereIn('status', self::OPEN_STATUSES)
-            ->latest('created_at')
-            ->first();
-
-        if (! $session) {
-            return;
-        }
-
-        $session->update([
-            'status' => $target,
-            'ended_at' => now(),
-        ]);
     }
 
     private function mapStatus(ExperimentStatus $state): ?AgentSessionStatus
