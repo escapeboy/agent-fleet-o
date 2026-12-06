@@ -32,6 +32,7 @@ use App\Domain\Agent\Services\SandboxedWorkspace;
 use App\Domain\Agent\Services\SandboxFileActivityCollector;
 use App\Domain\Agent\Services\ToolRecoveryOrchestrator;
 use App\Domain\Agent\Services\WorkspaceContractWriter;
+use App\Domain\Approval\Actions\NotifyApproversOfPendingApprovalAction;
 use App\Domain\Approval\Enums\ApprovalStatus;
 use App\Domain\Approval\Models\ApprovalRequest;
 use App\Domain\Bridge\Services\BridgeRouter;
@@ -1317,7 +1318,7 @@ class ExecuteAgentAction
                 : null;
 
             if ($experiment) {
-                ApprovalRequest::withoutGlobalScopes()->create([
+                $clarification = ApprovalRequest::withoutGlobalScopes()->create([
                     'experiment_id' => $experiment->id,
                     'team_id' => $experiment->team_id,
                     'status' => ApprovalStatus::Pending,
@@ -1344,6 +1345,8 @@ class ExecuteAgentAction
                     ],
                     'expires_at' => now()->addHours(48),
                 ]);
+
+                app(NotifyApproversOfPendingApprovalAction::class)->forApprovalRequest($clarification);
 
                 app(TransitionExperimentAction::class)->execute(
                     experiment: $experiment,

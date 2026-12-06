@@ -67,6 +67,8 @@ class CreateActionProposalAction
     private function applyDecisionRubric(ActionProposal $proposal): ActionProposal
     {
         if (! config('decision_rubric.enabled', true)) {
+            $this->notifyApprovers($proposal);
+
             return $proposal;
         }
 
@@ -121,7 +123,10 @@ class CreateActionProposalAction
             }
 
             // require_human → stay pending for the approval inbox.
-            return $proposal->refresh();
+            $proposal->refresh();
+            $this->notifyApprovers($proposal);
+
+            return $proposal;
         }
 
         $proposal->update([
@@ -143,10 +148,21 @@ class CreateActionProposalAction
                 'decision_reason' => "Auto-rejected by decision rubric (score {$score->total}/25).",
             ]);
         } elseif ($score->recommendation === DecisionRubric::HUMAN_REVIEW) {
-            $this->maybeDispatchModelReview($proposal);
+            // When the model reviewer takes it, humans are only told if it escalates.
+            if (! $this->maybeDispatchModelReview($proposal)) {
+                $proposal->refresh();
+                $this->notifyApprovers($proposal);
+
+                return $proposal;
+            }
         }
 
         return $proposal->refresh();
+    }
+
+    private function notifyApprovers(ActionProposal $proposal): void
+    {
+        app(NotifyApproversOfPendingApprovalAction::class)->forActionProposal($proposal);
     }
 
     /**
@@ -155,11 +171,15 @@ class CreateActionProposalAction
      * escalate to a human. Only reached from the legacy (no AgentPolicy)
      * branch, so a policy's "require human" is never overridden.
      */
-    private function maybeDispatchModelReview(ActionProposal $proposal): void
+    private function maybeDispatchModelReview(ActionProposal $proposal): bool
     {
         if (ReviewActionProposalJob::isEligible($proposal)) {
             ReviewActionProposalJob::dispatch($proposal->id);
+
+            return true;
         }
+
+        return false;
     }
 
     /**
