@@ -28,22 +28,11 @@
             <table class="w-full table-fixed divide-y divide-gray-200">
                 <thead class="bg-gray-50">
                     <tr>
-                        @php
-                            $sortIcon = fn($field) => $sortField === $field
-                                ? ($sortDirection === 'asc' ? '&#9650;' : '&#9660;')
-                                : '<span class="text-gray-300">&#9650;</span>';
-                        @endphp
-                        <th wire:click="sortBy('name')" class="cursor-pointer px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500 hover:text-gray-700">
-                            Name {!! $sortIcon('name') !!}
-                        </th>
-                        <th wire:click="sortBy('status')" class="cursor-pointer px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500 hover:text-gray-700">
-                            Status {!! $sortIcon('status') !!}
-                        </th>
+                        <x-sortable-th field="name" :sort-field="$sortField" :sort-direction="$sortDirection" class="px-6 py-3">Name</x-sortable-th>
+                        <x-sortable-th field="status" :sort-field="$sortField" :sort-direction="$sortDirection" class="px-6 py-3">Status</x-sortable-th>
                         <th class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Pages</th>
                         <th class="hidden md:table-cell px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Custom Domain</th>
-                        <th wire:click="sortBy('created_at')" class="hidden md:table-cell cursor-pointer px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500 hover:text-gray-700">
-                            Created {!! $sortIcon('created_at') !!}
-                        </th>
+                        <x-sortable-th field="created_at" :sort-field="$sortField" :sort-direction="$sortDirection" class="hidden md:table-cell px-6 py-3">Created</x-sortable-th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-gray-200">

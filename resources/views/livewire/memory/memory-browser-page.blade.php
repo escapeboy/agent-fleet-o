@@ -116,20 +116,13 @@
         <table class="min-w-full divide-y divide-gray-200">
             <thead class="bg-gray-50">
                 <tr>
-                    @php
-                        $sortIcon = fn($field) => $sortField === $field
-                            ? ($sortDirection === 'asc' ? '&#9650;' : '&#9660;')
-                            : '<span class="text-gray-300">&#9650;</span>';
-                    @endphp
                     <th class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Agent</th>
                     <th class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Content</th>
                     <th class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Tier</th>
                     <th class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Belief</th>
                     <th class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Source</th>
                     <th class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Project</th>
-                    <th wire:click="sortBy('created_at')" class="cursor-pointer px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500 hover:text-gray-700">
-                        Created {!! $sortIcon('created_at') !!}
-                    </th>
+                    <x-sortable-th field="created_at" :sort-field="$sortField" :sort-direction="$sortDirection" class="px-6 py-3">Created</x-sortable-th>
                     <th class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500"></th>
                 </tr>
             </thead>
