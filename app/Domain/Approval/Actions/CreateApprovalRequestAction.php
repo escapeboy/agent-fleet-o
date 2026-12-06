@@ -62,7 +62,14 @@ class CreateApprovalRequestAction
         }
 
         // Tell the team's approvers a new approval is waiting. Never blocks approval.
-        app(NotifyApproversOfPendingApprovalAction::class)->forApprovalRequest($approval);
+        // Experiments with constraints.auto_approve have their approval flipped to
+        // Approved by the caller right after this, so nobody needs to be alerted.
+        $autoApproved = ! empty($experiment->constraints['auto_approve'])
+            || ! empty($context['auto_approved']);
+
+        if (! $autoApproved) {
+            app(NotifyApproversOfPendingApprovalAction::class)->forApprovalRequest($approval);
+        }
 
         return $approval;
     }

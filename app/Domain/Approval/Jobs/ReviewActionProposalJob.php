@@ -80,7 +80,15 @@ class ReviewActionProposalJob implements ShouldQueue
     {
         $proposal = ActionProposal::withoutGlobalScopes()->find($this->actionProposalId);
 
-        if (! $proposal || ! self::isEligible($proposal)) {
+        if (! $proposal) {
+            return;
+        }
+
+        if (! self::isEligible($proposal)) {
+            // No model review will happen (e.g. the team turned it off after
+            // dispatch); a still-open proposal now waits for a human.
+            $this->notifyIfStillWaiting($proposal);
+
             return;
         }
 
@@ -145,6 +153,26 @@ class ReviewActionProposalJob implements ShouldQueue
 
         if ($this->recordOnPendingProposal($proposal, $review)) {
             $this->audit($proposal, 'action_proposal.model_escalated', $result);
+            $this->notifyApprovers($proposal);
+        }
+    }
+
+    /**
+     * The job died (timeout, worker crash) before handing the proposal back:
+     * tell the approvers so a still-open proposal is not left unseen.
+     */
+    public function failed(?Throwable $exception = null): void
+    {
+        $proposal = ActionProposal::withoutGlobalScopes()->find($this->actionProposalId);
+
+        if ($proposal) {
+            $this->notifyIfStillWaiting($proposal);
+        }
+    }
+
+    private function notifyIfStillWaiting(ActionProposal $proposal): void
+    {
+        if ($proposal->isPending() && ! $proposal->isExpired()) {
             $this->notifyApprovers($proposal);
         }
     }

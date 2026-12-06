@@ -321,6 +321,49 @@ class PendingApprovalNotificationTest extends TestCase
         $this->assertSame(3, $this->totalRequested());
     }
 
+    public function test_auto_approved_experiment_approval_does_not_notify(): void
+    {
+        $experiment = $this->experiment();
+        $experiment->update(['constraints' => array_merge((array) $experiment->constraints, ['auto_approve' => true])]);
+
+        // Web-build path: no auto_approved flag in context, decided by the constraint.
+        app(CreateApprovalRequestAction::class)->execute($experiment->refresh(), context: ['type' => 'website_review']);
+
+        // Outbound batch path: flag passed in context.
+        app(CreateApprovalRequestAction::class)->execute($this->experiment(), context: ['auto_approved' => true]);
+
+        $this->assertSame(0, $this->totalRequested());
+        Queue::assertNotPushed(SendPushNotificationJob::class);
+    }
+
+    public function test_model_review_that_never_runs_still_notifies_humans(): void
+    {
+        config([
+            'decision_rubric.enabled' => true,
+            'decision_rubric.auto_execute.enabled' => false,
+            'decision_rubric.auto_reject.enabled' => false,
+        ]);
+        $this->team->update(['settings' => ['approval_model_review' => true]]);
+
+        $skipped = $this->proposal('medium', []);
+        $crashed = $this->proposal('medium', []);
+        $this->assertSame(0, $this->totalRequested());
+
+        // Setting turned off after dispatch: the job bails out early.
+        $this->team->update(['settings' => ['approval_model_review' => false]]);
+        /** @var AiGatewayInterface&MockInterface $gateway */
+        $gateway = Mockery::mock(AiGatewayInterface::class);
+        $gateway->shouldNotReceive('complete');
+        (new ReviewActionProposalJob($skipped->id))->handle(new ActionProposalModelReviewer($gateway));
+
+        $this->assertSame(3, $this->totalRequested());
+
+        // Job timed out / worker crashed: the failed() hook notifies.
+        (new ReviewActionProposalJob($crashed->id))->failed(new \RuntimeException('timeout'));
+
+        $this->assertSame(6, $this->totalRequested());
+    }
+
     public function test_notification_failure_never_blocks_approval_creation(): void
     {
         $this->mock(NotificationService::class, function (MockInterface $mock) {
