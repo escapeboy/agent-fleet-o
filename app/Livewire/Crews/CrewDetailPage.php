@@ -4,6 +4,7 @@ namespace App\Livewire\Crews;
 
 use App\Domain\Agent\Enums\AgentStatus;
 use App\Domain\Agent\Models\Agent;
+use App\Domain\Crew\Actions\ExportCrewYamlAction;
 use App\Domain\Crew\Actions\ReorderCrewMembersAction;
 use App\Domain\Crew\Actions\UpdateCrewAction;
 use App\Domain\Crew\Enums\CrewExecutionStatus;
@@ -15,7 +16,9 @@ use App\Domain\Crew\Models\CrewExecution;
 use App\Domain\Crew\Models\CrewMember;
 use App\Domain\Crew\Models\CrewTaskExecution;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Str;
 use Livewire\Component;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class CrewDetailPage extends Component
 {
@@ -63,6 +66,19 @@ class CrewDetailPage extends Component
     public function mount(Crew $crew): void
     {
         $this->crew = $crew;
+    }
+
+    public function downloadYaml(): StreamedResponse
+    {
+        abort_unless($this->crew->team_id === auth()->user()->current_team_id, 403);
+
+        $crew = $this->crew;
+        $yaml = app(ExportCrewYamlAction::class)->execute($crew)['yaml'];
+        $filename = (Str::slug($crew->name) ?: 'crew').'.crew.yaml';
+
+        return response()->streamDownload(function () use ($yaml): void {
+            echo $yaml;
+        }, $filename, ['Content-Type' => 'application/yaml']);
     }
 
     public function toggleStatus(): void
