@@ -13,7 +13,7 @@ class ComparePagesTest extends TestCase
 {
     // No RefreshDatabase — every page under test is a pure render.
 
-    private const SLUGS = ['langgraph', 'crewai', 'n8n', 'dify', 'flowise', 'microsoft-agent-365', 'openhands', 'flightdeck', 'mission-control', 'crewform', 'ai-agent-control-planes'];
+    private const SLUGS = ['langgraph', 'crewai', 'n8n', 'dify', 'flowise', 'microsoft-agent-365', 'openhands', 'flightdeck', 'mission-control', 'crewform', 'opengeni', 'ai-agent-control-planes'];
 
     protected function setUp(): void
     {
@@ -38,6 +38,7 @@ class ComparePagesTest extends TestCase
             'flightdeck' => ['flightdeck'],
             'mission-control' => ['mission-control'],
             'crewform' => ['crewform'],
+            'opengeni' => ['opengeni'],
             'ai-agent-control-planes' => ['ai-agent-control-planes'],
         ];
     }
@@ -228,6 +229,46 @@ class ComparePagesTest extends TestCase
         $this->assertStringContainsString('Claude Code', $text);
         $this->assertStringContainsString('approval window', $text);
         $this->assertStringNotContainsStringIgnoringCase('never time out', $text);
+        $this->assertStringNotContainsStringIgnoringCase('never expire', $text);
+    }
+
+    public function test_opengeni_page_renders_h1_table_and_states_no_competitor_facts(): void
+    {
+        $h1 = config('comparisons.opengeni.h1');
+        $this->assertIsString($h1);
+
+        $response = $this->get('/compare/opengeni');
+        $response->assertOk();
+        $html = $response->getContent();
+        $this->assertIsString($html);
+
+        $this->assertMatchesRegularExpression(
+            '#<h1[^>]*>\s*'.preg_quote(e($h1), '#').'\s*</h1>#',
+            $html,
+        );
+        $response->assertSee('When Opengeni is the better fit');
+        $this->assertSame(3, substr_count($html, '<th scope="col"'));
+
+        $table = config('comparisons.opengeni.table');
+        $this->assertIsArray($table);
+        $this->assertCount(8, $table);
+        foreach ($table as $row) {
+            $this->assertSame('See their docs', $row['tool']);
+        }
+        $this->assertNull(config('comparisons.opengeni.notice'));
+
+        $this->assertSame(1, preg_match('#<main[^>]*>(.*)</main>#s', $html, $m));
+        $text = html_entity_decode(strip_tags($m[1]), ENT_QUOTES | ENT_HTML5);
+        $this->assertDoesNotMatchRegularExpression('/[$€£]\s?\d/u', $text);
+        $this->assertDoesNotMatchRegularExpression('/\bper[\s-](user|seat|month)\b/iu', $text);
+        $this->assertDoesNotMatchRegularExpression('/\b(alpha|beta|stars?|azure|apache)\b/iu', $text);
+        $this->assertStringContainsString('hash', $text);
+        $this->assertStringContainsString('JSONL', $text);
+        $this->assertStringContainsString('dontAsk', $text);
+        $this->assertStringContainsString('approval window', $text);
+        $this->assertStringNotContainsStringIgnoringCase('tamper-proof', $text);
+        $this->assertStringNotContainsStringIgnoringCase('kill switch', $text);
+        $this->assertStringNotContainsStringIgnoringCase('one-click', $text);
         $this->assertStringNotContainsStringIgnoringCase('never expire', $text);
     }
 

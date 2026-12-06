@@ -4,6 +4,7 @@ namespace App\Domain\Experiment\Actions;
 
 use App\Domain\Experiment\Enums\ExperimentStatus;
 use App\Domain\Experiment\Events\ExperimentTransitioned;
+use App\Domain\Experiment\Exceptions\InvalidExperimentTransitionException;
 use App\Domain\Experiment\Models\Experiment;
 use App\Domain\Experiment\Models\ExperimentStateTransition;
 use App\Domain\Experiment\States\ExperimentStateMachine;
@@ -34,7 +35,7 @@ class TransitionExperimentAction
             $prerequisiteError = $this->prerequisiteValidator->validate($experiment, $toState);
 
             if ($prerequisiteError) {
-                throw new \InvalidArgumentException($prerequisiteError);
+                throw new InvalidExperimentTransitionException($prerequisiteError, $fromState, $toState);
             }
 
             $experiment->update([
