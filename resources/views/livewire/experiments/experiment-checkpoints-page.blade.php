@@ -70,10 +70,8 @@
     </div>
 
     @if($showResumeConfirm)
-        <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-            <div class="w-full max-w-md rounded-xl bg-white p-6 shadow-xl">
-                <h2 class="text-lg font-semibold text-gray-900">Resume from checkpoint?</h2>
-                <p class="mt-2 text-sm text-gray-600">
+        <x-modal id="resume-checkpoint-modal" title="Resume from checkpoint?" on-close="$wire.set('showResumeConfirm', false)">
+                <p class="text-sm text-gray-600">
                     This re-triggers execution from the most recent checkpoint. Saved step state is preserved.
                 </p>
                 <div class="mt-6 flex justify-end gap-3">
@@ -88,7 +86,6 @@
                         Resume
                     </button>
                 </div>
-            </div>
-        </div>
+        </x-modal>
     @endif
 </div>

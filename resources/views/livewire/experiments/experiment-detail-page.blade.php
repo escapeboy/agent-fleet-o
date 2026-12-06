@@ -311,13 +311,7 @@
 
     {{-- Share Modal --}}
     @if($showShareModal)
-        <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-            <div class="w-full max-w-md rounded-xl bg-white p-6 shadow-xl">
-                <div class="mb-4 flex items-center justify-between">
-                    <h3 class="text-lg font-semibold text-gray-900">Share Experiment</h3>
-                    <button wire:click="$set('showShareModal', false)" class="text-gray-400 hover:text-gray-600">✕</button>
-                </div>
-
+        <x-modal id="share-modal" title="Share Experiment" on-close="$wire.set('showShareModal', false)">
                 @if(!$experiment->share_token)
                     <p class="mb-4 text-sm text-gray-600">Generate a public link so stakeholders can view this experiment without signing in.</p>
                     <button wire:click="generateShareToken"
@@ -378,8 +372,7 @@
                         </button>
                     </div>
                 @endif
-            </div>
-        </div>
+        </x-modal>
     @endif
 
     {{-- Parent experiment link --}}
