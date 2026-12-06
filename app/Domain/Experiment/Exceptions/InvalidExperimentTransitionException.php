@@ -34,28 +34,21 @@ class InvalidExperimentTransitionException extends InvalidArgumentException
     }
 
     /**
-     * Statuses reachable from the current one, excluding the target that was
-     * just rejected (a retry/iteration/rejection-cycle limit or a failed
-     * prerequisite can block a transition the map otherwise permits).
+     * Statuses the transition map allows from the current one.
      *
      * @return list<ExperimentStatus>
      */
     public function allowedTransitions(): array
     {
-        return array_values(array_filter(
-            ExperimentTransitionMap::allowedTransitions($this->from),
-            fn (ExperimentStatus $status): bool => $status !== $this->to,
-        ));
+        return array_values(ExperimentTransitionMap::allowedTransitions($this->from));
     }
 
-    /**
-     * Uses the same API predicate as the global JSON error envelope in
-     * bootstrap/app.php; MCP JSON-RPC endpoints are deliberately excluded.
-     */
     public function render(Request $request): ?JsonResponse
     {
         $isApiRequest = $request->is('api/*')
             || $request->is('v1/*')
+            || $request->is('mcp')
+            || $request->is('mcp/*')
             || $request->expectsJson();
 
         if (! $isApiRequest) {

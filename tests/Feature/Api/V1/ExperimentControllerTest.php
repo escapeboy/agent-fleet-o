@@ -166,7 +166,10 @@ class ExperimentControllerTest extends ApiTestCase
 
         $allowed = $response->json('allowed_transitions');
         $this->assertIsArray($allowed);
-        $this->assertNotContains('executing', $allowed);
+        // allowed_transitions mirrors the transition map: executing is allowed
+        // from draft by the map, only the prerequisite blocked it.
+        $this->assertTrue(array_is_list($allowed));
+        $this->assertContains('executing', $allowed);
         $this->assertContains('scoring', $allowed);
 
         $this->assertSame('draft', $experiment->fresh()?->status->value);
