@@ -55,6 +55,15 @@
                 @endif
             </div>
 
+            {{-- Agent's justification (agent tool calls held by an approval condition) --}}
+            @php $justification = $p->payload['justification'] ?? null; @endphp
+            @if($p->target_type === \App\Domain\Tool\Services\ToolApprovalGate::TARGET_TYPE && is_string($justification) && trim($justification) !== '')
+                <div class="rounded-md border border-gray-200 bg-gray-50 p-2 text-xs">
+                    <p class="mb-1 font-semibold text-gray-700">Agent's justification</p>
+                    <p class="whitespace-pre-line text-gray-600">{{ $justification }}</p>
+                </div>
+            @endif
+
             {{-- Payload --}}
             @if(! empty($p->payload))
                 <div>

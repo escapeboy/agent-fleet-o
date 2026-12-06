@@ -16,6 +16,7 @@ use App\Domain\Approval\Events\ActionProposalExecuted;
 use App\Domain\Approval\Jobs\ExecuteActionProposalJob;
 use App\Domain\Approval\Models\ActionProposal;
 use App\Domain\Approval\Services\ActionProposalExecutor;
+use App\Domain\Audit\Models\AuditEntry;
 use App\Domain\Shared\Models\Team;
 use App\Domain\Tool\Actions\ResolveAgentToolsAction;
 use App\Domain\Tool\Enums\ToolStatus;
@@ -564,6 +565,118 @@ class ToolApprovalGateTest extends TestCase
         $this->assertStringContainsString('No deploys from agents', $result);
         $this->assertStringNotContainsString('[ ] deploy to prod', $result);
         $this->assertSame(0, ActionProposal::count());
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    private function justificationRule(): array
+    {
+        return [
+            ['arg' => 'todos', 'op' => 'contains', 'value' => 'deploy', 'action' => 'require_justification', 'reason' => 'Explain deploys'],
+        ];
+    }
+
+    public function test_justification_rule_refuses_call_without_reason(): void
+    {
+        $this->attachConditionalPlanTool($this->justificationRule());
+        $tool = $this->updatePlanTool();
+
+        $this->assertStringContainsString('justification', $tool->description());
+
+        foreach ([null, '   '] as $justification) {
+            $result = $justification === null
+                ? (string) $tool->handle(todos: $this->deployTodos())
+                : (string) $tool->handle(todos: $this->deployTodos(), justification: $justification);
+
+            $this->assertStringContainsString('requires a written justification', $result);
+            $this->assertStringContainsString('Explain deploys', $result);
+            $this->assertStringContainsString('did not run', $result);
+            $this->assertStringNotContainsString('[ ] deploy to prod', $result);
+        }
+
+        $this->assertSame(0, ActionProposal::count());
+        $this->assertSame(0, AuditEntry::where('event', ToolApprovalGate::AUDIT_EVENT_JUSTIFIED)->count());
+    }
+
+    public function test_justification_rule_runs_call_and_records_reason(): void
+    {
+        $planTool = $this->attachConditionalPlanTool($this->justificationRule());
+
+        $result = (string) $this->updatePlanTool()->handle(todos: $this->deployTodos(), justification: '  Release 4.2 approved in standup ');
+
+        $this->assertStringContainsString('[ ] deploy to prod', $result);
+        $this->assertStringNotContainsString('Release 4.2', $result, 'the original tool must not receive the justification');
+        $this->assertSame(0, ActionProposal::count());
+
+        $entry = AuditEntry::where('event', ToolApprovalGate::AUDIT_EVENT_JUSTIFIED)->sole();
+        $this->assertSame($this->team->id, $entry->getAttribute('team_id'));
+        $this->assertSame(Agent::class, $entry->subject_type);
+        $this->assertSame($this->agent->id, $entry->subject_id);
+        $properties = $entry->getAttribute('properties');
+        $this->assertIsArray($properties);
+        $this->assertSame('update_plan', $properties['tool']);
+        $this->assertSame($planTool->id, $properties['tool_id']);
+        $this->assertSame('todos', $properties['arg']);
+        $this->assertSame('contains', $properties['op']);
+        $this->assertSame('Explain deploys', $properties['rule_reason']);
+        $this->assertSame('Release 4.2 approved in standup', $properties['justification']);
+    }
+
+    public function test_non_matching_call_ignores_justification_and_runs(): void
+    {
+        $this->attachConditionalPlanTool($this->justificationRule());
+
+        $result = (string) $this->updatePlanTool()->handle(todos: $this->todos(), justification: 'Just because');
+
+        $this->assertStringContainsString('[ ] ship it', $result);
+        $this->assertSame(0, ActionProposal::count());
+        $this->assertSame(0, AuditEntry::where('event', ToolApprovalGate::AUDIT_EVENT_JUSTIFIED)->count());
+    }
+
+    public function test_conditional_tool_exposes_optional_justification_parameter(): void
+    {
+        $this->attachConditionalPlanTool($this->justificationRule());
+        $tool = $this->updatePlanTool();
+
+        $this->assertArrayHasKey(ToolApprovalGate::JUSTIFICATION_ARG, $tool->parameters());
+        $this->assertNotContains(ToolApprovalGate::JUSTIFICATION_ARG, $tool->requiredParameters());
+        $this->assertContains('todos', $tool->requiredParameters());
+
+        $this->agent->tools()->updateExistingPivot($this->agent->tools()->sole()->id, ['approval_conditions' => []]);
+
+        $this->assertArrayNotHasKey(ToolApprovalGate::JUSTIFICATION_ARG, $this->updatePlanTool()->parameters());
+    }
+
+    public function test_require_approval_stores_justification_on_proposal_and_replays_without_it(): void
+    {
+        $this->attachConditionalPlanTool([
+            ['arg' => 'todos', 'op' => 'contains', 'value' => 'deploy', 'action' => 'require_approval', 'reason' => 'Deploys need a human'],
+        ]);
+
+        $held = (string) $this->updatePlanTool()->handle(todos: $this->deployTodos(), justification: ' Customer asked ');
+
+        $this->assertStringContainsString('waiting for human approval', $held);
+        $proposal = ActionProposal::sole();
+        $this->assertSame('Customer asked', $proposal->payload['justification']);
+        $this->assertSame(['todos' => $this->deployTodos()], $proposal->payload['arguments']);
+
+        $proposal = $this->approveAndRun($proposal);
+
+        $this->assertSame(ActionProposalStatus::Executed, $proposal->status, (string) $proposal->execution_error);
+        $this->assertStringContainsString('[ ] deploy to prod', json_encode($proposal->execution_result));
+        $this->assertSame(1, ActionProposal::count());
+    }
+
+    public function test_require_approval_without_justification_stores_none(): void
+    {
+        $this->attachConditionalPlanTool([
+            ['arg' => 'todos', 'op' => 'contains', 'value' => 'deploy', 'action' => 'require_approval'],
+        ]);
+
+        $this->updatePlanTool()->handle(todos: $this->deployTodos());
+
+        $this->assertArrayNotHasKey('justification', ActionProposal::sole()->payload);
     }
 
     public function test_ask_mode_ignores_conditions_and_always_asks(): void

@@ -45,6 +45,8 @@ class CrewUpdateTool extends Tool
                 ->enum(['any_validated', 'all_validated', 'threshold_ratio', 'quality_gate']),
             'min_validated_ratio' => $schema->number()
                 ->description('Fraction of tasks that must be validated when using threshold_ratio mode (0.0–1.0)'),
+            'max_credits_per_run' => $schema->integer()
+                ->description('Per-run credit cap; 0 removes the cap'),
         ];
     }
 
@@ -59,6 +61,7 @@ class CrewUpdateTool extends Tool
             'process_type' => 'nullable|string|in:sequential,parallel,hierarchical',
             'convergence_mode' => 'nullable|string|in:any_validated,all_validated,threshold_ratio,quality_gate',
             'min_validated_ratio' => 'nullable|numeric|min:0|max:1',
+            'max_credits_per_run' => 'nullable|integer|min:0',
         ]);
 
         $teamId = (app()->bound('mcp.team_id') ? app('mcp.team_id') : null) ?? auth()->user()?->current_team_id;
@@ -95,6 +98,7 @@ class CrewUpdateTool extends Tool
                 qaAgentId: $validated['qa_agent_id'] ?? null,
                 processType: $processType,
                 settings: $settings,
+                maxCreditsPerRun: isset($validated['max_credits_per_run']) ? (int) $validated['max_credits_per_run'] : null,
             );
 
             return Response::text(json_encode([
@@ -112,6 +116,7 @@ class CrewUpdateTool extends Tool
                     'process_type' => $validated['process_type'] ?? null,
                     'convergence_mode' => $validated['convergence_mode'] ?? null,
                     'min_validated_ratio' => $validated['min_validated_ratio'] ?? null,
+                    'max_credits_per_run' => $validated['max_credits_per_run'] ?? null,
                 ], fn ($v) => $v !== null)),
             ]));
         } catch (\Throwable $e) {

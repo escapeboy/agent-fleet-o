@@ -46,6 +46,8 @@ class CrewCreateTool extends Tool
                 ->enum(['any_validated', 'all_validated', 'threshold_ratio', 'quality_gate']),
             'min_validated_ratio' => $schema->number()
                 ->description('Fraction of tasks that must be validated when using threshold_ratio mode (e.g. 0.8 = 80%). Default: 1.0'),
+            'max_credits_per_run' => $schema->integer()
+                ->description('Optional spending cap in credits for each run of this crew; omit for no cap'),
         ];
     }
 
@@ -59,6 +61,7 @@ class CrewCreateTool extends Tool
             'process_type' => 'nullable|string|in:sequential,parallel,hierarchical',
             'convergence_mode' => 'nullable|string|in:any_validated,all_validated,threshold_ratio,quality_gate',
             'min_validated_ratio' => 'nullable|numeric|min:0|max:1',
+            'max_credits_per_run' => 'nullable|integer|min:1',
         ]);
         $teamId = (app()->bound('mcp.team_id') ? app('mcp.team_id') : null) ?? auth()->user()?->current_team_id;
         if (! $teamId) {
@@ -83,6 +86,7 @@ class CrewCreateTool extends Tool
                 processType: CrewProcessType::from($validated['process_type'] ?? 'hierarchical'),
                 settings: $settings,
                 teamId: $teamId,
+                maxCreditsPerRun: isset($validated['max_credits_per_run']) ? (int) $validated['max_credits_per_run'] : null,
             );
 
             return Response::text(json_encode([

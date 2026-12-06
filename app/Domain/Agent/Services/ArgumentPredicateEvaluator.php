@@ -23,6 +23,12 @@ namespace App\Domain\Agent\Services;
  * Used by ToolCallGovernor (hook arg_predicates) and by ToolApprovalGate
  * (agent_tool.approval_conditions).
  *
+ * Actions: block, require_approval and require_justification; any other value
+ * becomes block. ToolApprovalGate handles require_justification (the call runs
+ * only with a written reason). ToolCallGovernor treats every action other than
+ * require_approval as a block, so a require_justification hook predicate is
+ * denied there (fail-closed by design).
+ *
  * Deterministic and side-effect-free — the governor decides what to DO with a
  * match (block / raise an approval). Unknown transforms and invalid regexes
  * are treated as non-matching rather than throwing (fail-open here; the
@@ -58,7 +64,7 @@ class ArgumentPredicateEvaluator
             }
 
             $action = $predicate['action'] ?? 'block';
-            if (! in_array($action, ['block', 'require_approval'], true)) {
+            if (! in_array($action, ['block', 'require_approval', 'require_justification'], true)) {
                 $action = 'block';
             }
 

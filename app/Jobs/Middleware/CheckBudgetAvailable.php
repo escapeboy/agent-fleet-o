@@ -61,6 +61,21 @@ class CheckBudgetAvailable
             return;
         }
 
+        // Check the crew run's own per-run credit cap (soft cap, checked between jobs)
+        if ($execution && $execution->runBudgetExceeded()) {
+            Log::warning('CheckBudgetAvailable: Crew run budget exceeded, skipping job', [
+                'crew_execution_id' => $execution->id,
+                'team_id' => $teamId,
+                'spent' => $execution->total_cost_credits,
+                'cap' => $execution->max_credits_per_run,
+                'job' => class_basename($job),
+            ]);
+
+            $execution->markRunBudgetExceeded();
+
+            return;
+        }
+
         // Check global team balance — only enforce if credits have been explicitly purchased.
         // Community/self-hosted installs never have purchase entries, so we skip this check
         // to avoid blocking jobs on deployments where no billing is configured.

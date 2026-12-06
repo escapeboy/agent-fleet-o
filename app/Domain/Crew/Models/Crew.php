@@ -41,6 +41,7 @@ class Crew extends Model
         'status',
         'settings',
         'meta',
+        'max_credits_per_run',
     ];
 
     protected function casts(): array
@@ -52,6 +53,7 @@ class Crew extends Model
             'settings' => 'array',
             'max_task_iterations' => 'integer',
             'quality_threshold' => 'float',
+            'max_credits_per_run' => 'integer',
         ];
     }
 
