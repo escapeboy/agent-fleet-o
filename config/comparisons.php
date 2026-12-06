@@ -699,6 +699,71 @@ return [
         ],
     ],
 
+    'paperclip' => [
+        'tool_name' => 'Paperclip',
+        'meta_title' => 'FleetQ vs Paperclip: a Paperclip alternative compared',
+        'meta_description' => 'FleetQ vs Paperclip: a self-hosted agent control plane with tool approval rules, budget caps, a hash-chained audit log and an MCP server.',
+        'keywords' => 'paperclip alternative, paperclip vs fleetq, fleetq vs paperclip, ai agent control plane, agent governance, self-hosted ai agents',
+        'h1' => 'FleetQ vs Paperclip: approvals, budgets and audit for your AI agents',
+        'intro' => [
+            'Paperclip is a project for running AI agents. FleetQ is a self-hosted control plane for running AI agents in production: every run gets an approval inbox, a budget, an audit trail and access through an MCP server, and it works with any model provider you choose.',
+            'If you are looking for a Paperclip alternative, this page explains what FleetQ covers and where each project fits. Read the Paperclip docs for its current features, license and pricing, since they describe it best.',
+        ],
+        // Optional dated notice shown under the intro. Left empty on purpose:
+        // the owner sets a dated line here only after checking Paperclip's
+        // own site on that date.
+        'notice' => null,
+        'short_answer' => [
+            'pick_tool' => 'Pick Paperclip if its approach fits your team after you read its own docs, which describe what it includes today, how you run it and what it costs.',
+            'pick_fleetq' => 'Pick FleetQ if you need the operational layer around agents on your own servers: per-tool approval rules, an approval inbox with SLA escalation, per-agent budget caps, a hash-chained audit log you can export and an MCP server, all under AGPL-3.0.',
+        ],
+        'table' => $table(),
+        'together' => null,
+        'sections' => [
+            [
+                'heading' => 'Approvals for each tool call',
+                'paragraphs' => [
+                    'Every tool an agent can reach has its own mode: Auto-approve, Require approval or Always deny. Approval rules can also look at the arguments of a single tool call, so a call whose arguments match a rule is held for a person or refused, while the same tool with harmless arguments goes ahead.',
+                    'Held calls wait in an approval inbox with SLA enforcement and escalation. FleetQ can post each new approval to your team\'s own Slack or Telegram channel with Approve and Reject links that open a confirm page. Each approval has a configurable approval window, and each tool has a timeout action that decides what happens when nobody answers: deny, skip or allow.',
+                ],
+            ],
+            [
+                'heading' => 'Budgets that stop a runaway agent',
+                'paragraphs' => [
+                    'Each agent can carry its own budget cap, either for its whole lifetime or reset daily or monthly at UTC. Crews of agents run as executions that you can pause and look at before they go on.',
+                    'Spend is reserved and settled against a credit ledger with pessimistic locks, so a runaway loop pauses itself instead of draining your provider account, and projects can carry their own budget caps.',
+                ],
+            ],
+            [
+                'heading' => 'An audit log you can verify',
+                'paragraphs' => [
+                    'Every change is written to an activity log. Entries are linked into a SHA-256 hash chain per team, so a later edit or deletion of a chained row can be detected. You can search and filter the log, and export it as CSV or JSONL for your own storage and tools.',
+                ],
+            ],
+            [
+                'heading' => 'MCP and local coding agents',
+                'paragraphs' => [
+                    'The built-in MCP server works over HTTP/SSE and stdio, so scripts, IDE assistants and other agents can start runs and read results. FleetQ can also use Claude Code and Codex as local agents. Claude Code starts with --permission-mode dontAsk and a settings list of allowed and denied commands, so it only runs what you let it.',
+                    'FleetQ\'s Community Edition is free to self-host under AGPL-3.0 with Docker Compose, and FleetQ Cloud is free to start with paid tiers. This table only lists what we could confirm for FleetQ, so check the Paperclip docs for its current features, license and pricing.',
+                ],
+            ],
+        ],
+        'faqs' => [
+            [
+                'question' => 'Is FleetQ a Paperclip alternative?',
+                'answer' => 'For teams that want to run and govern agents on their own servers, yes. FleetQ runs its own agents and crews plus local coding agents such as Claude Code and Codex, and gives every run approvals, budget caps, an audit log and an MCP server.',
+            ],
+            [
+                'question' => 'Can FleetQ hold a tool call based on its arguments?',
+                'answer' => 'Yes. Besides the per-tool modes Auto-approve, Require approval and Always deny, approval rules can match the arguments of a tool call and either hold it for a person or refuse it.',
+            ],
+            [
+                'question' => 'Can I self-host FleetQ?',
+                'answer' => 'Yes. The FleetQ Community Edition is AGPL-3.0 licensed and runs on your own servers with Docker Compose, free of charge.',
+            ],
+        ],
+    ],
+
     'ai-agent-control-planes' => [
         'tool_name' => 'Paperclip, Boomi and Speakeasy',
         'tools' => ['Paperclip', 'Boomi', 'Speakeasy'],
