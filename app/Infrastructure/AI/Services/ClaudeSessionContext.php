@@ -2,6 +2,8 @@
 
 namespace App\Infrastructure\AI\Services;
 
+use Carbon\CarbonImmutable;
+
 /**
  * Mutable per-job holder for a crew task's Claude Code session, keyed by
  * agent id. Bound with app()->scoped() so it is flushed between queue jobs.
@@ -12,10 +14,18 @@ namespace App\Infrastructure\AI\Services;
  *
  * A stored session is resumed only when its hash (system prompt, working
  * directory, model) matches the current run; see hash().
+ *
+ * It also carries a reached Claude Code usage limit (and its reset time, if
+ * known) back to ExecuteCrewTaskJob, so the job can wait for the reset
+ * instead of failing the task; see recordRateLimit().
  */
 class ClaudeSessionContext
 {
     public ?string $agentId = null;
+
+    public bool $rateLimited = false;
+
+    public ?CarbonImmutable $rateLimitResetsAt = null;
 
     public ?string $storedSessionId = null;
 
@@ -37,6 +47,8 @@ class ClaudeSessionContext
             $this->storedHash,
             $this->resultSessionId,
             $this->resultHash,
+            $this->rateLimited,
+            $this->rateLimitResetsAt,
         ];
 
         $this->agentId = $agentId;
@@ -44,6 +56,8 @@ class ClaudeSessionContext
         $this->storedHash = $storedHash !== '' ? $storedHash : null;
         $this->resultSessionId = null;
         $this->resultHash = null;
+        $this->rateLimited = false;
+        $this->rateLimitResetsAt = null;
 
         try {
             return $fn();
@@ -54,8 +68,20 @@ class ClaudeSessionContext
                 $this->storedHash,
                 $this->resultSessionId,
                 $this->resultHash,
+                $this->rateLimited,
+                $this->rateLimitResetsAt,
             ] = $previous;
         }
+    }
+
+    /**
+     * Note that the run hit a Claude Code usage limit, resetting at
+     * $resetsAt (null when the reset time is unknown).
+     */
+    public function recordRateLimit(?CarbonImmutable $resetsAt): void
+    {
+        $this->rateLimited = true;
+        $this->rateLimitResetsAt = $resetsAt;
     }
 
     public function activeFor(?string $agentId): bool

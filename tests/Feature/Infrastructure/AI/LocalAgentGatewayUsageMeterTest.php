@@ -7,6 +7,7 @@ use App\Infrastructure\AI\DTOs\AiResponseDTO;
 use App\Infrastructure\AI\Exceptions\LocalAgentRateLimitException;
 use App\Infrastructure\AI\Gateways\LocalAgentGateway;
 use App\Infrastructure\AI\Services\ClaudeCodeUsageMeter;
+use App\Infrastructure\AI\Services\ClaudeSessionContext;
 use App\Infrastructure\AI\Services\LocalAgentDiscovery;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Cache;
@@ -105,6 +106,40 @@ class LocalAgentGatewayUsageMeterTest extends ApiTestCase
 
         $windows = app(ClaudeCodeUsageMeter::class)->forAgent('claude-code');
         $this->assertSame('rejected', $windows['five_hour']['status']);
+    }
+
+    public function test_rejected_run_records_rate_limit_in_active_session_context(): void
+    {
+        $context = app(ClaudeSessionContext::class);
+        $seen = [];
+
+        $context->with('agent-1', null, null, function () use ($context, &$seen) {
+            try {
+                $this->runBridge(['success' => true, 'output' => $this->fixture('rate-limit-rejected.jsonl'), 'execution_time_ms' => 5]);
+                $this->fail('Expected LocalAgentRateLimitException');
+            } catch (LocalAgentRateLimitException) {
+                $seen = [
+                    'limited' => $context->rateLimited,
+                    'resets_at' => $context->rateLimitResetsAt?->getTimestamp(),
+                ];
+            }
+        });
+
+        $this->assertTrue($seen['limited']);
+        $this->assertSame(1767225600, $seen['resets_at']);
+        $this->assertFalse($context->rateLimited);
+        $this->assertNull($context->rateLimitResetsAt);
+    }
+
+    public function test_rejected_run_without_active_context_records_no_rate_limit(): void
+    {
+        try {
+            $this->runBridge(['success' => true, 'output' => $this->fixture('rate-limit-rejected.jsonl'), 'execution_time_ms' => 5]);
+            $this->fail('Expected LocalAgentRateLimitException');
+        } catch (LocalAgentRateLimitException) {
+        }
+
+        $this->assertFalse(app(ClaudeSessionContext::class)->rateLimited);
     }
 
     public function test_multi_window_run_records_each_window(): void
