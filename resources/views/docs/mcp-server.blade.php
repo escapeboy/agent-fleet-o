@@ -100,6 +100,8 @@ php artisan mcp:start agent-fleet</x-docs.code>
         This connects your own Claude Code session to FleetQ. When FleetQ itself runs an agent on Claude Code directly
         on its host, it controls what the CLI may do with a per-run allow/deny list — see
         <a href="{{ route('docs.show', 'local-agents') }}" class="text-primary-600 hover:underline">Local Agents</a>.
+        Running FleetQ privately? See
+        <a href="{{ route('docs.show', 'private-network') }}" class="text-primary-600 hover:underline">Private Network (Tailscale)</a>.
     </p>
 
     {{-- HTTP setup --}}
