@@ -35,6 +35,7 @@ use App\Domain\Agent\Services\WorkspaceContractWriter;
 use App\Domain\Approval\Enums\ApprovalStatus;
 use App\Domain\Approval\Models\ApprovalRequest;
 use App\Domain\Bridge\Services\BridgeRouter;
+use App\Domain\Budget\Services\MemberSpendLimit;
 use App\Domain\Credential\Actions\ResolveProjectCredentialsAction;
 use App\Domain\Experiment\Actions\TransitionExperimentAction;
 use App\Domain\Experiment\Enums\ExperimentStatus;
@@ -67,6 +68,9 @@ class ExecuteAgentAction
 {
     /** Error recorded on the failed execution when a disabled agent is started. */
     public const DISABLED_ERROR = 'Agent is disabled: enable it to run it again';
+
+    /** Start of the error recorded when the starting member's monthly spend cap is reached. */
+    public const MEMBER_SPEND_CAP_ERROR = MemberSpendLimit::ERROR_PREFIX;
 
     public function __construct(
         private readonly ExecuteSkillAction $executeSkill,
@@ -267,6 +271,14 @@ class ExecuteAgentAction
 
         if (! $agent->hasBudgetRemaining()) {
             return $this->failExecution($agent, $teamId, $experimentId, $input, 'Agent budget cap reached');
+        }
+
+        // Per-member monthly spend cap; only runs that record who started them are checked.
+        if ($this->currentTriggeredByUserId !== null) {
+            $memberCapError = app(MemberSpendLimit::class)->check($teamId, $this->currentTriggeredByUserId);
+            if ($memberCapError !== null) {
+                return $this->failExecution($agent, $teamId, $experimentId, $input, $memberCapError);
+            }
         }
 
         // Refuse bridge-backed runs up front when no FleetQ Bridge is connected.
