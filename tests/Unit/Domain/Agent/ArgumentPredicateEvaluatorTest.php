@@ -99,6 +99,17 @@ class ArgumentPredicateEvaluatorTest extends TestCase
         $this->assertSame('require_approval', $match['action']);
     }
 
+    public function test_require_justification_action_is_kept(): void
+    {
+        $match = $this->evaluator->evaluate(
+            [['arg' => 'amount', 'op' => 'gt', 'value' => 1000, 'action' => 'require_justification', 'reason' => 'Explain it']],
+            ['amount' => 5000],
+        );
+        $this->assertNotNull($match);
+        $this->assertSame('require_justification', $match['action']);
+        $this->assertSame('Explain it', $match['reason']);
+    }
+
     public function test_invalid_action_defaults_to_block(): void
     {
         $match = $this->evaluator->evaluate(
