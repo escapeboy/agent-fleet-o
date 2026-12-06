@@ -6,6 +6,8 @@ use App\Domain\Agent\Models\Agent;
 use App\Domain\Agent\Services\ArgumentPredicateEvaluator;
 use App\Domain\Approval\Actions\CreateActionProposalAction;
 use App\Domain\Approval\Enums\ActionProposalStatus;
+use App\Domain\Audit\Models\AuditEntry;
+use App\Domain\Audit\Services\OcsfMapper;
 use App\Domain\Tool\Enums\ApprovalTimeoutAction;
 use App\Domain\Tool\Models\Tool;
 use Closure;
@@ -33,7 +35,10 @@ use Throwable;
  *
  * Conditions (agent_tool.approval_conditions, approval_mode = auto only): see
  * wrapConditional(). A call whose arguments match a rule is held the same way
- * (payload source = approval_condition) or refused; other calls run directly.
+ * (payload source = approval_condition), refused, or (require_justification)
+ * run only when the model gives a written reason, which is stored on an
+ * AuditEntry; other calls run directly. A justification given for a held call
+ * is stored on the proposal payload, never in payload.arguments.
  */
 final class ToolApprovalGate
 {
@@ -48,6 +53,10 @@ final class ToolApprovalGate
     public const SOURCE_CONDITION = 'approval_condition';
 
     public const DEFAULT_TIMEOUT_MINUTES = 30;
+
+    public const JUSTIFICATION_ARG = 'justification';
+
+    public const AUDIT_EVENT_JUSTIFIED = 'agent.tool_call_justified';
 
     public function __construct(
         private readonly CreateActionProposalAction $createProposal,
@@ -106,7 +115,10 @@ final class ToolApprovalGate
      * Enforces agent_tool.approval_conditions for a tool in approval_mode=auto.
      * A call runs as usual unless its arguments match a rule; a matching rule
      * with action block refuses the call, one with require_approval holds it
-     * as an approval request exactly like approval_mode=ask.
+     * as an approval request exactly like approval_mode=ask, and one with
+     * require_justification runs it only when the reserved optional
+     * 'justification' argument is not empty (recorded as an AuditEntry).
+     * The justification is always removed before the original tool runs.
      *
      * @param  array<int, PrismToolObject>  $prismTools
      * @param  array<int, mixed>  $conditions  ArgumentPredicateEvaluator rules
@@ -142,8 +154,35 @@ final class ToolApprovalGate
         $context = self::replayContext($replayContext);
 
         $gated = clone $prismTool;
-        $gated->for(rtrim($prismTool->description()).' Some calls need human approval depending on their arguments; such a call records an approval request and runs only after a person approves it.');
-        $gated->using(function (...$args) use ($original, $name, $paramNames, $teamId, $agentId, $toolId, $conditions, $minutes, $action, $createProposal, $context) {
+        $gated->for(rtrim($prismTool->description()).' Some calls need human approval depending on their arguments; such a call records an approval request and runs only after a person approves it. Some calls also need a written justification.');
+
+        // The reserved optional 'justification' argument is added only when the
+        // tool does not declare one itself; it never reaches the original tool.
+        $reserved = ! in_array(self::JUSTIFICATION_ARG, $paramNames, true);
+        if ($reserved) {
+            $gated->withStringParameter(
+                self::JUSTIFICATION_ARG,
+                'Why this call is needed. Some argument values require a written reason; it is recorded for auditors and shown to approvers.',
+                required: false,
+            );
+        }
+        $positionalIndex = count($paramNames);
+
+        $gated->using(function (...$args) use ($original, $name, $paramNames, $teamId, $agentId, $toolId, $conditions, $minutes, $action, $createProposal, $context, $reserved, $positionalIndex) {
+            $justification = null;
+            if ($reserved) {
+                $raw = null;
+                if (array_key_exists(self::JUSTIFICATION_ARG, $args)) {
+                    $raw = $args[self::JUSTIFICATION_ARG];
+                    unset($args[self::JUSTIFICATION_ARG]);
+                } elseif (array_key_exists($positionalIndex, $args)) {
+                    $raw = $args[$positionalIndex];
+                    unset($args[$positionalIndex]);
+                }
+                $justification = is_scalar($raw) ? trim((string) $raw) : null;
+                $justification = $justification === '' ? null : $justification;
+            }
+
             if (self::consumeBypass($name, self::CONSUMER_ASK, $agentId)) {
                 return $original(...$args);
             }
@@ -152,6 +191,50 @@ final class ToolApprovalGate
             $match = app(ArgumentPredicateEvaluator::class)->evaluate($conditions, $arguments);
 
             if ($match === null) {
+                return $original(...$args);
+            }
+
+            if ($match['action'] === 'require_justification') {
+                if ($justification === null) {
+                    Log::info('ToolApprovalGate: call refused for a missing justification', [
+                        'agent_id' => $agentId,
+                        'tool' => $name,
+                        'arg' => $match['arg'],
+                        'op' => $match['op'],
+                    ]);
+
+                    return "Tool {$name} requires a written justification for this call: {$match['reason']}. Call it again with a 'justification' argument explaining why. The tool did not run.";
+                }
+
+                try {
+                    $ocsf = OcsfMapper::classify(self::AUDIT_EVENT_JUSTIFIED);
+                    AuditEntry::create([
+                        'team_id' => $teamId,
+                        'event' => self::AUDIT_EVENT_JUSTIFIED,
+                        'ocsf_class_uid' => $ocsf['class_uid'],
+                        'ocsf_severity_id' => $ocsf['severity_id'],
+                        'subject_type' => Agent::class,
+                        'subject_id' => $agentId,
+                        'properties' => [
+                            'tool' => $name,
+                            'tool_id' => $toolId,
+                            'arg' => $match['arg'],
+                            'op' => $match['op'],
+                            'rule_reason' => $match['reason'],
+                            'justification' => Str::limit($justification, 2000),
+                        ],
+                        'created_at' => now(),
+                    ]);
+                } catch (Throwable $e) {
+                    Log::warning('ToolApprovalGate: could not record a justification; call refused', [
+                        'agent_id' => $agentId,
+                        'tool' => $name,
+                        'exception' => $e::class,
+                    ]);
+
+                    return "Tool {$name} requires a written justification, but it could not be recorded. The tool did not run.";
+                }
+
                 return $original(...$args);
             }
 
@@ -166,10 +249,15 @@ final class ToolApprovalGate
                 return "Tool {$name} was refused by an approval rule: {$match['reason']}. The tool did not run.";
             }
 
-            return self::holdForApproval($createProposal, $teamId, $agentId, $toolId, $name, $arguments, $minutes, $action, $context, [
+            $extraPayload = [
                 'source' => self::SOURCE_CONDITION,
                 'condition' => ['arg' => $match['arg'], 'op' => $match['op']],
-            ], ' — '.$match['reason']);
+            ];
+            if ($justification !== null) {
+                $extraPayload['justification'] = Str::limit($justification, 2000);
+            }
+
+            return self::holdForApproval($createProposal, $teamId, $agentId, $toolId, $name, $arguments, $minutes, $action, $context, $extraPayload, ' — '.$match['reason']);
         });
 
         return $gated;

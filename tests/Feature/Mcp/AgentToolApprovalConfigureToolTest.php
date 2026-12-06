@@ -122,4 +122,30 @@ class AgentToolApprovalConfigureToolTest extends TestCase
             $this->assertNull($this->storedConditions());
         }
     }
+
+    public function test_accepts_require_justification_action(): void
+    {
+        $rules = [
+            ['arg' => 'amount', 'op' => 'gt', 'value' => 500, 'action' => 'require_justification', 'reason' => 'Explain large refunds'],
+        ];
+
+        $response = $this->configure(['approval_conditions' => $rules]);
+
+        $this->assertFalse($response->isError(), (string) $response->content());
+        $stored = $this->storedConditions();
+        $this->assertIsArray($stored);
+        $this->assertSame('require_justification', $stored[0]['action']);
+        $this->assertSame($stored, json_decode((string) $response->content(), true)['approval_conditions']);
+
+        $rejected = false;
+        try {
+            $rejected = $this->configure(['approval_conditions' => [
+                ['arg' => 'amount', 'op' => 'gt', 'value' => 1, 'action' => 'allow'],
+            ]])->isError();
+        } catch (ValidationException) {
+            $rejected = true;
+        }
+        $this->assertTrue($rejected, 'an unknown action is still rejected');
+        $this->assertSame('require_justification', $this->storedConditions()[0]['action']);
+    }
 }

@@ -3,9 +3,9 @@
 namespace App\Domain\Experiment\States;
 
 use App\Domain\Experiment\Enums\ExperimentStatus;
+use App\Domain\Experiment\Exceptions\InvalidExperimentTransitionException;
 use App\Domain\Experiment\Models\Experiment;
 use App\Mcp\DeadlineContext;
-use InvalidArgumentException;
 
 class ExperimentStateMachine
 {
@@ -18,24 +18,26 @@ class ExperimentStateMachine
         $fromState = $experiment->status;
 
         if (! ExperimentTransitionMap::canTransition($fromState, $toState)) {
-            throw new InvalidArgumentException(
+            throw new InvalidExperimentTransitionException(
                 "Invalid transition from [{$fromState->value}] to [{$toState->value}] for experiment [{$experiment->id}].",
+                $fromState,
+                $toState,
             );
         }
 
         // Enforce retry limits for failed → retry transitions
         if ($this->isRetryTransition($fromState, $toState)) {
-            $this->enforceRetryLimit($experiment, $toState);
+            $this->enforceRetryLimit($experiment, $fromState, $toState);
         }
 
         // Enforce iteration limit
         if ($toState === ExperimentStatus::Iterating) {
-            $this->enforceIterationLimit($experiment);
+            $this->enforceIterationLimit($experiment, $fromState, $toState);
         }
 
         // Enforce rejection cycle limit
         if ($fromState === ExperimentStatus::Rejected && $toState === ExperimentStatus::Planning) {
-            $this->enforceRejectionCycleLimit($experiment);
+            $this->enforceRejectionCycleLimit($experiment, $fromState, $toState);
         }
     }
 
@@ -50,7 +52,7 @@ class ExperimentStateMachine
         };
     }
 
-    private function enforceRetryLimit(Experiment $experiment, ExperimentStatus $stage): void
+    private function enforceRetryLimit(Experiment $experiment, ExperimentStatus $from, ExperimentStatus $stage): void
     {
         $stageType = $this->statusToStageType($stage);
         $maxRetries = $experiment->constraints['max_retries_per_stage'] ?? 3;
@@ -61,13 +63,15 @@ class ExperimentStateMachine
             ->max('retry_count') ?? 0;
 
         if ($currentRetries >= $maxRetries) {
-            throw new InvalidArgumentException(
+            throw new InvalidExperimentTransitionException(
                 "Max retries ({$maxRetries}) exceeded for stage [{$stageType}] on experiment [{$experiment->id}].",
+                $from,
+                $stage,
             );
         }
     }
 
-    private function enforceIterationLimit(Experiment $experiment): void
+    private function enforceIterationLimit(Experiment $experiment, ExperimentStatus $from, ExperimentStatus $to): void
     {
         $maxIterations = $experiment->max_iterations ?? 10;
 
@@ -77,13 +81,15 @@ class ExperimentStateMachine
         // is starting it — N == max_iterations is the LAST allowed cycle, not
         // a violation. Throw only when we're truly past max (N > max).
         if ($experiment->current_iteration > $maxIterations) {
-            throw new InvalidArgumentException(
+            throw new InvalidExperimentTransitionException(
                 "Max iterations ({$maxIterations}) exceeded for experiment [{$experiment->id}].",
+                $from,
+                $to,
             );
         }
     }
 
-    private function enforceRejectionCycleLimit(Experiment $experiment): void
+    private function enforceRejectionCycleLimit(Experiment $experiment, ExperimentStatus $from, ExperimentStatus $to): void
     {
         $maxCycles = $experiment->constraints['max_rejection_cycles'] ?? 3;
 
@@ -93,8 +99,10 @@ class ExperimentStateMachine
             ->count();
 
         if ($rejectionCount >= $maxCycles) {
-            throw new InvalidArgumentException(
+            throw new InvalidExperimentTransitionException(
                 "Max rejection cycles ({$maxCycles}) exceeded for experiment [{$experiment->id}].",
+                $from,
+                $to,
             );
         }
     }
