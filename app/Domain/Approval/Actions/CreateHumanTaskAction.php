@@ -68,6 +68,10 @@ class CreateHumanTaskAction
             'context' => $context,
         ]);
 
+        if ($status === ApprovalStatus::Pending) {
+            app(NotifyApproversOfPendingApprovalAction::class)->forApprovalRequest($approvalRequest);
+        }
+
         if ($skipDecision['skip']) {
             $step->update([
                 'output' => [

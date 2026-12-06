@@ -61,6 +61,9 @@ class CreateApprovalRequestAction
             SendApprovalChatLinksJob::dispatch($approval->id);
         }
 
+        // Tell the team's approvers a new approval is waiting. Never blocks approval.
+        app(NotifyApproversOfPendingApprovalAction::class)->forApprovalRequest($approval);
+
         return $approval;
     }
 }

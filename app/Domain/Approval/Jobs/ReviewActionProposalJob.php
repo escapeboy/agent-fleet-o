@@ -3,6 +3,7 @@
 namespace App\Domain\Approval\Jobs;
 
 use App\Domain\Approval\Actions\CreatePermissionDenialProposalsAction;
+use App\Domain\Approval\Actions\NotifyApproversOfPendingApprovalAction;
 use App\Domain\Approval\Enums\ActionProposalStatus;
 use App\Domain\Approval\Events\ActionProposalApproved;
 use App\Domain\Approval\Models\ActionProposal;
@@ -91,10 +92,12 @@ class ReviewActionProposalJob implements ShouldQueue
                 'error' => $e->getMessage(),
             ]);
 
-            $this->recordOnPendingProposal($proposal, [
+            if ($this->recordOnPendingProposal($proposal, [
                 'error' => Str::limit($e->getMessage(), 500),
                 'reviewed_at' => now()->toIso8601String(),
-            ]);
+            ])) {
+                $this->notifyApprovers($proposal);
+            }
 
             return;
         }
@@ -142,7 +145,16 @@ class ReviewActionProposalJob implements ShouldQueue
 
         if ($this->recordOnPendingProposal($proposal, $review)) {
             $this->audit($proposal, 'action_proposal.model_escalated', $result);
+            $this->notifyApprovers($proposal);
         }
+    }
+
+    /**
+     * The proposal is now waiting for a human: tell the team's approvers.
+     */
+    private function notifyApprovers(ActionProposal $proposal): void
+    {
+        app(NotifyApproversOfPendingApprovalAction::class)->forActionProposal($proposal->refresh());
     }
 
     /**
