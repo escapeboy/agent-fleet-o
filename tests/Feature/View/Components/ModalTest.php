@@ -31,7 +31,19 @@ class ModalTest extends TestCase
 
         $this->assertStringContainsString('x-trap', $html);
         $this->assertStringContainsString('x-on:keydown.escape.window="$wire.set(&#039;open&#039;, false)"', $html);
-        $this->assertStringContainsString('x-on:click.outside="$wire.set(&#039;open&#039;, false)"', $html);
+        // Backdrop dismissal only fires when the press started on the backdrop itself, so a text
+        // selection dragged from inside the panel onto the backdrop does not close the dialog.
+        $this->assertStringContainsString('x-on:mousedown="pressedBackdrop = $event.target === $el"', $html);
+        $this->assertStringContainsString('x-on:click.self="if (pressedBackdrop) { $wire.set(&#039;open&#039;, false); }', $html);
+        $this->assertStringNotContainsString('click.outside', $html);
+    }
+
+    public function test_extra_attributes_are_forwarded_to_the_dialog_root(): void
+    {
+        $html = $this->renderModal('wire:key="modal-key" class="custom-class"');
+
+        $this->assertStringContainsString('wire:key="modal-key"', $html);
+        $this->assertMatchesRegularExpression('/<div[^>]*class="[^"]*fixed inset-0[^"]*custom-class[^"]*"[^>]*role="dialog"/', $html);
     }
 
     public function test_close_button_has_accessible_label(): void

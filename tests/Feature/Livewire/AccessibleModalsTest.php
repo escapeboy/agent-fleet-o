@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Livewire;
 
+use App\Domain\Experiment\Enums\ExperimentStatus;
 use App\Domain\Experiment\Models\Experiment;
 use App\Domain\Shared\Models\Team;
 use App\Livewire\Agents\AgentListPage;
@@ -26,12 +27,7 @@ class AccessibleModalsTest extends TestCase
         parent::setUp();
 
         $this->user = User::factory()->create();
-        $this->team = Team::create([
-            'name' => 'Modal A11y Test',
-            'slug' => 'modal-a11y-test',
-            'owner_id' => $this->user->id,
-            'settings' => [],
-        ]);
+        $this->team = Team::factory()->create(['owner_id' => $this->user->id]);
         $this->user->update(['current_team_id' => $this->team->id]);
         $this->team->users()->attach($this->user, ['role' => 'owner']);
         $this->actingAs($this->user);
@@ -39,15 +35,12 @@ class AccessibleModalsTest extends TestCase
 
     private function makeExperiment(): Experiment
     {
-        return Experiment::create([
-            'team_id' => $this->team->id,
-            'title' => 'Modal Target',
-            'status' => 'executing',
-            'track' => 'growth',
-            'description' => 't',
-            'user_id' => $this->user->id,
-            'initiated_by_user_id' => $this->user->id,
-        ]);
+        return Experiment::factory()
+            ->withStatus(ExperimentStatus::Executing)
+            ->create([
+                'team_id' => $this->team->id,
+                'user_id' => $this->user->id,
+            ]);
     }
 
     public function test_agent_import_modal_is_an_accessible_dialog(): void
