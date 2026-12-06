@@ -349,6 +349,8 @@ class LocalAgentGateway implements AiGatewayInterface
                 'resets_at' => $resetsAt?->toIso8601String(),
             ]);
 
+            $this->recordRateLimit($agentKey, $resetsAt);
+
             throw new LocalAgentRateLimitException($name, $error['subtype'], $error['message'], $resetsAt, $error['rate_limit_type']);
         }
 
@@ -377,6 +379,25 @@ class LocalAgentGateway implements AiGatewayInterface
             }
         } catch (\Throwable $e) {
             Log::warning('LocalAgentGateway: could not record usage', [
+                'agent_key' => $agentKey,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    /**
+     * Tell a running crew task job (an active ClaudeSessionContext) that the
+     * usage limit was hit, so it can wait for the reset. Never breaks a run.
+     */
+    private function recordRateLimit(string $agentKey, ?CarbonImmutable $resetsAt): void
+    {
+        try {
+            $context = app(ClaudeSessionContext::class);
+            if ($context->agentId !== null) {
+                $context->recordRateLimit($resetsAt);
+            }
+        } catch (\Throwable $e) {
+            Log::warning('LocalAgentGateway: could not record usage limit', [
                 'agent_key' => $agentKey,
                 'error' => $e->getMessage(),
             ]);

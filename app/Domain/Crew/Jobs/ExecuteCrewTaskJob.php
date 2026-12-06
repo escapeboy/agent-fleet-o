@@ -15,6 +15,7 @@ use App\Infrastructure\AI\Services\ClaudeSessionContext;
 use App\Jobs\Middleware\CheckBudgetAvailable;
 use App\Jobs\Middleware\CheckKillSwitch;
 use App\Jobs\Middleware\TenantRateLimit;
+use Carbon\CarbonImmutable;
 use Illuminate\Bus\Batchable;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -33,10 +34,22 @@ class ExecuteCrewTaskJob implements ShouldQueue
 
     public int $backoff = 30;
 
+    /** Seconds added to a usage limit's reset time before the task runs again. */
+    public const LIMIT_RESET_BUFFER_SECONDS = 60;
+
+    /** Wait used when the usage limit's reset time is unknown. */
+    public const DEFAULT_LIMIT_WAIT_SECONDS = 900;
+
+    public const MAX_LIMIT_WAIT_SECONDS = 8 * 24 * 3600;
+
+    /** Usage limit waits per task before it fails as before. */
+    public const MAX_LIMIT_WAITS = 6;
+
     public function __construct(
         public readonly string $crewExecutionId,
         public readonly string $taskExecutionId,
         public readonly ?string $teamId = null,
+        public readonly int $limitWaits = 0,
     ) {
         $this->onQueue('ai-calls');
     }
@@ -106,6 +119,9 @@ class ExecuteCrewTaskJob implements ShouldQueue
         /** @var array{claude_session_id?: string, claude_session_hash?: string|null} $session */
         $session = [];
 
+        /** @var array{limited: bool, resets_at: CarbonImmutable|null} $rateLimit */
+        $rateLimit = ['limited' => false, 'resets_at' => null];
+
         try {
             // Build input from task description + context
             $input = [
@@ -161,7 +177,7 @@ class ExecuteCrewTaskJob implements ShouldQueue
                 $agent->id,
                 $taskExecution->claude_session_id,
                 $taskExecution->claude_session_hash,
-                function () use ($executeAgent, $agent, $input, $execution, $allowlist, $maxSteps, $sessionContext, &$session) {
+                function () use ($executeAgent, $agent, $input, $execution, $allowlist, $maxSteps, $sessionContext, &$session, &$rateLimit) {
                     try {
                         return app(AgentToolAllowlistContext::class)->with(
                             $agent->id,
@@ -182,6 +198,10 @@ class ExecuteCrewTaskJob implements ShouldQueue
                                 'claude_session_hash' => $sessionContext->resultHash,
                             ];
                         }
+                        $rateLimit = [
+                            'limited' => $sessionContext->rateLimited,
+                            'resets_at' => $sessionContext->rateLimitResetsAt,
+                        ];
                     }
                 },
             );
@@ -189,6 +209,13 @@ class ExecuteCrewTaskJob implements ShouldQueue
             $durationMs = (int) ((hrtime(true) - $startTime) / 1_000_000);
 
             if ($result['output'] === null) {
+                // Claude Code hit its usage limit: wait for the reset instead of failing.
+                if ($rateLimit['limited'] && $this->limitWaits < self::MAX_LIMIT_WAITS) {
+                    $this->waitForLimitReset($taskExecution, $execution, $rateLimit['resets_at'], $session);
+
+                    return;
+                }
+
                 $this->failTask($taskExecution, $execution,
                     $result['execution']->error_message ?? 'Agent execution returned no output.',
                     $durationMs, $result['execution']->cost_credits ?? 0,
@@ -201,6 +228,7 @@ class ExecuteCrewTaskJob implements ShouldQueue
             $taskExecution->update(array_merge([
                 'status' => CrewTaskStatus::Completed,
                 'output' => $result['output'],
+                'error_message' => null,
                 'cost_credits' => $result['execution']->cost_credits ?? 0,
                 'duration_ms' => $durationMs,
                 'completed_at' => now(),
@@ -219,6 +247,44 @@ class ExecuteCrewTaskJob implements ShouldQueue
             $durationMs = (int) ((hrtime(true) - $startTime) / 1_000_000);
             $this->failTask($taskExecution, $execution, $e->getMessage(), $durationMs, 0, $session);
         }
+    }
+
+    /**
+     * Put the task back to Assigned and queue a fresh, delayed copy of this
+     * job for after the usage limit resets. A new job (not release()) keeps
+     * the job's attempts unused; the wait count is capped by MAX_LIMIT_WAITS.
+     *
+     * @param  array{claude_session_id?: string, claude_session_hash?: string|null}  $session  claude_session_id/claude_session_hash recorded by the run, if any
+     */
+    private function waitForLimitReset(
+        CrewTaskExecution $task,
+        CrewExecution $execution,
+        ?CarbonImmutable $resetsAt,
+        array $session,
+    ): void {
+        $now = CarbonImmutable::now();
+        $delay = $resetsAt !== null
+            ? $resetsAt->getTimestamp() - $now->getTimestamp() + self::LIMIT_RESET_BUFFER_SECONDS
+            : self::DEFAULT_LIMIT_WAIT_SECONDS;
+        $delay = max(60, min(self::MAX_LIMIT_WAIT_SECONDS, $delay));
+
+        $runAt = $now->addSeconds($delay)->utc();
+
+        $task->update(array_merge([
+            'status' => CrewTaskStatus::Assigned,
+            'started_at' => null,
+            'error_message' => 'Waiting for Claude Code usage limit reset until '.$runAt->format('H:i').' UTC ('.$runAt->format('Y-m-d').')',
+        ], $session));
+
+        self::dispatch($this->crewExecutionId, $this->taskExecutionId, $this->teamId, $this->limitWaits + 1)
+            ->delay($delay);
+
+        Log::info('Crew task waiting for Claude Code usage limit reset', [
+            'task_id' => $task->id,
+            'execution_id' => $execution->id,
+            'resets_at' => $resetsAt?->toIso8601String(),
+            'wait' => $this->limitWaits + 1,
+        ]);
     }
 
     /**
