@@ -90,6 +90,15 @@ class ImportCrewYamlAction
             }
         }
 
+        // crew_members has a unique (crew_id, agent_id) index: one row per agent.
+        $seen = [];
+        foreach (array_merge($workers, $others) as $member) {
+            if (isset($seen[$member['agent_id']])) {
+                $this->fail("Agent '{$member['agent']}' appears more than once in spec.members; each agent can hold only one member row.");
+            }
+            $seen[$member['agent_id']] = true;
+        }
+
         $workerConstraints = [];
         foreach ($workers as $worker) {
             $workerConstraints[$worker['agent_id']] = [

@@ -143,6 +143,26 @@ class CrewYamlToolsTest extends TestCase
         $this->assertSame(0, Crew::withoutGlobalScopes()->count());
     }
 
+    public function test_import_returns_structured_error_for_repeated_agent_and_empty_model_override(): void
+    {
+        $crew = $this->makeCrew($this->team);
+        $yaml = $this->decode((new CrewExportYamlTool)->handle(new Request(['crew_id' => $crew->id])))['yaml'];
+
+        $repeated = Yaml::parse($yaml);
+        $repeated['spec']['members'][] = ['agent' => 'worker', 'role' => 'judge'];
+        $result = $this->decode((new CrewImportYamlTool)->handle(new Request(['yaml_content' => Yaml::dump($repeated, 10, 2)])));
+        $this->assertSame('INVALID_ARGUMENT', $result['error']['code']);
+        $this->assertStringContainsString('more than once', $result['error']['message']);
+
+        $emptyOverride = Yaml::parse($yaml);
+        $emptyOverride['spec']['members'][0]['model_override'] = [];
+        $result = $this->decode((new CrewImportYamlTool)->handle(new Request(['yaml_content' => Yaml::dump($emptyOverride, 10, 2)])));
+        $this->assertSame('INVALID_ARGUMENT', $result['error']['code']);
+        $this->assertStringContainsString('model_override', $result['error']['message']);
+
+        $this->assertSame(1, Crew::withoutGlobalScopes()->count());
+    }
+
     public function test_tools_are_registered_and_annotated(): void
     {
         $tools = (new ReflectionClass(AgentFleetServer::class))->getDefaultProperties()['tools'];

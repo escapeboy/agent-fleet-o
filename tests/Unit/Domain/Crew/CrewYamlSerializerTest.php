@@ -219,6 +219,7 @@ class CrewYamlSerializerTest extends TestCase
             'spec.members.0.model_override.model' => fn (array &$d) => $d['spec']['members'][0]['model_override'] = ['provider' => 'openai'],
             'spec.members.0.model_override.provider' => fn (array &$d) => $d['spec']['members'][0]['model_override'] = ['provider' => str_repeat('p', 65), 'model' => 'm'],
             'spec.coordinator' => fn (array &$d) => $d['spec']['coordinator'] = null,
+            'spec.members.0.model_override must be null or a mapping' => fn (array &$d) => $d['spec']['members'][0]['model_override'] = [],
         ];
 
         foreach ($cases as $needle => $mutate) {

@@ -181,8 +181,8 @@ final class CrewYamlSerializer
             $this->rejectUnknownKeys($member, self::MEMBER_KEYS, "spec.members.{$i}.");
             $override = $member['model_override'] ?? null;
             if ($override !== null) {
-                if (! $this->isMapping($override)) {
-                    $this->fail("spec.members.{$i}.model_override must be a mapping.");
+                if (! $this->isMapping($override) || $override === []) {
+                    $this->fail("spec.members.{$i}.model_override must be null or a mapping with provider and model.");
                 }
                 $this->rejectUnknownKeys($override, self::MODEL_OVERRIDE_KEYS, "spec.members.{$i}.model_override.");
             }

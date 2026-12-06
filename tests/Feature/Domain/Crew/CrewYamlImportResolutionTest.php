@@ -133,6 +133,38 @@ class CrewYamlImportResolutionTest extends TestCase
         $this->assertNothingCreated();
     }
 
+    public function test_repeated_agent_is_rejected_and_creates_nothing(): void
+    {
+        Agent::factory()->for($this->team)->create(['name' => 'Lead', 'slug' => 'lead']);
+        Agent::factory()->for($this->team)->create(['name' => 'Writer', 'slug' => 'writer']);
+
+        $cases = [
+            'same ref with two roles' => [
+                ['agent' => 'writer', 'role' => 'worker'],
+                ['agent' => 'writer', 'role' => 'judge'],
+            ],
+            'same ref listed twice' => [
+                ['agent' => 'writer', 'role' => 'worker'],
+                ['agent' => 'writer', 'role' => 'worker'],
+            ],
+            'slug and name of the same agent' => [
+                ['agent' => 'writer', 'role' => 'worker'],
+                ['agent' => 'Writer', 'role' => 'output_reviewer'],
+            ],
+        ];
+
+        foreach ($cases as $label => $members) {
+            try {
+                $this->import($this->yaml('lead', null, $members));
+                $this->fail('Expected a ValidationException for: '.$label);
+            } catch (ValidationException $e) {
+                $this->assertStringContainsString('more than once', $e->errors()['yamlImport'][0], $label);
+            }
+
+            $this->assertNothingCreated();
+        }
+    }
+
     public function test_create_crew_errors_become_yaml_import_errors(): void
     {
         Agent::factory()->for($this->team)->create(['name' => 'Lead', 'slug' => 'lead']);
