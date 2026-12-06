@@ -2,9 +2,13 @@
 
 namespace App\Livewire\Crews;
 
+use App\Domain\Crew\Actions\PauseCrewExecutionAction;
+use App\Domain\Crew\Actions\ResumeCrewExecutionAction;
 use App\Domain\Crew\Enums\CrewExecutionStatus;
 use App\Domain\Crew\Enums\CrewTaskStatus;
+use App\Domain\Crew\Exceptions\InvalidCrewExecutionStateException;
 use App\Domain\Crew\Models\CrewExecution;
+use Illuminate\Support\Facades\Gate;
 use Livewire\Attributes\Reactive;
 use Livewire\Component;
 
@@ -26,6 +30,42 @@ class CrewExecutionPanel extends Component
                 'error_message' => 'Terminated by user.',
                 'completed_at' => now(),
             ]);
+        }
+    }
+
+    public function pauseExecution(PauseCrewExecutionAction $action): void
+    {
+        Gate::authorize('edit-content');
+
+        $this->transitionExecution($action->execute(...));
+    }
+
+    public function resumeExecution(ResumeCrewExecutionAction $action): void
+    {
+        Gate::authorize('edit-content');
+
+        $this->transitionExecution($action->execute(...));
+    }
+
+    /**
+     * Runs a status transition on this team's execution. Callers must authorize first.
+     * TeamScope resolves another team's executionId to null. A state exception means
+     * the status changed since the last poll, so it is ignored and the re-render
+     * shows the current status.
+     *
+     * @param  callable(CrewExecution): CrewExecution  $transition
+     */
+    private function transitionExecution(callable $transition): void
+    {
+        $execution = CrewExecution::query()->find($this->executionId);
+
+        if (! $execution) {
+            return;
+        }
+
+        try {
+            $transition($execution);
+        } catch (InvalidCrewExecutionStateException) {
         }
     }
 
