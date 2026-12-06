@@ -17,41 +17,46 @@ class SendWebhookOnProjectRunComplete
 
     public function handle(ExperimentTransitioned $event): void
     {
-        if (! $event->toState->isTerminal() && ! $event->toState->isFailed()) {
-            return;
+        // This side effect must not fail an already-committed transition.
+        try {
+            if (! $event->toState->isTerminal() && ! $event->toState->isFailed()) {
+                return;
+            }
+
+            $run = ProjectRun::where('experiment_id', $event->experiment->id)->first();
+            if (! $run) {
+                return;
+            }
+
+            /** @var Project|null $project */
+            $project = $run->project;
+            if (! $project) {
+                return;
+            }
+
+            $isSuccess = $event->toState === ExperimentStatus::Completed;
+
+            $webhookEvent = $isSuccess ? 'project.run.completed' : 'project.run.failed';
+
+            /** @var string $teamId */
+            $teamId = $project->team_id;
+
+            $this->sendWebhook->execute(
+                event: $webhookEvent,
+                data: [
+                    'id' => $run->id,
+                    'project_id' => $project->id,
+                    'project_title' => $project->title,
+                    'run_number' => $run->run_number,
+                    'status' => $isSuccess ? ProjectRunStatus::Completed->value : ProjectRunStatus::Failed->value,
+                    'trigger' => $run->trigger,
+                    'experiment_id' => $event->experiment->id,
+                    'cost_credits' => $event->experiment->budget_spent_credits,
+                ],
+                teamId: $teamId,
+            );
+        } catch (\Throwable $e) {
+            report($e);
         }
-
-        $run = ProjectRun::where('experiment_id', $event->experiment->id)->first();
-        if (! $run) {
-            return;
-        }
-
-        /** @var Project|null $project */
-        $project = $run->project;
-        if (! $project) {
-            return;
-        }
-
-        $isSuccess = $event->toState === ExperimentStatus::Completed;
-
-        $webhookEvent = $isSuccess ? 'project.run.completed' : 'project.run.failed';
-
-        /** @var string $teamId */
-        $teamId = $project->team_id;
-
-        $this->sendWebhook->execute(
-            event: $webhookEvent,
-            data: [
-                'id' => $run->id,
-                'project_id' => $project->id,
-                'project_title' => $project->title,
-                'run_number' => $run->run_number,
-                'status' => $isSuccess ? ProjectRunStatus::Completed->value : ProjectRunStatus::Failed->value,
-                'trigger' => $run->trigger,
-                'experiment_id' => $event->experiment->id,
-                'cost_credits' => $event->experiment->budget_spent_credits,
-            ],
-            teamId: $teamId,
-        );
     }
 }
