@@ -17,31 +17,36 @@ class AppendRegressionCaseOnFailureListener
 {
     public function handle(ExperimentTransitioned $event): void
     {
-        if (! app(TeamFeatures::class)->enabled('auto_eval', $event->experiment->team_id)) {
-            return;
-        }
+        // This side effect must not fail an already-committed transition.
+        try {
+            if (! app(TeamFeatures::class)->enabled('auto_eval', $event->experiment->team_id)) {
+                return;
+            }
 
-        if (! $event->toState->isFailed()) {
-            return;
-        }
+            if (! $event->toState->isFailed()) {
+                return;
+            }
 
-        $experiment = $event->experiment;
-        $input = trim((string) ($experiment->thesis ?? $experiment->title ?? ''));
-        if ($input === '') {
-            return;
-        }
+            $experiment = $event->experiment;
+            $input = trim((string) ($experiment->thesis ?? $experiment->title ?? ''));
+            if ($input === '') {
+                return;
+            }
 
-        AppendRegressionCaseJob::dispatch(
-            teamId: $experiment->team_id,
-            input: $input,
-            failingOutput: null,
-            errorModeLabel: 'experiment:'.$event->toState->value,
-            source: EvaluationCaseSource::FailureLesson->value,
-            metadata: [
-                'experiment_id' => $experiment->id,
-                'trace_id' => $experiment->id,
-                'final_status' => $event->toState->value,
-            ],
-        );
+            AppendRegressionCaseJob::dispatch(
+                teamId: $experiment->team_id,
+                input: $input,
+                failingOutput: null,
+                errorModeLabel: 'experiment:'.$event->toState->value,
+                source: EvaluationCaseSource::FailureLesson->value,
+                metadata: [
+                    'experiment_id' => $experiment->id,
+                    'trace_id' => $experiment->id,
+                    'final_status' => $event->toState->value,
+                ],
+            );
+        } catch (\Throwable $e) {
+            report($e);
+        }
     }
 }

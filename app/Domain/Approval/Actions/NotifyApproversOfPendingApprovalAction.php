@@ -1,0 +1,132 @@
+<?php
+
+namespace App\Domain\Approval\Actions;
+
+use App\Domain\Approval\Enums\ApprovalStatus;
+use App\Domain\Approval\Models\ActionProposal;
+use App\Domain\Approval\Models\ApprovalRequest;
+use App\Domain\Shared\Services\NotificationService;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
+
+/**
+ * Sends the 'approval.requested' notification (in-app + push, following each
+ * user's preferences) to a team's approvers when a new approval is waiting.
+ * Viewer-role members are skipped. A failure here never blocks the approval.
+ */
+class NotifyApproversOfPendingApprovalAction
+{
+    public const TYPE = 'approval.requested';
+
+    public const ACTION_URL = '/approvals';
+
+    public function __construct(
+        private readonly NotificationService $notifications,
+    ) {}
+
+    public function forApprovalRequest(ApprovalRequest $approval): void
+    {
+        try {
+            $teamId = $approval->getAttribute('team_id');
+            if ($approval->getAttribute('status') !== ApprovalStatus::Pending || ! is_string($teamId) || $teamId === '') {
+                return;
+            }
+
+            $context = $approval->getAttribute('context');
+            [$title, $body] = $this->describeApprovalRequest(is_array($context) ? $context : []);
+
+            $this->notifications->notifyTeam(
+                teamId: $teamId,
+                type: self::TYPE,
+                title: $title,
+                body: $body,
+                actionUrl: self::ACTION_URL,
+                data: ['approval_id' => $approval->id, 'url' => self::ACTION_URL],
+                excludeUserIds: $this->viewerIds($teamId),
+            );
+        } catch (\Throwable $e) {
+            Log::warning('NotifyApproversOfPendingApprovalAction: failed to notify approvers', [
+                'approval_id' => $approval->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    public function forActionProposal(ActionProposal $proposal): void
+    {
+        try {
+            if (! $proposal->isPending() || ! $proposal->team_id) {
+                return;
+            }
+
+            $exclude = $this->viewerIds((string) $proposal->team_id);
+            if ($proposal->actor_user_id) {
+                $exclude[] = (string) $proposal->actor_user_id;
+            }
+
+            $this->notifications->notifyTeam(
+                teamId: (string) $proposal->team_id,
+                type: self::TYPE,
+                title: 'Action waiting for approval',
+                body: Str::limit((string) $proposal->summary, 160),
+                actionUrl: self::ACTION_URL,
+                data: ['action_proposal_id' => $proposal->id, 'url' => self::ACTION_URL],
+                excludeUserIds: array_values(array_unique($exclude)),
+            );
+        } catch (\Throwable $e) {
+            Log::warning('NotifyApproversOfPendingApprovalAction: failed to notify approvers', [
+                'action_proposal_id' => $proposal->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $context
+     * @return array{0: string, 1: string}
+     */
+    private function describeApprovalRequest(array $context): array
+    {
+        $type = $context['type'] ?? $context['node_type'] ?? null;
+        $experiment = $this->str($context['experiment_title'] ?? null);
+
+        return match ($type) {
+            'clarification' => [
+                'Agent needs clarification',
+                Str::limit($this->str($context['question'] ?? null) ?? 'An agent is waiting for your answer.', 160),
+            ],
+            'credential_review' => [
+                'Credential waiting for review',
+                Str::limit('Review credential: '.($this->str($context['credential_name'] ?? null) ?? 'unnamed'), 160),
+            ],
+            'human_task' => [
+                'Human task waiting',
+                Str::limit($this->str($context['node_label'] ?? null) ?? ($experiment ?? 'A workflow is waiting for you.'), 160),
+            ],
+            default => [
+                'Approval requested',
+                Str::limit($experiment ?? 'A new approval is waiting in the inbox.', 160),
+            ],
+        };
+    }
+
+    private function str(mixed $value): ?string
+    {
+        return is_string($value) && $value !== '' ? $value : null;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function viewerIds(string $teamId): array
+    {
+        return DB::table('team_user')
+            ->where('team_id', $teamId)
+            ->where('role', 'viewer')
+            ->pluck('user_id')
+            ->map(fn ($id) => (string) $id)
+            ->values()
+            ->all();
+    }
+}

@@ -16,17 +16,22 @@ class ExtractFailureLessonListener
 {
     public function handle(ExperimentTransitioned $event): void
     {
-        if (! config('memory.enabled', true)) {
-            return;
-        }
+        // This side effect must not fail an already-committed transition.
+        try {
+            if (! config('memory.enabled', true)) {
+                return;
+            }
 
-        if (! $event->toState->isFailed()) {
-            return;
-        }
+            if (! $event->toState->isFailed()) {
+                return;
+            }
 
-        ExtractFailureLessonJob::dispatch(
-            $event->experiment->id,
-            $event->experiment->team_id,
-        );
+            ExtractFailureLessonJob::dispatch(
+                $event->experiment->id,
+                $event->experiment->team_id,
+            );
+        } catch (\Throwable $e) {
+            report($e);
+        }
     }
 }
