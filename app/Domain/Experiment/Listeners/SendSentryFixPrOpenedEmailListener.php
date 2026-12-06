@@ -37,57 +37,62 @@ class SendSentryFixPrOpenedEmailListener
 {
     public function handle(ExperimentTransitioned $event): void
     {
-        if ($event->toState !== ExperimentStatus::AwaitingApproval) {
-            return;
+        // This side effect must not fail an already-committed transition.
+        try {
+            if ($event->toState !== ExperimentStatus::AwaitingApproval) {
+                return;
+            }
+
+            $experiment = $event->experiment;
+
+            if ($experiment->track !== ExperimentTrack::Debug) {
+                return;
+            }
+
+            $signal = Signal::withoutGlobalScopes()
+                ->where('experiment_id', $experiment->id)
+                ->where('source_identifier', 'sentry')
+                ->first();
+
+            if ($signal === null) {
+                return;
+            }
+
+            $prUrl = $this->extractPrUrl($experiment);
+            if ($prUrl === null) {
+                return;
+            }
+
+            $recipient = $this->resolveRecipient($experiment);
+            if ($recipient === null) {
+                Log::info('SendSentryFixPrOpenedEmailListener: no recipient resolvable', [
+                    'experiment_id' => $experiment->id,
+                    'team_id' => $experiment->team_id,
+                ]);
+
+                return;
+            }
+
+            $payload = $signal->payload ?? [];
+            $sentryPayload = (isset($payload['payload']) && is_array($payload['payload']))
+                ? $payload['payload']
+                : $payload;
+
+            $title = (string) ($sentryPayload['title'] ?? $experiment->title ?? 'Sentry issue');
+            $sentryPermalink = (string) ($payload['sentry_permalink'] ?? $sentryPayload['permalink'] ?? '');
+            $targetRepo = (string) ($payload['target_repository'] ?? '');
+            $summary = $this->resolveSummary($experiment);
+
+            Mail::to($recipient)->send(new SentryFixPrOpenedMail(
+                title: $title,
+                sentryPermalink: $sentryPermalink,
+                prUrl: $prUrl,
+                summary: $summary,
+                targetRepo: $targetRepo,
+            ));
+        } catch (\Throwable $e) {
+            report($e);
         }
-
-        $experiment = $event->experiment;
-
-        if ($experiment->track !== ExperimentTrack::Debug) {
-            return;
-        }
-
-        $signal = Signal::withoutGlobalScopes()
-            ->where('experiment_id', $experiment->id)
-            ->where('source_identifier', 'sentry')
-            ->first();
-
-        if ($signal === null) {
-            return;
-        }
-
-        $prUrl = $this->extractPrUrl($experiment);
-        if ($prUrl === null) {
-            return;
-        }
-
-        $recipient = $this->resolveRecipient($experiment);
-        if ($recipient === null) {
-            Log::info('SendSentryFixPrOpenedEmailListener: no recipient resolvable', [
-                'experiment_id' => $experiment->id,
-                'team_id' => $experiment->team_id,
-            ]);
-
-            return;
-        }
-
-        $payload = $signal->payload ?? [];
-        $sentryPayload = (isset($payload['payload']) && is_array($payload['payload']))
-            ? $payload['payload']
-            : $payload;
-
-        $title = (string) ($sentryPayload['title'] ?? $experiment->title ?? 'Sentry issue');
-        $sentryPermalink = (string) ($payload['sentry_permalink'] ?? $sentryPayload['permalink'] ?? '');
-        $targetRepo = (string) ($payload['target_repository'] ?? '');
-        $summary = $this->resolveSummary($experiment);
-
-        Mail::to($recipient)->send(new SentryFixPrOpenedMail(
-            title: $title,
-            sentryPermalink: $sentryPermalink,
-            prUrl: $prUrl,
-            summary: $summary,
-            targetRepo: $targetRepo,
-        ));
     }
 
     /**
