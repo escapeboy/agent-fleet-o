@@ -88,11 +88,9 @@
                         </td>
                     </tr>
                 @empty
-                    <tr>
-                        <td colspan="7" class="px-6 py-12 text-center text-sm text-gray-400">
-                            No crews found. Create your first one!
-                        </td>
-                    </tr>
+                    <x-empty-state :colspan="7" noun="crews"
+                        :filtered="$search !== '' || $statusFilter !== ''"
+                        :create-url="$canCreate ? route('crews.create') : null" />
                 @endforelse
             </tbody>
         </table>
