@@ -164,6 +164,11 @@ class ExperimentControllerTest extends ApiTestCase
             ->assertJsonPath('current_status', 'draft')
             ->assertJsonPath('message', 'Cannot transition to Executing: no playbook steps materialized from workflow.');
 
+        $allowed = $response->json('allowed_transitions');
+        $this->assertIsArray($allowed);
+        $this->assertNotContains('executing', $allowed);
+        $this->assertContains('scoring', $allowed);
+
         $this->assertSame('draft', $experiment->fresh()?->status->value);
     }
 
