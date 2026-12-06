@@ -44,24 +44,13 @@
         <table class="w-full table-fixed divide-y divide-gray-200">
             <thead class="bg-gray-50">
                 <tr>
-                    @php
-                        $sortIcon = fn($field) => $sortField === $field
-                            ? ($sortDirection === 'asc' ? '&#9650;' : '&#9660;')
-                            : '<span class="text-gray-300">&#9650;</span>';
-                    @endphp
                     <th class="w-10 px-3 py-2 md:px-6"></th>
-                    <th wire:click="sortBy('title')" class="cursor-pointer px-3 py-2 md:px-6 md:py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500 hover:text-gray-700">
-                        Title {!! $sortIcon('title') !!}
-                    </th>
-                    <th wire:click="sortBy('status')" class="cursor-pointer px-3 py-2 md:px-6 md:py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500 hover:text-gray-700">
-                        Status {!! $sortIcon('status') !!}
-                    </th>
+                    <x-sortable-th field="title" :sort-field="$sortField" :sort-direction="$sortDirection" class="px-3 py-2 md:px-6 md:py-3">Title</x-sortable-th>
+                    <x-sortable-th field="status" :sort-field="$sortField" :sort-direction="$sortDirection" class="px-3 py-2 md:px-6 md:py-3">Status</x-sortable-th>
                     <th class="hidden md:table-cell px-3 py-2 md:px-6 md:py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Track</th>
                     <th class="hidden md:table-cell px-3 py-2 md:px-6 md:py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Budget</th>
                     <th class="hidden md:table-cell px-3 py-2 md:px-6 md:py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Iteration</th>
-                    <th wire:click="sortBy('created_at')" class="hidden md:table-cell cursor-pointer px-3 py-2 md:px-6 md:py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500 hover:text-gray-700">
-                        Created {!! $sortIcon('created_at') !!}
-                    </th>
+                    <x-sortable-th field="created_at" :sort-field="$sortField" :sort-direction="$sortDirection" class="hidden md:table-cell px-3 py-2 md:px-6 md:py-3">Created</x-sortable-th>
                 </tr>
             </thead>
             <tbody class="divide-y divide-gray-200">
