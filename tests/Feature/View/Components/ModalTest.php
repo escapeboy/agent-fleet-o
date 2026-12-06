@@ -51,6 +51,8 @@ class ModalTest extends TestCase
         $html = $this->renderModal();
 
         $this->assertMatchesRegularExpression('/<button[^>]*type="button"[^>]*aria-label="Close"/', $html);
+        // Visible keyboard focus and a touch target well above the WCAG 2.5.8 minimum of 24px.
+        $this->assertMatchesRegularExpression('/<button[^>]*class="[^"]*h-10 w-10[^"]*focus-visible:ring-2[^"]*"[^>]*aria-label="Close"/', $html);
         $this->assertStringContainsString('aria-hidden="true"', $html);
     }
 

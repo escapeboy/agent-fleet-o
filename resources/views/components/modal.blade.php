@@ -22,7 +22,7 @@
     <div class="m-auto w-full {{ $maxWidthClass }} rounded-xl bg-white p-6 shadow-xl">
         <div class="mb-4 flex items-center justify-between gap-4">
             <h2 id="{{ $id }}-title" class="text-lg font-semibold text-gray-900">{{ $title }}</h2>
-            <button type="button" x-on:click="{{ $onClose }}" class="text-gray-400 hover:text-gray-600" aria-label="Close">
+            <button type="button" x-on:click="{{ $onClose }}" class="-m-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500" aria-label="Close">
                 <span aria-hidden="true">✕</span>
             </button>
         </div>
