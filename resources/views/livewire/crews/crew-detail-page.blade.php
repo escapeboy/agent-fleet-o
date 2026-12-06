@@ -407,6 +407,7 @@
                     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                         <x-form-input wire:model="editMaxIterations" type="number" label="Max Retries" min="1" max="10" :error="$errors->first('editMaxIterations')" />
                         <x-form-input wire:model="editQualityThreshold" type="number" label="Quality Threshold" min="0" max="1" step="0.05" :error="$errors->first('editQualityThreshold')" />
+                        <x-form-input wire:model="editMaxCreditsPerRun" type="number" label="Max Credits per Run" min="1" hint="Leave empty for no per-run cap" :error="$errors->first('editMaxCreditsPerRun')" />
                     </div>
                 </div>
 
@@ -434,6 +435,10 @@
                     <div>
                         <dt class="text-gray-500">Max Task Retries</dt>
                         <dd class="font-medium text-gray-900">{{ $crew->max_task_iterations }}</dd>
+                    </div>
+                    <div>
+                        <dt class="text-gray-500">Max Credits per Run</dt>
+                        <dd class="font-medium text-gray-900">{{ $crew->max_credits_per_run ? number_format($crew->max_credits_per_run) : 'No limit' }}</dd>
                     </div>
                     <div>
                         <dt class="text-gray-500">Quality Threshold</dt>

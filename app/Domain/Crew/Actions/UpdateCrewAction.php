@@ -33,6 +33,7 @@ class UpdateCrewAction
         ?CrewStatus $status = null,
         ?array $settings = null,
         ?array $workerConstraints = null,
+        ?int $maxCreditsPerRun = null,
     ): Crew {
         $effectiveCoordinator = $coordinatorAgentId ?? $crew->coordinator_agent_id;
         $effectiveQa = $qaAgentId ?? $crew->qa_agent_id;
@@ -81,7 +82,7 @@ class UpdateCrewAction
             }
         }
 
-        return DB::transaction(function () use ($crew, $name, $description, $coordinatorAgentId, $qaAgentId, $processType, $maxTaskIterations, $qualityThreshold, $workerAgentIds, $status, $settings, $effectiveCoordinator, $effectiveQa, $workerConstraints) {
+        return DB::transaction(function () use ($crew, $name, $description, $coordinatorAgentId, $qaAgentId, $processType, $maxTaskIterations, $qualityThreshold, $workerAgentIds, $status, $settings, $effectiveCoordinator, $effectiveQa, $workerConstraints, $maxCreditsPerRun) {
             $changes = [];
 
             if ($name !== null && $name !== $crew->name) {
@@ -127,6 +128,13 @@ class UpdateCrewAction
             if ($settings !== null) {
                 $crew->settings = $settings;
                 $changes['settings'] = 'updated';
+            }
+
+            // null = no change, 0 (or less) = clear the cap, > 0 = set it
+            if ($maxCreditsPerRun !== null) {
+                $cap = $maxCreditsPerRun > 0 ? $maxCreditsPerRun : null;
+                $crew->max_credits_per_run = $cap;
+                $changes['max_credits_per_run'] = $cap;
             }
 
             $crew->save();

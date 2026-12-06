@@ -33,7 +33,10 @@ class CreateCrewAction
         array $settings = [],
         ?string $teamId = null,
         array $workerConstraints = [],
+        ?int $maxCreditsPerRun = null,
     ): Crew {
+        $maxCreditsPerRun = $maxCreditsPerRun !== null && $maxCreditsPerRun > 0 ? $maxCreditsPerRun : null;
+
         // Solo-mode crews omit the QA agent and let the coordinator review
         // their own work. We collapse to coordinator-as-QA to keep the
         // downstream pipeline (which assumes a non-null qa_agent_id) stable
@@ -66,7 +69,7 @@ class CreateCrewAction
 
         return DB::transaction(function () use (
             $userId, $name, $description, $coordinatorAgentId, $qaAgentId,
-            $processType, $maxTaskIterations, $qualityThreshold, $workerAgentIds, $settings, $teamId, $workerConstraints
+            $processType, $maxTaskIterations, $qualityThreshold, $workerAgentIds, $settings, $teamId, $workerConstraints, $maxCreditsPerRun
         ) {
             $crew = Crew::create([
                 'team_id' => $teamId,
@@ -81,6 +84,7 @@ class CreateCrewAction
                 'quality_threshold' => $qualityThreshold,
                 'status' => CrewStatus::Draft,
                 'settings' => $settings,
+                'max_credits_per_run' => $maxCreditsPerRun,
             ]);
 
             // Add worker members with optional per-member permission policy.
