@@ -1,10 +1,7 @@
 <div class="mx-auto max-w-3xl">
     {{-- AI Generate Modal --}}
     @if($showGenerateModal)
-    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-        x-data x-on:keydown.escape.window="$wire.set('showGenerateModal', false)">
-        <div class="w-full max-w-lg rounded-xl bg-white p-6 shadow-xl">
-            <h3 class="mb-1 text-lg font-semibold text-gray-900">Generate Crew from Prompt</h3>
+    <x-modal id="crew-generate-modal" title="Generate Crew from Prompt" max-width="lg" on-close="$wire.set('showGenerateModal', false)">
             <p class="mb-4 text-sm text-gray-500">Describe your goal and AI will suggest a crew structure including coordinator, QA, and worker agents.</p>
 
             <x-form-textarea
@@ -26,8 +23,7 @@
                     <span wire:loading wire:target="generateFromPrompt">Generating…</span>
                 </button>
             </div>
-        </div>
-    </div>
+    </x-modal>
     @endif
 
     <form wire:submit="save" class="space-y-6" toolname="create_crew" tooldescription="Create a multi-agent crew with coordinator, QA agent, and workers">
