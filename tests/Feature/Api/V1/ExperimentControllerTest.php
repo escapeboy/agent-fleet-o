@@ -10,7 +10,8 @@ class ExperimentControllerTest extends ApiTestCase
 {
     private function createExperiment(array $overrides = []): Experiment
     {
-        return Experiment::create(array_merge([
+        /** @var array<model-property<Experiment>, mixed> $attributes */
+        $attributes = array_merge([
             'team_id' => $this->team->id,
             'user_id' => $this->user->id,
             'title' => 'Test Experiment',
@@ -25,7 +26,9 @@ class ExperimentControllerTest extends ApiTestCase
             'current_iteration' => 1,
             'max_outbound_count' => 100,
             'outbound_count' => 0,
-        ], $overrides));
+        ], $overrides);
+
+        return Experiment::create($attributes);
     }
 
     public function test_can_list_experiments(): void
@@ -112,6 +115,56 @@ class ExperimentControllerTest extends ApiTestCase
             ->assertJsonPath('data.status', 'scoring');
 
         Event::assertDispatched(ExperimentTransitioned::class);
+    }
+
+    public function test_invalid_transition_returns_422_with_allowed_transitions(): void
+    {
+        Event::fake([ExperimentTransitioned::class]);
+
+        $this->actingAsApiUser();
+        $experiment = $this->createExperiment(['status' => 'draft']);
+
+        $response = $this->postJson("/api/v1/experiments/{$experiment->id}/transition", [
+            'status' => 'completed',
+        ]);
+
+        $response->assertStatus(422)
+            ->assertJsonPath('error', 'invalid_transition')
+            ->assertJsonPath('current_status', 'draft');
+
+        $allowed = $response->json('allowed_transitions');
+        $this->assertIsArray($allowed);
+        $this->assertTrue(array_is_list($allowed));
+        foreach (['scoring', 'planning', 'executing', 'killed'] as $status) {
+            $this->assertContains($status, $allowed);
+        }
+        $this->assertNotContains('completed', $allowed);
+        $this->assertStringContainsString('Invalid transition from [draft] to [completed]', (string) $response->json('message'));
+
+        $this->assertSame('draft', $experiment->fresh()?->status->value);
+        Event::assertNotDispatched(ExperimentTransitioned::class);
+    }
+
+    public function test_transition_with_failed_prerequisite_returns_422(): void
+    {
+        Event::fake([ExperimentTransitioned::class]);
+
+        $this->actingAsApiUser();
+        $experiment = $this->createExperiment([
+            'status' => 'draft',
+            'constraints' => ['workflow_graph' => ['nodes' => [['id' => 'start']], 'edges' => []]],
+        ]);
+
+        $response = $this->postJson("/api/v1/experiments/{$experiment->id}/transition", [
+            'status' => 'executing',
+        ]);
+
+        $response->assertStatus(422)
+            ->assertJsonPath('error', 'invalid_transition')
+            ->assertJsonPath('current_status', 'draft')
+            ->assertJsonPath('message', 'Cannot transition to Executing: no playbook steps materialized from workflow.');
+
+        $this->assertSame('draft', $experiment->fresh()?->status->value);
     }
 
     public function test_unauthenticated_cannot_list_experiments(): void
