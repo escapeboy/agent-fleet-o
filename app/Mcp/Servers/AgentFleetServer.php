@@ -217,9 +217,11 @@ use App\Mcp\Tools\Crew\CrewExecutionResumeTool;
 use App\Mcp\Tools\Crew\CrewExecutionsListTool;
 use App\Mcp\Tools\Crew\CrewExecutionStatusTool;
 use App\Mcp\Tools\Crew\CrewExecutionTrustModeTool;
+use App\Mcp\Tools\Crew\CrewExportYamlTool;
 use App\Mcp\Tools\Crew\CrewGenerateFromPromptTool;
 use App\Mcp\Tools\Crew\CrewGetMessagesTool;
 use App\Mcp\Tools\Crew\CrewGetTool;
+use App\Mcp\Tools\Crew\CrewImportYamlTool;
 use App\Mcp\Tools\Crew\CrewListTool;
 use App\Mcp\Tools\Crew\CrewMemberRemoveTool;
 use App\Mcp\Tools\Crew\CrewMemberSetModelOverrideTool;
@@ -930,7 +932,7 @@ class AgentFleetServer extends Server
         SimulationRunTool::class,
         SimulationGetTool::class,
 
-        // Crew (16)
+        // Crew (26)
         CrewListTool::class,
         CrewGetTool::class,
         CrewDecisionRecordTool::class,
@@ -955,6 +957,8 @@ class AgentFleetServer extends Server
         CrewBlackboardPostTool::class,
         CrewBlackboardReadTool::class,
         CrewBeliefTrajectoryTool::class,
+        CrewExportYamlTool::class,
+        CrewImportYamlTool::class,
 
         // Experiment (16)
         ExperimentListTool::class,
