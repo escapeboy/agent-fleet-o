@@ -26,7 +26,7 @@ class AgentToolApprovalConfigureTool extends McpTool
 
     protected string $name = 'agent_tool_approval_configure';
 
-    protected string $description = 'Configure tool-level execution approval settings on the agent-tool pivot. Controls whether a tool auto-executes, requires approval, or is denied. With ask, each call by the agent creates an approval request (action proposal) and the tool runs only after a person approves it; the timeout action decides what happens when nobody decides in time. With auto, approval_conditions can make only calls whose arguments match a rule (e.g. amount gt 1000) ask for approval or be refused.';
+    protected string $description = 'Configure tool-level execution approval settings on the agent-tool pivot. Controls whether a tool auto-executes, requires approval, or is denied. With ask, each call by the agent creates an approval request (action proposal) and the tool runs only after a person approves it; the timeout action decides what happens when nobody decides in time. With auto, approval_conditions can make only calls whose arguments match a rule (e.g. amount gt 1000) ask for approval, be refused, or run only with a written justification from the agent (require_justification, recorded in the audit log).';
 
     public function schema(JsonSchema $schema): array
     {
@@ -46,12 +46,12 @@ class AgentToolApprovalConfigureTool extends McpTool
                 ->description('Action on timeout: deny (fail), skip (continue without tool), allow (proceed)')
                 ->enum(['deny', 'skip', 'allow']),
             'approval_conditions' => $schema->array()
-                ->description('Argument rules, used only when approval_mode is auto: a call asks for approval (or is refused) only when its arguments match a rule; other calls run directly. Each rule: {arg, op, value, transform?, action?, reason?}. arg is a top-level argument name. value (required) is the threshold: a number, a string, a regex for matches, or a domain or list of domains for domain_not_in. op: '.implode('|', self::OPS).' (domain_not_in takes a domain or list of domains and matches when any email address in the argument is outside them and their subdomains). transform: '.implode('|', self::TRANSFORMS).'. action: block|require_approval (default require_approval). The first matching rule wins. Pass [] to clear. Max 20 rules.')
+                ->description('Argument rules, used only when approval_mode is auto: a call asks for approval (or is refused) only when its arguments match a rule; other calls run directly. Each rule: {arg, op, value, transform?, action?, reason?}. arg is a top-level argument name. value (required) is the threshold: a number, a string, a regex for matches, or a domain or list of domains for domain_not_in. op: '.implode('|', self::OPS).' (domain_not_in takes a domain or list of domains and matches when any email address in the argument is outside them and their subdomains). transform: '.implode('|', self::TRANSFORMS).'. action: block|require_approval|require_justification (default require_approval); require_justification lets the call run only when the agent gives a written reason in a justification argument, which is recorded in the audit log. The first matching rule wins. Pass [] to clear. Max 20 rules.')
                 ->items($schema->object([
                     'arg' => $schema->string()->required(),
                     'op' => $schema->string()->enum(self::OPS)->required(),
                     'transform' => $schema->string()->enum(self::TRANSFORMS),
-                    'action' => $schema->string()->enum(['block', 'require_approval']),
+                    'action' => $schema->string()->enum(['block', 'require_approval', 'require_justification']),
                     'reason' => $schema->string(),
                 ])),
         ];
@@ -71,7 +71,7 @@ class AgentToolApprovalConfigureTool extends McpTool
             'approval_conditions.*.op' => 'required|string|in:'.implode(',', self::OPS),
             'approval_conditions.*.value' => 'present',
             'approval_conditions.*.transform' => 'nullable|string|in:'.implode(',', self::TRANSFORMS),
-            'approval_conditions.*.action' => 'nullable|string|in:block,require_approval',
+            'approval_conditions.*.action' => 'nullable|string|in:block,require_approval,require_justification',
             'approval_conditions.*.reason' => 'nullable|string|max:300',
         ]);
 
