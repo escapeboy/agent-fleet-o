@@ -133,11 +133,9 @@
                         <td class="hidden md:table-cell px-6 py-4 text-sm text-gray-500">{{ $credential->created_at->diffForHumans() }}</td>
                     </tr>
                 @empty
-                    <tr>
-                        <td colspan="7" class="px-6 py-12 text-center text-sm text-gray-400">
-                            No credentials found. Create your first one!
-                        </td>
-                    </tr>
+                    <x-empty-state :colspan="7" noun="credentials"
+                        :filtered="$search !== '' || $typeFilter !== '' || $statusFilter !== '' || $creatorSourceFilter !== ''"
+                        :create-url="$canCreate ? route('credentials.create') : null" />
                 @endforelse
             </tbody>
         </table>

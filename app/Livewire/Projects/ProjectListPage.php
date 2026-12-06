@@ -62,6 +62,12 @@ class ProjectListPage extends Component
         $this->resetPage();
     }
 
+    public function clearFilters(): void
+    {
+        $this->reset(['search', 'statusFilter', 'typeFilter']);
+        $this->resetPage();
+    }
+
     /**
      * The status may have changed between render and click (stale page,
      * double click), so invalid transitions are flashed as an error.

@@ -68,6 +68,12 @@ class AgentListPage extends Component
         $this->resetPage();
     }
 
+    public function clearFilters(): void
+    {
+        $this->reset(['search', 'statusFilter', 'scopeFilter', 'ownerFilter']);
+        $this->resetPage();
+    }
+
     public function importWorkspace(): void
     {
         $this->authorize('edit-content');

@@ -42,6 +42,12 @@ class WorkflowListPage extends Component
         $this->resetPage();
     }
 
+    public function clearFilters(): void
+    {
+        $this->reset(['search', 'statusFilter']);
+        $this->resetPage();
+    }
+
     public function render()
     {
         $query = Workflow::query()

@@ -148,11 +148,9 @@
                         </td>
                     </tr>
                 @empty
-                    <tr>
-                        <td colspan="8" class="px-6 py-12 text-center text-sm text-gray-400">
-                            No projects found. <a href="{{ route('projects.create') }}" class="text-primary-600 hover:underline">Create your first project!</a>
-                        </td>
-                    </tr>
+                    <x-empty-state :colspan="8" noun="projects"
+                        :filtered="$search !== '' || $statusFilter !== '' || $typeFilter !== ''"
+                        :create-url="$canCreate ? route('projects.create') : null" />
                 @endforelse
             </tbody>
         </table>

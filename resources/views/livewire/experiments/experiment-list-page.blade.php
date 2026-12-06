@@ -91,11 +91,15 @@
                         <td class="hidden md:table-cell px-3 py-3 md:px-6 md:py-4 text-sm text-gray-500">{{ $experiment->created_at->diffForHumans() }}</td>
                     </tr>
                 @empty
-                    <tr>
-                        <td colspan="7" class="px-6 py-12 text-center text-sm text-gray-400">
-                            No experiments found. Create your first one!
-                        </td>
-                    </tr>
+                    <x-empty-state :colspan="7" noun="experiments"
+                        :filtered="$search !== '' || $statusFilter !== '' || $trackFilter !== ''">
+                        <x-slot:action>
+                            <button type="button" wire:click="$set('showCreateForm', true)"
+                                class="text-sm font-medium text-primary-600 hover:underline">
+                                Create your first one
+                            </button>
+                        </x-slot:action>
+                    </x-empty-state>
                 @endforelse
             </tbody>
         </table>

@@ -65,6 +65,12 @@ class ExperimentListPage extends Component
         $this->resetPage();
     }
 
+    public function clearFilters(): void
+    {
+        $this->reset(['search', 'statusFilter', 'trackFilter']);
+        $this->resetPage();
+    }
+
     public function render()
     {
         $query = Experiment::query();
