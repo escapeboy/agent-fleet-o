@@ -61,6 +61,12 @@ class CredentialListPage extends Component
         $this->resetPage();
     }
 
+    public function clearFilters(): void
+    {
+        $this->reset(['search', 'typeFilter', 'statusFilter', 'creatorSourceFilter']);
+        $this->resetPage();
+    }
+
     public function render()
     {
         $query = Credential::query();

@@ -55,6 +55,12 @@ class SkillListPage extends Component
         $this->resetPage();
     }
 
+    public function clearFilters(): void
+    {
+        $this->reset(['search', 'typeFilter', 'statusFilter', 'frameworkFilter']);
+        $this->resetPage();
+    }
+
     public function render()
     {
         $query = Skill::query();
