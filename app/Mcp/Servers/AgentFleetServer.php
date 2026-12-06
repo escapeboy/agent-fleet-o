@@ -476,6 +476,7 @@ use App\Mcp\Tools\Shared\TeamGetTool;
 use App\Mcp\Tools\Shared\TeamGraphGetTool;
 use App\Mcp\Tools\Shared\TeamInviteMemberTool;
 use App\Mcp\Tools\Shared\TeamKeyEscrowTool;
+use App\Mcp\Tools\Shared\TeamMemberBudgetTool;
 use App\Mcp\Tools\Shared\TeamMembersTool;
 use App\Mcp\Tools\Shared\TeamModelAllowlistTool;
 use App\Mcp\Tools\Shared\TeamObservabilityGetTool;
@@ -1397,6 +1398,7 @@ class AgentFleetServer extends Server
         PluginManageTool::class,
         TeamInviteMemberTool::class,
         TeamUpdateMemberRoleTool::class,
+        TeamMemberBudgetTool::class,
         TeamRemoveMemberTool::class,
 
         // Telegram (1)
