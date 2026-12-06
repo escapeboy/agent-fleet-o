@@ -62,9 +62,7 @@
 
     {{-- Import Modal --}}
     @if($showImportModal)
-        <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50" wire:click.self="$set('showImportModal', false)">
-            <div class="w-full max-w-md rounded-xl bg-white p-6 shadow-xl">
-                <h3 class="mb-4 text-lg font-semibold text-gray-900">Import Agent Workspace</h3>
+        <x-modal id="agent-import-modal" title="Import Agent Workspace" on-close="$wire.set('showImportModal', false)">
                 <div class="space-y-4">
                     <div>
                         <label class="mb-1 block text-sm font-medium text-gray-700">File (ZIP or YAML, max 10MB)</label>
@@ -99,8 +97,7 @@
                         </button>
                     </div>
                 </div>
-            </div>
-        </div>
+        </x-modal>
     @endif
 
     {{-- Table --}}
@@ -201,11 +198,9 @@
                         <td class="hidden md:table-cell px-3 py-3 md:px-6 md:py-4 text-sm text-gray-500">{{ $agent->created_at->diffForHumans() }}</td>
                     </tr>
                 @empty
-                    <tr>
-                        <td colspan="9" class="px-6 py-12 text-center text-sm text-gray-400">
-                            No agents found. Create your first one!
-                        </td>
-                    </tr>
+                    <x-empty-state :colspan="9" noun="agents"
+                        :filtered="$search !== '' || $statusFilter !== '' || $scopeFilter !== 'all' || $ownerFilter !== ''"
+                        :create-url="$canCreate ? route('agents.create') : null" />
                 @endforelse
             </tbody>
         </table>

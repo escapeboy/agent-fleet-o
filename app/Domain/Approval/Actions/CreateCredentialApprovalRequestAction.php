@@ -22,7 +22,7 @@ class CreateCredentialApprovalRequestAction
             $creatorName = $creator->name ?? $credential->creator_id;
         }
 
-        return ApprovalRequest::withoutGlobalScopes()->create([
+        $approval = ApprovalRequest::withoutGlobalScopes()->create([
             'team_id' => $credential->team_id,
             'credential_id' => $credential->id,
             'status' => ApprovalStatus::Pending,
@@ -41,5 +41,9 @@ class CreateCredentialApprovalRequestAction
             ],
             'expires_at' => now()->addHours((int) $defaultTimeout),
         ]);
+
+        app(NotifyApproversOfPendingApprovalAction::class)->forApprovalRequest($approval);
+
+        return $approval;
     }
 }
