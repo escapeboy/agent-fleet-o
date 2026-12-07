@@ -125,6 +125,33 @@ php artisan mcp:start agent-fleet</x-docs.code>
         (compact, 34 meta-tools) instead of <code class="text-xs">/mcp/full</code>.
     </p>
 
+    {{-- Per-agent endpoint --}}
+    <h2 class="mt-10 text-xl font-bold text-gray-900">One agent as its own endpoint</h2>
+    <p class="mt-2 text-sm text-gray-600">
+        Any agent can also be served as its own small MCP server with exactly one tool. This is
+        <strong>off by default</strong>. To turn it on, open the agent, go to the <strong>Chat Protocol</strong> tab and
+        click <strong>Enable</strong> in the <strong>MCP endpoint</strong> card. The card then shows the URL and the tool name.
+    </p>
+    <ul class="mt-2 list-disc pl-6 text-sm text-gray-600 space-y-1">
+        <li>URL shape: <code class="text-xs">/mcp/agents/&lt;agent-id&gt;</code></li>
+        <li>One tool, <code class="text-xs">run_&lt;agent-slug&gt;</code>: pass the task as <code class="text-xs">input</code> (and optional <code class="text-xs">context</code>); the tool returns the agent's final output.</li>
+        <li>The usual token auth applies (a team API token or OAuth with <code class="text-xs">mcp:use</code>), and the run is scoped to the agent's team.</li>
+        <li>Each call is a normal agent run: a disabled agent refuses it, and the agent budget cap, member spend caps and hooks all apply.</li>
+        <li>Agents that are not enabled, and agents of another team, answer with <code class="text-xs">404</code>.</li>
+    </ul>
+
+    <x-docs.code lang="json" title="MCP config — one agent">
+{
+  "mcpServers": {
+    "my-agent": {
+      "url": "https://fleetq.example.com/mcp/agents/AGENT_ID",
+      "headers": {
+        "Authorization": "Bearer YOUR_TOKEN"
+      }
+    }
+  }
+}</x-docs.code>
+
     {{-- OAuth for Claude.ai and other dynamic clients --}}
     <h2 class="mt-10 text-xl font-bold text-gray-900">Setting up in Claude.ai (OAuth)</h2>
     <p class="mt-2 text-sm text-gray-600">
