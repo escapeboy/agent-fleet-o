@@ -3,8 +3,14 @@
 namespace Tests\Feature\Api\V1;
 
 use App\Domain\Experiment\Events\ExperimentTransitioned;
+use App\Domain\Experiment\Jobs\StartExperimentExecutionJob;
 use App\Domain\Experiment\Models\Experiment;
+use App\Domain\Experiment\Models\PlaybookStep;
+use App\Domain\Workflow\Models\Workflow;
+use App\Domain\Workflow\Services\WorkflowGraphExecutor;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Queue;
+use Mockery;
 
 class ExperimentControllerTest extends ApiTestCase
 {
@@ -173,6 +179,38 @@ class ExperimentControllerTest extends ApiTestCase
         $this->assertContains('scoring', $allowed);
 
         $this->assertSame('draft', $experiment->fresh()?->status->value);
+    }
+
+    public function test_transition_to_executing_with_workflow_returns_200_even_if_executor_throws(): void
+    {
+        Queue::fake();
+
+        $this->actingAsApiUser();
+        $workflow = Workflow::factory()->create(['team_id' => $this->team->id, 'user_id' => $this->user->id]);
+        $experiment = $this->createExperiment([
+            'status' => 'draft',
+            'workflow_id' => $workflow->id,
+            'constraints' => ['workflow_graph' => ['nodes' => [['id' => 'start']], 'edges' => []]],
+        ]);
+        PlaybookStep::create([
+            'experiment_id' => $experiment->id,
+            'order' => 1,
+            'status' => 'pending',
+        ]);
+
+        $executor = Mockery::mock(WorkflowGraphExecutor::class);
+        $executor->shouldReceive('execute')->andThrow(new \RuntimeException('executor exploded'));
+        $this->app->instance(WorkflowGraphExecutor::class, $executor);
+
+        $response = $this->postJson("/api/v1/experiments/{$experiment->id}/transition", [
+            'status' => 'executing',
+        ]);
+
+        $response->assertOk()
+            ->assertJsonPath('data.status', 'executing');
+
+        $this->assertSame('executing', $experiment->fresh()?->status->value);
+        Queue::assertPushed(StartExperimentExecutionJob::class, fn (StartExperimentExecutionJob $job) => $job->experimentId === $experiment->id);
     }
 
     public function test_unauthenticated_cannot_list_experiments(): void

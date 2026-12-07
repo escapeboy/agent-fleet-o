@@ -48,6 +48,7 @@ class DocsController extends Controller
         'git-repos',
         'plugins',
         'security',
+        'private-network',
         'budget',
         'audit-log',
         'changelog',
