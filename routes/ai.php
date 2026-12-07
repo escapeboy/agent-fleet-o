@@ -4,9 +4,11 @@ use App\Http\Controllers\OAuthRevokeController;
 use App\Http\Middleware\McpTeamBinding;
 use App\Http\Middleware\NegotiateMcpProtocol;
 use App\Http\Middleware\RequireMcpScopeForOAuthTokens;
+use App\Http\Middleware\ResolveMcpAgentEndpoint;
 use App\Http\Middleware\SentryMcpToolTagMiddleware;
 use App\Mcp\Servers\AgentFleetServer;
 use App\Mcp\Servers\CompactMcpServer;
+use App\Mcp\Servers\SingleAgentServer;
 use Illuminate\Support\Facades\Route;
 use Laravel\Mcp\Facades\Mcp;
 use Laravel\Mcp\Server\Http\Controllers\OAuthRegisterController;
@@ -98,6 +100,14 @@ Mcp::web('/mcp', CompactMcpServer::class)
 // Full MCP endpoint (HTTP/SSE) — all 670+ tools for power users and clients without tool limits
 Mcp::web('/mcp/full', AgentFleetServer::class)
     ->middleware([NegotiateMcpProtocol::class, 'auth:sanctum,passport', RequireMcpScopeForOAuthTokens::class, McpTeamBinding::class, SentryMcpToolTagMiddleware::class]);
+
+// Per-agent MCP endpoint — one run_<agent-slug> tool for a single agent. Off by
+// default: ResolveMcpAgentEndpoint returns 404 unless the agent has
+// mcp_endpoint_enabled on and belongs to the caller's team. The UUID check lives
+// in that middleware: a whereUuid() constraint on this POST route would turn a
+// bad id into 405 (from the package's GET route) instead of 404.
+Mcp::web('/mcp/agents/{agent}', SingleAgentServer::class)
+    ->middleware([NegotiateMcpProtocol::class, 'auth:sanctum,passport', RequireMcpScopeForOAuthTokens::class, McpTeamBinding::class, ResolveMcpAgentEndpoint::class, SentryMcpToolTagMiddleware::class]);
 
 // Local MCP server (stdio) — for CLI agents like Codex, Claude Code (no tool limit)
 Mcp::local('agent-fleet', AgentFleetServer::class);

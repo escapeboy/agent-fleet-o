@@ -2,6 +2,7 @@
 
 namespace App\Mcp\Services;
 
+use App\Mcp\Tools\Agent\AgentEndpointRunTool;
 use Laravel\Mcp\Server\Tool;
 use ReflectionClass;
 use Symfony\Component\Finder\Finder;
@@ -44,7 +45,9 @@ class ToolAutoDiscoverer
      * @var list<string>
      */
     private const EXCLUDED_CLASSES = [
-        // currently none
+        // Built per agent by SingleAgentServer (/mcp/agents/{agent}); it needs an
+        // Agent in its constructor, so /mcp/full must never build it on its own.
+        AgentEndpointRunTool::class,
     ];
 
     /**

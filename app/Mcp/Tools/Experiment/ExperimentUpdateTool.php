@@ -2,6 +2,7 @@
 
 namespace App\Mcp\Tools\Experiment;
 
+use App\Domain\Budget\Services\BudgetCapPermission;
 use App\Domain\Experiment\Enums\ExperimentStatus;
 use App\Domain\Experiment\Models\Experiment;
 use App\Mcp\Attributes\AssistantTool;
@@ -28,7 +29,7 @@ class ExperimentUpdateTool extends Tool
             'experiment_id' => $schema->string()->description('The experiment ID.')->required(),
             'title' => $schema->string()->description('New title for the experiment.'),
             'thesis' => $schema->string()->description('New thesis for the experiment.'),
-            'budget_cap_credits' => $schema->integer()->description('New budget cap in credits.'),
+            'budget_cap_credits' => $schema->integer()->description('New budget cap in credits. Owner/admin only.'),
         ];
     }
 
@@ -57,7 +58,12 @@ class ExperimentUpdateTool extends Tool
             $updates['thesis'] = $request->get('thesis');
         }
         if ($request->get('budget_cap_credits') !== null) {
-            $updates['budget_cap_credits'] = (int) $request->get('budget_cap_credits');
+            $newCap = (int) $request->get('budget_cap_credits');
+            // Spending limits: only the team owner or an admin may change them.
+            if ($newCap !== $experiment->budget_cap_credits && ! BudgetCapPermission::canChange(auth()->user(), $teamId)) {
+                return $this->permissionDeniedError(BudgetCapPermission::DENIED_MESSAGE);
+            }
+            $updates['budget_cap_credits'] = $newCap;
         }
 
         if (! empty($updates)) {

@@ -24,6 +24,7 @@ use App\Domain\AgentChatProtocol\Actions\RevokeAgentManifestAction;
 use App\Domain\AgentChatProtocol\Actions\RotateAgentChatSecretAction;
 use App\Domain\AgentChatProtocol\Enums\AgentChatVisibility;
 use App\Domain\Bridge\Services\BridgeRouter;
+use App\Domain\Budget\Services\BudgetCapPermission;
 use App\Domain\Budget\Services\CostCalculator;
 use App\Domain\GitRepository\Models\GitRepository;
 use App\Domain\Knowledge\Models\KnowledgeBase;
@@ -384,6 +385,15 @@ class AgentDetailPage extends Component
             'editBudgetPeriod' => 'nullable|in:daily,monthly',
         ]);
 
+        // Spending limits: only the team owner or an admin may change them.
+        $budgetChanged = $this->editBudgetCap !== $this->agent->budget_cap_credits
+            || ($this->editBudgetPeriod ?: null) !== $this->agent->budget_period;
+        if ($budgetChanged && ! BudgetCapPermission::canChange(auth()->user(), $this->agent->team_id)) {
+            $this->addError('editBudgetCap', BudgetCapPermission::DENIED_MESSAGE);
+
+            return;
+        }
+
         $isTeamAgent = $this->agent->getAttribute('scope') === AgentScope::Team;
         // Only validate a changed owner: a former member kept as owner must not block unrelated edits.
         $ownerChanged = $this->editOwnerUserId !== (string) ($this->agent->owner_user_id ?? '');
@@ -651,6 +661,22 @@ class AgentDetailPage extends Component
         $this->agent->refresh();
         session()->flash('chat_protocol_new_secret', $secret);
         session()->flash('message', 'New secret generated — copy it now; it is only shown once.');
+    }
+
+    /**
+     * Switch the agent's own MCP endpoint (/mcp/agents/{agent}) on or off.
+     */
+    public function toggleMcpEndpoint(): void
+    {
+        $this->authorize('edit-content');
+
+        $this->agent->mcp_endpoint_enabled = ! $this->agent->mcp_endpoint_enabled;
+        $this->agent->save();
+        $this->agent->refresh();
+
+        session()->flash('message', $this->agent->mcp_endpoint_enabled
+            ? 'MCP endpoint enabled for this agent.'
+            : 'MCP endpoint disabled for this agent.');
     }
 
     /**

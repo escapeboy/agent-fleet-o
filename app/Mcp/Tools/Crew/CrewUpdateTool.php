@@ -2,6 +2,7 @@
 
 namespace App\Mcp\Tools\Crew;
 
+use App\Domain\Budget\Services\BudgetCapPermission;
 use App\Domain\Crew\Actions\UpdateCrewAction;
 use App\Domain\Crew\Enums\CrewProcessType;
 use App\Domain\Crew\Models\Crew;
@@ -46,7 +47,7 @@ class CrewUpdateTool extends Tool
             'min_validated_ratio' => $schema->number()
                 ->description('Fraction of tasks that must be validated when using threshold_ratio mode (0.0–1.0)'),
             'max_credits_per_run' => $schema->integer()
-                ->description('Per-run credit cap; 0 removes the cap'),
+                ->description('Per-run credit cap; 0 removes the cap. Owner/admin only.'),
         ];
     }
 
@@ -72,6 +73,14 @@ class CrewUpdateTool extends Tool
 
         if (! $crew) {
             return $this->notFoundError('crew');
+        }
+
+        // Spending limits: only the team owner or an admin may change the per-run cap.
+        if (isset($validated['max_credits_per_run'])) {
+            $newCap = (int) $validated['max_credits_per_run'] > 0 ? (int) $validated['max_credits_per_run'] : null;
+            if ($newCap !== $crew->max_credits_per_run && ! BudgetCapPermission::canChange(auth()->user(), $teamId)) {
+                return $this->permissionDeniedError(BudgetCapPermission::DENIED_MESSAGE);
+            }
         }
 
         try {

@@ -5,6 +5,7 @@ namespace App\Http\Requests\Api\V1;
 use App\Domain\Agent\Enums\AgentEnvironment;
 use App\Domain\Agent\Enums\ExecutionTier;
 use App\Domain\Agent\Models\Agent;
+use App\Domain\Budget\Services\BudgetCapPermission;
 use App\Infrastructure\AI\Enums\ReasoningEffort;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -13,7 +14,19 @@ class UpdateAgentRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return true;
+        // Spending limits: only the team owner or an admin may change an agent's cap.
+        $agent = $this->route('agent');
+        if (! $agent instanceof Agent || ! $this->has('budget_cap_credits')) {
+            return true;
+        }
+
+        $value = $this->input('budget_cap_credits');
+        $newCap = $value === null || $value === '' ? null : (int) $value;
+        if ($newCap === $agent->budget_cap_credits) {
+            return true;
+        }
+
+        return BudgetCapPermission::canChange($this->user(), $agent->team_id);
     }
 
     public function rules(): array

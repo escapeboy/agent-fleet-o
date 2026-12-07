@@ -4,6 +4,7 @@ namespace App\Domain\Assistant\Tools\Mutations;
 
 use App\Domain\Agent\Actions\CreateAgentAction;
 use App\Domain\Agent\Models\Agent;
+use App\Domain\Budget\Services\BudgetCapPermission;
 use App\Domain\Shared\Models\Team;
 use App\Infrastructure\AI\Services\ProviderResolver;
 use Prism\Prism\Facades\Tool as PrismTool;
@@ -120,6 +121,12 @@ final class AgentMutationTools
 
                 if ($budget_cap_credits !== null) {
                     $data['budget_cap_credits'] = (int) $budget_cap_credits === 0 ? null : (int) $budget_cap_credits;
+
+                    // Spending limits: only the team owner or an admin may change them.
+                    if ($data['budget_cap_credits'] !== $agent->budget_cap_credits
+                        && ! BudgetCapPermission::canChange(auth()->user(), $agent->team_id)) {
+                        return json_encode(['error' => BudgetCapPermission::DENIED_MESSAGE]);
+                    }
                 }
 
                 if (empty($data)) {
