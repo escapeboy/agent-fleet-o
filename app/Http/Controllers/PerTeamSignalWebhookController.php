@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Domain\Signal\Connectors\ClearCueConnector;
 use App\Domain\Signal\Connectors\DatadogAlertConnector;
 use App\Domain\Signal\Connectors\GitHubWebhookConnector;
+use App\Domain\Signal\Connectors\GitLabWebhookConnector;
 use App\Domain\Signal\Connectors\JiraConnector;
 use App\Domain\Signal\Connectors\LinearConnector;
 use App\Domain\Signal\Connectors\PagerDutyConnector;
@@ -48,6 +49,12 @@ class PerTeamSignalWebhookController extends Controller
             'header' => 'X-Hub-Signature-256',
             'prefix' => 'sha256=',
             'connector' => GitHubWebhookConnector::class,
+        ],
+        // GitLab sends the secret verbatim in X-Gitlab-Token (equality, not HMAC), handled separately
+        'gitlab' => [
+            'header' => 'X-Gitlab-Token',
+            'prefix' => '',
+            'connector' => GitLabWebhookConnector::class,
         ],
         'jira' => [
             'header' => 'X-Hub-Signature',
@@ -222,6 +229,8 @@ class PerTeamSignalWebhookController extends Controller
                 $request->header($driverConfig['header'], ''),
                 $secret,
             ),
+            // GitLab: secret token sent verbatim in X-Gitlab-Token
+            'gitlab' => GitLabWebhookConnector::validateToken($request->header('X-Gitlab-Token', ''), $secret),
             // All other drivers: connector-specific validateSignature (raw HMAC comparison)
             default => $this->validateHmac($rawBody, $request->header($driverConfig['header'], ''), $driverConfig['prefix'], $secret),
         };
@@ -251,6 +260,7 @@ class PerTeamSignalWebhookController extends Controller
 
         return match ($driver) {
             'github' => array_merge($base, ['event' => $request->header('X-GitHub-Event', '')]),
+            'gitlab' => array_merge($base, ['event' => $request->header('X-Gitlab-Event', '')]),
             'slack' => $base,
             default => array_merge($base, [
                 'source' => $request->header('X-Webhook-Source', $request->ip()),

@@ -244,6 +244,13 @@
                                     'Under <strong>Which events?</strong>, select individual events: <em>Issues, Pull requests, Pushes, Workflow runs, Releases</em>.',
                                     'Click <strong>Add webhook</strong>. GitHub sends a ping event immediately — you should see your first signal.',
                                 ],
+                                'gitlab' => [
+                                    'Go to your GitLab project (or group) → <strong>Settings → Webhooks → Add new webhook</strong>.',
+                                    'Set <strong>URL</strong> to the Webhook URL above.',
+                                    'Set <strong>Secret token</strong> to the value shown in the Secret Token section above.',
+                                    'Under <strong>Trigger</strong>, enable: <em>Issues events, Merge request events, Comments, Pipeline events</em>.',
+                                    'Click <strong>Add webhook</strong>. This works for both gitlab.com and self-managed GitLab.',
+                                ],
                                 'slack' => [
                                     'Go to <strong>api.slack.com/apps</strong> → Create or select your Slack app.',
                                     'Under <strong>Event Subscriptions</strong>, enable Events and set <strong>Request URL</strong> to the Webhook URL above.',

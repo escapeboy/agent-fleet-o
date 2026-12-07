@@ -570,6 +570,7 @@
                             @php
                                 $sourceColors = [
                                     'github'    => 'bg-gray-100 text-gray-700',
+                                    'gitlab'    => 'bg-orange-100 text-orange-700',
                                     'slack'     => 'bg-purple-100 text-purple-700',
                                     'jira'      => 'bg-blue-100 text-blue-700',
                                     'linear'    => 'bg-violet-100 text-violet-700',

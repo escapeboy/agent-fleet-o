@@ -87,6 +87,7 @@ class SignalConnectorsPage extends Component
         'datadog' => ['label' => 'Datadog',   'category' => 'Monitoring',    'icon' => 'datadog',   'domain' => 'datadoghq.com',   'env_key' => null,                              'path' => '/api/signals/datadog/{secret}'],
         'whatsapp' => ['label' => 'WhatsApp',  'category' => 'Chat',          'icon' => 'whatsapp',  'domain' => 'whatsapp.com',    'env_key' => 'services.whatsapp.app_secret',    'path' => '/api/signals/whatsapp'],
         'clearcue' => ['label' => 'ClearCue',  'category' => 'GTM Intent',    'icon' => null,        'domain' => 'clearcue.ai',     'env_key' => 'services.clearcue.webhook_secret', 'path' => '/api/signals/clearcue'],
+        'gitlab' => ['label' => 'GitLab',    'category' => 'Code & Issues', 'icon' => 'gitlab',    'domain' => 'gitlab.com',      'env_key' => null,                              'path' => '/api/signals/gitlab'],
     ];
 
     public function mount(): void

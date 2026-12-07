@@ -63,6 +63,13 @@ class ConnectorSetupPanel extends Component
             'secret_label' => 'Webhook Secret',
             'secret_hint_text' => 'Copy this and paste it as the <strong>Secret</strong> when creating the webhook in GitHub.',
         ],
+        'gitlab' => [
+            'label' => 'GitLab',
+            'category' => 'Code & Issues',
+            'secret_mode' => 'generated',
+            'secret_label' => 'Secret Token',
+            'secret_hint_text' => 'Copy this and paste it as the <strong>Secret token</strong> when adding the webhook in GitLab Settings → Webhooks.',
+        ],
         'slack' => [
             'label' => 'Slack',
             'category' => 'Chat',
