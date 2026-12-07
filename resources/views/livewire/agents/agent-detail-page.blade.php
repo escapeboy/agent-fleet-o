@@ -1757,6 +1757,50 @@
                         @endif
                     </div>
                 </div>
+
+                <div class="rounded-lg bg-white p-6 shadow">
+                    <div class="flex items-start justify-between gap-4">
+                        <div>
+                            <h4 class="text-sm font-semibold text-gray-900">MCP endpoint</h4>
+                            <p class="mt-1 text-xs text-gray-500">
+                                Give this agent its own MCP server with a single tool. MCP clients authenticate with a team API token, as on <code class="font-mono">/mcp</code>. Only members of this team can reach it.
+                            </p>
+                        </div>
+                        @if ($agent->mcp_endpoint_enabled)
+                            <span class="inline-flex items-center rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-800">Enabled</span>
+                        @else
+                            <span class="inline-flex items-center rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-800">Disabled</span>
+                        @endif
+                    </div>
+
+                    @if ($agent->mcp_endpoint_enabled)
+                        <div class="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
+                            <div>
+                                <p class="text-sm font-medium text-gray-700">Endpoint URL</p>
+                                <input type="text" readonly value="{{ url('/mcp/agents/'.$agent->id) }}"
+                                       class="mt-1 w-full rounded-lg border border-gray-300 bg-gray-50 px-2 py-1 font-mono text-xs text-gray-700" />
+                            </div>
+                            <div>
+                                <p class="text-sm font-medium text-gray-700">Tool name</p>
+                                <p class="mt-1 font-mono text-xs text-gray-600">{{ \App\Mcp\Tools\Agent\AgentEndpointRunTool::toolNameFor($agent) }}</p>
+                            </div>
+                        </div>
+                    @endif
+
+                    <div class="mt-4">
+                        @if ($agent->mcp_endpoint_enabled)
+                            <button wire:click="toggleMcpEndpoint" wire:confirm="Disable the MCP endpoint? Clients using this URL will get 404."
+                                    class="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-700 hover:bg-red-100">
+                                Disable
+                            </button>
+                        @else
+                            <button wire:click="toggleMcpEndpoint"
+                                    class="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 hover:bg-gray-50">
+                                Enable
+                            </button>
+                        @endif
+                    </div>
+                </div>
             </div>
         @endif
     @endif

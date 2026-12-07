@@ -62,6 +62,9 @@ class ToolRegistrationCoverageTest extends TestCase
         'App\Mcp\Tools\Project\ProjectSnapshotListTool' => 'review: candidate for registration',
         'App\Mcp\Tools\Project\ProjectSnapshotRestoreTool' => 'review: candidate for registration',
         'App\Mcp\Tools\Workflow\WorkflowGatewayTool' => 'review: candidate for registration',
+
+        // --- Built per instance, never registered as a class ---
+        'App\Mcp\Tools\Agent\AgentEndpointRunTool' => 'built per agent by SingleAgentServer',
     ];
 
     public function test_every_concrete_tool_is_registered_or_explicitly_withheld(): void
