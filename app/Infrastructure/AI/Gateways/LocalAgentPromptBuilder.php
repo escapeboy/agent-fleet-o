@@ -171,6 +171,48 @@ final class LocalAgentPromptBuilder
     }
 
     /**
+     * Build Claude Code process arguments for a hosted (VPS) agent run.
+     *
+     * The configured flags are used as-is, except that any skip-permissions
+     * flag and any `--permission-mode <value>` pair are removed: the run always
+     * uses dontAsk mode with the given `--settings` allow/deny list.
+     *
+     * @param  array<int, string>  $flags  configured execute flags (e.g. `-p --output-format stream-json --verbose`)
+     * @param  array<string, mixed>  $permissionSettings  Claude Code `--settings` payload
+     * @return array<string>
+     */
+    public static function buildClaudeCodeVpsArgs(string $binaryPath, array $flags, ?string $model, array $permissionSettings): array
+    {
+        $kept = [];
+        $skipNext = false;
+        foreach ($flags as $flag) {
+            if ($skipNext) {
+                $skipNext = false;
+
+                continue;
+            }
+            if ($flag === '--dangerously-skip-permissions' || $flag === '--allow-dangerously-skip-permissions') {
+                continue;
+            }
+            if ($flag === '--permission-mode') {
+                $skipNext = true;
+
+                continue;
+            }
+            $kept[] = $flag;
+        }
+
+        $args = array_merge([$binaryPath], $kept, ClaudeCodeSettingsBuilder::cliArgs($permissionSettings));
+
+        if ($model) {
+            $args[] = '--model';
+            $args[] = $model;
+        }
+
+        return $args;
+    }
+
+    /**
      * Fallback when the caller passes no permission settings: read-only
      * built-in tools plus the MCP servers in the run's --mcp-config.
      *

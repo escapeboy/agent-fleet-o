@@ -3,6 +3,8 @@
 namespace Tests\Feature\Infrastructure\AI;
 
 use App\Domain\Agent\Models\Agent;
+use App\Domain\Approval\Actions\CreatePermissionDenialProposalsAction;
+use App\Domain\Approval\Models\ActionProposal;
 use App\Domain\Audit\Models\AuditEntry;
 use App\Domain\Shared\Models\Team;
 use App\Domain\Tool\Enums\ToolStatus;
@@ -575,5 +577,201 @@ SH);
         ));
 
         $this->assertSame('MISSING', trim((string) file_get_contents($sidecar)));
+    }
+
+    /**
+     * Shim that writes its argv (one argument per line) into a side-file.
+     */
+    private function writeArgvProbeShim(string $sidecarPath, string $stdoutLine = '{"type":"assistant","message":{"content":[{"type":"text","text":"ok"}]}}'): void
+    {
+        $this->writeShim("#!/bin/sh\nprintf '%s\\n' \"\$@\" > ".escapeshellarg($sidecarPath)."\necho ".escapeshellarg($stdoutLine)."\n");
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function readArgv(string $sidecarPath): array
+    {
+        $this->assertFileExists($sidecarPath);
+
+        return explode("\n", rtrim((string) file_get_contents($sidecarPath), "\n"));
+    }
+
+    /**
+     * @param  list<string>  $argv
+     * @return array{permissions: array{allow: list<string>, deny: list<string>}}
+     */
+    private function settingsFromArgv(array $argv): array
+    {
+        $at = array_search('--settings', $argv, true);
+        $this->assertIsInt($at, '--settings missing from argv');
+        $decoded = json_decode($argv[$at + 1], true);
+        $this->assertIsArray($decoded);
+
+        return $decoded;
+    }
+
+    /**
+     * @param  array<string, mixed>  $agentConfig
+     */
+    private function makeVpsAgent(Team $team, array $agentConfig = []): Agent
+    {
+        return Agent::factory()->create([
+            'team_id' => $team->id,
+            'provider' => 'claude-code-vps',
+            'model' => 'claude-sonnet-4-5',
+            'config' => $agentConfig,
+        ]);
+    }
+
+    private function runVpsAgent(User $user, Team $team, ?string $agentId, ?string $workingDirectory = null): string
+    {
+        return app(LocalAgentGateway::class)->complete(new AiRequestDTO(
+            provider: 'claude-code-vps',
+            model: 'claude-sonnet-4-5',
+            systemPrompt: 'sys',
+            userPrompt: 'usr',
+            userId: $user->id,
+            teamId: $team->id,
+            agentId: $agentId,
+            workingDirectory: $workingDirectory,
+        ))->content;
+    }
+
+    public function test_agent_run_passes_dont_ask_and_agent_settings_not_skip_permissions(): void
+    {
+        $sidecar = $this->shimDir.'/argv-probe.txt';
+        $this->writeArgvProbeShim($sidecar);
+
+        $user = User::factory()->create(['is_super_admin' => true]);
+        $team = $this->createTeam(true, $user);
+
+        $tool = Tool::factory()->create([
+            'team_id' => $team->id,
+            'slug' => 'fleetq_platform_mcp',
+            'type' => ToolType::McpHttp,
+            'status' => ToolStatus::Active,
+            'transport_config' => ['url' => 'http://nginx'],
+            'credentials' => [],
+        ]);
+        $agent = $this->makeVpsAgent($team);
+        $agent->tools()->attach($tool->id);
+
+        $this->runVpsAgent($user, $team, $agent->id);
+
+        $argv = $this->readArgv($sidecar);
+        $this->assertNotContains('--dangerously-skip-permissions', $argv);
+        $modeAt = array_search('--permission-mode', $argv, true);
+        $this->assertIsInt($modeAt);
+        $this->assertSame('dontAsk', $argv[$modeAt + 1]);
+        $this->assertContains('-p', $argv);
+        $this->assertContains('stream-json', $argv);
+
+        $settings = $this->settingsFromArgv($argv);
+        $this->assertContains('Read', $settings['permissions']['allow']);
+        $this->assertContains('Bash', $settings['permissions']['allow']);
+        $this->assertContains('mcp__fleetq_platform_mcp', $settings['permissions']['allow']);
+        $this->assertContains('Bash(sudo:*)', $settings['permissions']['deny']);
+
+        $modelAt = array_search('--model', $argv, true);
+        $this->assertIsInt($modelAt);
+        $this->assertSame('claude-sonnet-4-5', $argv[$modelAt + 1]);
+    }
+
+    public function test_agent_with_shell_off_gets_no_bash_allow_rule(): void
+    {
+        $sidecar = $this->shimDir.'/argv-probe.txt';
+        $this->writeArgvProbeShim($sidecar);
+
+        $user = User::factory()->create(['is_super_admin' => true]);
+        $team = $this->createTeam(true, $user);
+        $agent = $this->makeVpsAgent($team, ['allow_shell' => false]);
+
+        $this->runVpsAgent($user, $team, $agent->id);
+
+        $settings = $this->settingsFromArgv($this->readArgv($sidecar));
+        $this->assertNotContains('Bash', $settings['permissions']['allow']);
+        $this->assertContains('Read', $settings['permissions']['allow']);
+    }
+
+    public function test_repo_build_allows_edit_and_write_in_the_working_directory(): void
+    {
+        $sidecar = $this->shimDir.'/argv-probe.txt';
+        $this->writeArgvProbeShim($sidecar);
+
+        $user = User::factory()->create(['is_super_admin' => true]);
+        $team = $this->createTeam(true, $user);
+        $agent = $this->makeVpsAgent($team);
+
+        $dir = $this->makeTempDir('vps-perm-dir-');
+        try {
+            $this->runVpsAgent($user, $team, $agent->id, $dir);
+
+            $real = (string) realpath($dir);
+            $settings = $this->settingsFromArgv($this->readArgv($sidecar));
+            $this->assertContains('Edit(//'.ltrim($real, '/').'/**)', $settings['permissions']['allow']);
+            $this->assertContains('Write(//'.ltrim($real, '/').'/**)', $settings['permissions']['allow']);
+        } finally {
+            $this->removeDir($dir);
+        }
+    }
+
+    public function test_skip_permissions_in_configured_flags_is_removed(): void
+    {
+        config(['local_agents.agents.claude-code-vps.execute_flags' => ['-p', '--output-format', 'stream-json', '--verbose', '--dangerously-skip-permissions']]);
+
+        $sidecar = $this->shimDir.'/argv-probe.txt';
+        $this->writeArgvProbeShim($sidecar);
+
+        $user = User::factory()->create(['is_super_admin' => true]);
+        $team = $this->createTeam(true, $user);
+
+        $this->runVpsAgent($user, $team, null);
+
+        $argv = $this->readArgv($sidecar);
+        $this->assertNotContains('--dangerously-skip-permissions', $argv);
+        $modeAt = array_search('--permission-mode', $argv, true);
+        $this->assertIsInt($modeAt);
+        $this->assertSame('dontAsk', $argv[$modeAt + 1]);
+    }
+
+    public function test_permission_denial_creates_approval_proposal(): void
+    {
+        $sidecar = $this->shimDir.'/argv-probe.txt';
+        $this->writeArgvProbeShim($sidecar, '{"type":"result","result":"done","permission_denials":[{"tool_name":"Bash","tool_input":{"command":"npm test"}}]}');
+
+        $user = User::factory()->create(['is_super_admin' => true]);
+        $team = $this->createTeam(true, $user);
+        $agent = $this->makeVpsAgent($team);
+
+        $content = $this->runVpsAgent($user, $team, $agent->id);
+
+        $this->assertSame('done', $content);
+        $proposals = ActionProposal::withoutGlobalScopes()
+            ->where('team_id', $team->id)
+            ->where('target_type', CreatePermissionDenialProposalsAction::TARGET_TYPE)
+            ->get();
+        $this->assertCount(1, $proposals);
+        $proposal = $proposals->first();
+        $this->assertNotNull($proposal);
+        $this->assertSame($agent->id, $proposal->target_id);
+        $this->assertSame('Bash(npm:*)', $proposal->payload['rule'] ?? null);
+        $this->assertStringNotContainsString('npm test', json_encode($proposal->payload) ?: '');
+    }
+
+    public function test_denial_without_agent_id_creates_no_proposal_and_run_succeeds(): void
+    {
+        $sidecar = $this->shimDir.'/argv-probe.txt';
+        $this->writeArgvProbeShim($sidecar, '{"type":"result","result":"done","permission_denials":[{"tool_name":"Bash","tool_input":{"command":"npm test"}}]}');
+
+        $user = User::factory()->create(['is_super_admin' => true]);
+        $team = $this->createTeam(true, $user);
+
+        $content = $this->runVpsAgent($user, $team, null);
+
+        $this->assertSame('done', $content);
+        $this->assertSame(0, ActionProposal::withoutGlobalScopes()
+            ->where('target_type', CreatePermissionDenialProposalsAction::TARGET_TYPE)
+            ->count());
     }
 }
