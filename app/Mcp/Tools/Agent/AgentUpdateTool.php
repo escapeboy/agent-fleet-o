@@ -8,6 +8,7 @@ use App\Domain\Agent\DTOs\CommandRule;
 use App\Domain\Agent\Enums\AgentScope;
 use App\Domain\Agent\Enums\ExecutionTier;
 use App\Domain\Agent\Models\Agent;
+use App\Domain\Budget\Services\BudgetCapPermission;
 use App\Domain\Evaluation\Models\EvaluationDataset;
 use App\Domain\Knowledge\Models\KnowledgeBase;
 use App\Domain\Shared\Models\Team;
@@ -55,9 +56,9 @@ class AgentUpdateTool extends Tool
             'model' => $schema->string()
                 ->description('Override LLM model name (e.g. claude-sonnet-4-5, gpt-4o)'),
             'budget_cap_credits' => $schema->integer()
-                ->description('Per-agent budget cap in credits. Set to 0 to remove cap.'),
+                ->description('Per-agent budget cap in credits. Set to 0 to remove cap. Owner/admin only.'),
             'budget_period' => $schema->string()
-                ->description('When the budget cap resets: daily (UTC midnight) or monthly (UTC start of month). Pass empty string for a lifetime cap that never resets.')
+                ->description('When the budget cap resets: daily (UTC midnight) or monthly (UTC start of month). Pass empty string for a lifetime cap that never resets. Owner/admin only.')
                 ->enum(['', 'daily', 'monthly']),
             'data_classification' => $schema->string()
                 ->description('Data classification level: public, internal, confidential, restricted. Confidential and restricted agents are routed to local-only providers.')
@@ -338,6 +339,14 @@ class AgentUpdateTool extends Tool
                 }
             }
             $ownerChange['owner_user_id'] = $ownerId === '' ? null : $ownerId;
+        }
+
+        // Spending limits: only the team owner or an admin may change them (resending the same value is fine).
+        $newCap = $data['budget_cap_credits'] ?? null;
+        $budgetChanges = (array_key_exists('budget_cap_credits', $data) && ($newCap === null ? null : (int) $newCap) !== $agent->budget_cap_credits)
+            || (array_key_exists('budget_period', $data) && $data['budget_period'] !== $agent->budget_period);
+        if ($budgetChanges && ! BudgetCapPermission::canChange(auth()->user(), $teamId)) {
+            return $this->permissionDeniedError(BudgetCapPermission::DENIED_MESSAGE);
         }
 
         if (empty($data) && empty($ownerChange)) {
