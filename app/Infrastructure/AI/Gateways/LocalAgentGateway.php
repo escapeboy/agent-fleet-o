@@ -546,6 +546,10 @@ class LocalAgentGateway implements AiGatewayInterface
      * relay, no shared working directory. Each call runs in an ephemeral tmpdir,
      * inherits only a scrubbed environment, and is bounded by a per-team
      * concurrency cap. All invocations are written to the audit log.
+     *
+     * Non-assistant runs use --permission-mode dontAsk with the agent's
+     * --settings allow/deny list (ClaudeCodeSettingsBuilder::forAgent); tool
+     * calls the CLI denied become claude_code_permission approval proposals.
      */
     private function executeVps(string $agentKey, array $config, AiRequestDTO $request, ?callable $onChunk = null): AiResponseDTO
     {
@@ -599,6 +603,7 @@ class LocalAgentGateway implements AiGatewayInterface
         // incrementally instead of waiting for the final JSON payload.
         $isAssistant = $request->purpose === 'platform_assistant';
         $useStreaming = $isAssistant && $onChunk !== null;
+        $mcpConfig = null;
 
         if ($isAssistant) {
             // Write system prompt to a file in the ephemeral workdir to avoid ARG_MAX
@@ -612,32 +617,39 @@ class LocalAgentGateway implements AiGatewayInterface
             $prompt = $request->userPrompt;
         } else {
             $prompt = LocalAgentPromptBuilder::buildPrompt($request);
-            // claude-code-vps still uses --dangerously-skip-permissions; moving this
-            // path to --permission-mode dontAsk is a follow-up.
-            $args = array_merge(
-                [$binaryPath],
-                $config['execute_flags'] ?? ['-p', '--output-format', 'stream-json', '--verbose', '--dangerously-skip-permissions'],
-            );
-            if ($request->model) {
-                $args[] = '--model';
-                $args[] = $request->model;
-            }
 
             // Bridge any MCP tools the agent has attached so Claude Code can
             // reach them via its own MCP protocol. The actual .claude.json write
             // happens just below (after $env is built) so the secret-proxy path
             // can rewrite both env and .claude.json from a single place.
+            $mcpConfig = $this->buildAgentMcpConfig($request);
+
+            // dontAsk mode: only the tools in the agent's allow list may be used.
+            // Edit/Write are scoped to $cwd (the repo worktree for in-repo builds,
+            // the ephemeral workdir otherwise).
+            $permissionAgent = $request->agentId
+                ? rescue(fn () => Agent::withoutGlobalScopes()->find($request->agentId), null, false)
+                : null;
+            $permissionSettings = app(ClaudeCodeSettingsBuilder::class)->forAgent(
+                $permissionAgent instanceof Agent ? $permissionAgent : null,
+                $cwd,
+                $mcpConfig,
+            );
+            $args = LocalAgentPromptBuilder::buildClaudeCodeVpsArgs(
+                $binaryPath,
+                $config['execute_flags'] ?? ['-p', '--output-format', 'stream-json', '--verbose'],
+                $request->model,
+                $permissionSettings,
+            );
         }
 
         $env = [
             'PATH' => getenv('PATH') ?: '/usr/local/bin:/usr/bin:/bin',
             'HOME' => $workdir,
             'CLAUDE_CODE_OAUTH_TOKEN' => $oauthToken,
-            // Claude Code refuses --dangerously-skip-permissions when running as root
-            // for safety reasons. On the VPS this process runs inside the app container
-            // (root by default in php-fpm-alpine) so we opt into the documented sandbox
-            // escape hatch. The surrounding container + ephemeral workdir + scrubbed env
-            // form the real sandbox — this flag just tells the CLI to accept it.
+            // Runs use --permission-mode dontAsk, not skip-permissions, so this is no
+            // longer needed to run as root. It stays as a harmless marker: the
+            // surrounding container + ephemeral HOME + cleaned env form the sandbox.
             'IS_SANDBOX' => '1',
         ];
 
@@ -647,12 +659,11 @@ class LocalAgentGateway implements AiGatewayInterface
         // (legacy behaviour), preserving the exact pre-feature codepath.
         $proxyToken = null;
         if (SecretProxyInjector::enabled()) {
-            $realMcp = $isAssistant ? null : $this->buildAgentMcpConfig($request);
             $proxyToken = app(SecretProxyInjector::class)->apply(
-                $request, $workdir, $env, $oauthToken, $timeout, $realMcp,
+                $request, $workdir, $env, $oauthToken, $timeout, $mcpConfig,
             );
         } elseif (! $isAssistant) {
-            $this->writeAgentMcpConfig($request, $workdir);
+            $this->writeAgentMcpConfig($request, $workdir, $mcpConfig);
         }
 
         Log::info('LocalAgentGateway: executing claude-code-vps', [
@@ -714,6 +725,10 @@ class LocalAgentGateway implements AiGatewayInterface
             }
 
             $this->assertNoAgentError($agentKey, $config, $stdout, $request->model);
+
+            if (! $isAssistant) {
+                $this->maybeProposePermissionGrants($parsed['structured'], $request);
+            }
 
             return new AiResponseDTO(
                 content: $parsed['content'],
@@ -888,10 +903,11 @@ class LocalAgentGateway implements AiGatewayInterface
      *
      * Silent on failure — a missing config file just means the agent runs
      * without MCP access (same as before this method existed).
+     *
+     * @param  array<string, mixed>|null  $config  output of buildAgentMcpConfig(); null writes nothing
      */
-    private function writeAgentMcpConfig(AiRequestDTO $request, string $workdir): void
+    private function writeAgentMcpConfig(AiRequestDTO $request, string $workdir, ?array $config): void
     {
-        $config = $this->buildAgentMcpConfig($request);
         if ($config === null) {
             return;
         }

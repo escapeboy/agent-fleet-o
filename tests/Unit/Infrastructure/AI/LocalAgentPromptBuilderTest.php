@@ -86,4 +86,44 @@ class LocalAgentPromptBuilderTest extends TestCase
         );
         $this->assertSame(self::SETTINGS, $given);
     }
+
+    public function test_vps_args_use_dont_ask_with_given_settings(): void
+    {
+        $args = LocalAgentPromptBuilder::buildClaudeCodeVpsArgs(
+            '/bin/claude',
+            ['-p', '--output-format', 'stream-json', '--verbose'],
+            'claude-sonnet-4-5',
+            self::SETTINGS,
+        );
+
+        $this->assertSame([
+            '/bin/claude', '-p', '--output-format', 'stream-json', '--verbose',
+            '--permission-mode', 'dontAsk',
+            '--settings', '{"permissions":{"allow":["Read","Bash"],"deny":["Bash(sudo:*)"]}}',
+            '--model', 'claude-sonnet-4-5',
+        ], $args);
+
+        $noModel = LocalAgentPromptBuilder::buildClaudeCodeVpsArgs('/bin/claude', ['-p'], null, self::SETTINGS);
+        $this->assertNotContains('--model', $noModel);
+    }
+
+    public function test_vps_args_strip_skip_permissions_and_foreign_permission_mode_from_flags(): void
+    {
+        $args = LocalAgentPromptBuilder::buildClaudeCodeVpsArgs(
+            '/bin/claude',
+            ['-p', '--dangerously-skip-permissions', '--permission-mode', 'bypassPermissions', '--allow-dangerously-skip-permissions', '--verbose'],
+            null,
+            self::SETTINGS,
+        );
+
+        $this->assertNotContains('--dangerously-skip-permissions', $args);
+        $this->assertNotContains('--allow-dangerously-skip-permissions', $args);
+        $this->assertNotContains('bypassPermissions', $args);
+        $this->assertSame(1, count(array_keys($args, '--permission-mode', true)));
+        $this->assertSame([
+            '/bin/claude', '-p', '--verbose',
+            '--permission-mode', 'dontAsk',
+            '--settings', '{"permissions":{"allow":["Read","Bash"],"deny":["Bash(sudo:*)"]}}',
+        ], $args);
+    }
 }

@@ -198,8 +198,9 @@ return [
             'requires_env' => null,
             'capabilities' => ['code_generation', 'file_editing', 'shell_execution', 'git', 'mcp'],
             'supported_modes' => ['sync'],
-            'execute_flags' => ['-p', '--output-format', 'stream-json', '--verbose', '--dangerously-skip-permissions'],
-            'stream_flags' => ['-p', '--output-format', 'stream-json', '--verbose', '--dangerously-skip-permissions'],
+            // The gateway adds --permission-mode dontAsk and the agent's --settings.
+            'execute_flags' => ['-p', '--output-format', 'stream-json', '--verbose'],
+            'stream_flags' => ['-p', '--output-format', 'stream-json', '--verbose'],
             'output_format' => 'stream-json',
             'requires_pty' => false,
             'vps_only' => true,

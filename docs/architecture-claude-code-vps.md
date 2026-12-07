@@ -108,12 +108,16 @@ VPS host (fleetq.net):
     'requires_env' => null, // OAuth token, not API key
     'capabilities' => ['code_generation', 'file_editing', 'shell_execution', 'git', 'mcp'],
     'supported_modes' => ['sync'],
-    'execute_flags' => ['-p', '--output-format', 'stream-json', '--dangerously-skip-permissions'],
-    'stream_flags' => ['-p', '--output-format', 'stream-json', '--dangerously-skip-permissions'],
+    'execute_flags' => ['-p', '--output-format', 'stream-json', '--verbose'],
+    'stream_flags' => ['-p', '--output-format', 'stream-json', '--verbose'],
     'output_format' => 'stream-json',
     'requires_pty' => false,
     'vps_only' => true,
 ],
+
+// Non-assistant runs add --permission-mode dontAsk with the agent's --settings
+// allow/deny list (ClaudeCodeSettingsBuilder::forAgent); tool calls the CLI
+// denies become claude_code_permission approval proposals.
 
 // new 'vps' sub-config
 'vps' => [
