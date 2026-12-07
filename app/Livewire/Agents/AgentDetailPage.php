@@ -654,6 +654,22 @@ class AgentDetailPage extends Component
     }
 
     /**
+     * Switch the agent's own MCP endpoint (/mcp/agents/{agent}) on or off.
+     */
+    public function toggleMcpEndpoint(): void
+    {
+        $this->authorize('edit-content');
+
+        $this->agent->mcp_endpoint_enabled = ! $this->agent->mcp_endpoint_enabled;
+        $this->agent->save();
+        $this->agent->refresh();
+
+        session()->flash('message', $this->agent->mcp_endpoint_enabled
+            ? 'MCP endpoint enabled for this agent.'
+            : 'MCP endpoint disabled for this agent.');
+    }
+
+    /**
      * Toggle the enabled flag of the agent's heartbeat schedule without
      * changing the cron expression or prompt.
      */

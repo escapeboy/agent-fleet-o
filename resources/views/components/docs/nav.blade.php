@@ -52,6 +52,7 @@ $sections = [
     ],
     'Security & Operations' => [
         ['slug' => 'security',  'label' => 'Security'],
+        ['slug' => 'private-network', 'label' => 'Private Network (Tailscale)'],
         ['slug' => 'budget',    'label' => 'Budget & Cost'],
         ['slug' => 'compute',   'label' => 'Compute & GPU'],
         ['slug' => 'audit-log', 'label' => 'Audit Log'],
