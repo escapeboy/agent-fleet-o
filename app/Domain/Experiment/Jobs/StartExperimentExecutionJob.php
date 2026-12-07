@@ -11,6 +11,7 @@ use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -35,6 +36,11 @@ class StartExperimentExecutionJob implements ShouldQueue
         public readonly ?string $teamId = null,
     ) {
         $this->onQueue('experiments');
+
+        // Dispatched from inside the transition's DB transaction: wait for the
+        // commit so the worker never reads the pre-transition status (and never
+        // runs at all if the transition rolls back).
+        $this->afterCommit();
     }
 
     public function handle(): void
@@ -70,13 +76,33 @@ class StartExperimentExecutionJob implements ShouldQueue
 
     public function failed(Throwable $e): void
     {
-        $status = Experiment::withoutGlobalScopes()->find($this->experimentId)?->status;
+        $experiment = Experiment::withoutGlobalScopes()->find($this->experimentId);
 
         Log::error('StartExperimentExecutionJob: failed', [
             'experiment_id' => $this->experimentId,
-            'status' => $status?->value,
+            'status' => $experiment?->status->value,
             'error' => $e->getMessage(),
         ]);
+
+        // The executor no longer runs inside the transition, so an exception no
+        // longer rolls the experiment back: mark it failed instead of leaving it
+        // stuck in Executing (execution_failed → executing is the retry path).
+        if ($experiment?->status !== ExperimentStatus::Executing) {
+            return;
+        }
+
+        try {
+            app(TransitionExperimentAction::class)->execute(
+                experiment: $experiment,
+                toState: ExperimentStatus::ExecutionFailed,
+                reason: substr("Execution start failed: {$e->getMessage()}", 0, 250),
+            );
+        } catch (Throwable $transitionError) {
+            Log::error('StartExperimentExecutionJob: Failed to transition to execution_failed', [
+                'experiment_id' => $this->experimentId,
+                'error' => $transitionError->getMessage(),
+            ]);
+        }
     }
 
     private function startExecution(Experiment $experiment): void
@@ -116,22 +142,25 @@ class StartExperimentExecutionJob implements ShouldQueue
                 'iteration' => $experiment->current_iteration,
             ]);
 
-            // Reset all workflow steps for re-execution
-            $experiment->playbookSteps()->update([
-                'status' => 'pending',
-                'output' => null,
-                'error_message' => null,
-                'duration_ms' => null,
-                'cost_credits' => null,
-                'started_at' => null,
-                'completed_at' => null,
-            ]);
+            // Reset steps and transition atomically: a rejected transition must not
+            // leave the previous iteration's step outputs wiped.
+            DB::transaction(function () use ($experiment): void {
+                $experiment->playbookSteps()->update([
+                    'status' => 'pending',
+                    'output' => null,
+                    'error_message' => null,
+                    'duration_ms' => null,
+                    'cost_credits' => null,
+                    'started_at' => null,
+                    'completed_at' => null,
+                ]);
 
-            app(TransitionExperimentAction::class)->execute(
-                experiment: $experiment,
-                toState: ExperimentStatus::Executing,
-                reason: "Iteration {$experiment->current_iteration}: re-executing workflow",
-            );
+                app(TransitionExperimentAction::class)->execute(
+                    experiment: $experiment,
+                    toState: ExperimentStatus::Executing,
+                    reason: "Iteration {$experiment->current_iteration}: re-executing workflow",
+                );
+            });
 
             return;
         }

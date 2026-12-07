@@ -192,6 +192,39 @@ class StartExperimentExecutionJobTest extends TestCase
         }
     }
 
+    public function test_job_is_dispatched_after_commit(): void
+    {
+        $this->assertTrue((new StartExperimentExecutionJob('x', null))->afterCommit);
+    }
+
+    public function test_failed_marks_executing_experiment_execution_failed(): void
+    {
+        Queue::fake();
+        $experiment = $this->makeExperiment(ExperimentStatus::Executing, withWorkflow: true);
+
+        (new StartExperimentExecutionJob($experiment->id, $this->team->id))
+            ->failed(new \RuntimeException('executor exploded'));
+
+        $this->assertSame(ExperimentStatus::ExecutionFailed, $experiment->fresh()?->status);
+        $this->assertTrue(ExperimentStateTransition::withoutGlobalScopes()
+            ->where('experiment_id', $experiment->id)
+            ->where('from_state', 'executing')
+            ->where('to_state', 'execution_failed')
+            ->where('reason', 'Execution start failed: executor exploded')
+            ->exists());
+    }
+
+    public function test_failed_leaves_non_executing_experiment_untouched(): void
+    {
+        Queue::fake();
+        $experiment = $this->makeExperiment(ExperimentStatus::Iterating);
+
+        (new StartExperimentExecutionJob($experiment->id, $this->team->id))
+            ->failed(new \RuntimeException('boom'));
+
+        $this->assertSame(ExperimentStatus::Iterating, $experiment->fresh()?->status);
+    }
+
     public function test_missing_experiment_is_noop(): void
     {
         Queue::fake();

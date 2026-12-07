@@ -67,22 +67,12 @@ class DispatchNextStageJob
         }
 
         // Workflow/Playbook mode: if experiment enters Executing and has playbook steps,
-        // use graph executor for workflow experiments or flat executor for legacy playbooks
-        // The executors run in a queued job so that their failures never turn an
+        // use graph executor for workflow experiments or flat executor for legacy playbooks.
+        // Iterating: workflow experiments re-execute, non-workflow re-plan.
+        // Both run in a queued job so that their failures never turn an
         // already-committed transition into a failed request.
-        if ($newState === 'executing' && $experiment->playbookSteps()->exists()) {
-            Log::info('DispatchNextStageJob: Dispatching StartExperimentExecutionJob', [
-                'experiment_id' => $experiment->id,
-                'to_state' => $newState,
-            ]);
-
-            StartExperimentExecutionJob::dispatch($experiment->id, $experiment->team_id);
-
-            return;
-        }
-
-        // Iterating: workflow experiments re-execute, non-workflow re-plan (in the job)
-        if ($newState === 'iterating') {
+        if ($newState === 'iterating'
+            || ($newState === 'executing' && $experiment->playbookSteps()->exists())) {
             Log::info('DispatchNextStageJob: Dispatching StartExperimentExecutionJob', [
                 'experiment_id' => $experiment->id,
                 'to_state' => $newState,
