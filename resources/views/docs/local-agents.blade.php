@@ -132,4 +132,9 @@
         <a href="{{ route('docs.show', 'mcp-server') }}" class="font-medium underline">MCP Server</a>,
         <a href="{{ route('docs.show', 'security') }}" class="font-medium underline">Security</a>.
     </x-docs.callout>
+
+    <p class="mt-6 text-sm text-gray-600">
+        To reach a self-hosted FleetQ server and your bridge over a Tailscale tailnet instead of the public internet, see
+        <a href="{{ route('docs.show', 'private-network') }}" class="text-primary-600 hover:underline">Private Network (Tailscale)</a>.
+    </p>
 </x-layouts.docs>
