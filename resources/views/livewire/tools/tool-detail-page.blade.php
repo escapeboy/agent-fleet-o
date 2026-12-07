@@ -5,6 +5,11 @@
             {{ session('message') }}
         </div>
     @endif
+    @if(session()->has('error'))
+        <div class="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">
+            {{ session('error') }}
+        </div>
+    @endif
 
     @if($editing)
         {{-- ====== EDIT MODE ====== --}}
@@ -188,6 +193,36 @@
                         @endif
                     </dl>
                 </div>
+
+                @if(! $tool->isPlatformTool() && $tool->type === \App\Domain\Tool\Enums\ToolType::McpHttp)
+                    @php $oauth = $this->oauthStatus(); @endphp
+                    <div class="rounded-xl border border-gray-200 bg-white p-5">
+                        <h4 class="mb-3 text-sm font-semibold uppercase tracking-wider text-gray-400">OAuth</h4>
+                        <p class="mb-3 text-xs text-gray-500">For MCP servers that require OAuth sign-in. Tokens are stored encrypted and refreshed automatically.</p>
+                        <div class="flex flex-wrap items-center justify-between gap-3">
+                            <div class="text-sm">
+                                @if($oauth['status'] === 'needs_reconnect')
+                                    <span class="inline-flex items-center rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700">Needs re-connection</span>
+                                    @if($oauth['last_error'])
+                                        <p class="mt-1 text-xs text-red-600">{{ $oauth['last_error'] }}</p>
+                                    @endif
+                                @elseif($oauth['connected'])
+                                    <span class="inline-flex items-center rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-700">Connected</span>
+                                    @if($oauth['expires_at'])
+                                        <span class="ml-1 text-xs text-gray-500">expires {{ \Illuminate\Support\Carbon::parse($oauth['expires_at'])->diffForHumans() }}</span>
+                                    @endif
+                                @else
+                                    <span class="inline-flex items-center rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-500">Not connected</span>
+                                @endif
+                            </div>
+                            @can('edit-content')
+                                <a href="{{ route('tools.oauth.connect', $tool) }}" class="rounded-lg bg-primary-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-primary-700">
+                                    {{ $oauth['status'] ? 'Re-connect' : 'Connect with OAuth' }}
+                                </a>
+                            @endcan
+                        </div>
+                    </div>
+                @endif
 
                 @if(! $tool->isPlatformTool() && ($tool->transport_config['kind'] ?? '') === 'browser')
                     <div class="rounded-xl border border-gray-200 bg-white p-5">
