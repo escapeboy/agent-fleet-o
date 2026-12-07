@@ -8,6 +8,7 @@ use App\Domain\Agent\Enums\AgentScope;
 use App\Domain\Agent\Enums\AgentStatus;
 use App\Domain\Agent\Enums\ToolPermissionLevel;
 use App\Domain\AgentChatProtocol\Enums\AgentChatVisibility;
+use App\Domain\Budget\Actions\AlertOnAgentBudgetThreshold;
 use App\Domain\Evolution\Models\EvolutionProposal;
 use App\Domain\Knowledge\Models\KnowledgeBase;
 use App\Domain\Shared\Enums\DataClassification;
@@ -32,6 +33,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 /**
  * @property string|null $team_id
@@ -51,6 +53,7 @@ use Illuminate\Support\Facades\DB;
  * @property int $budget_spent_credits
  * @property string|null $budget_period
  * @property Carbon|null $budget_period_started_at
+ * @property Carbon|null $budget_warned_at
  * @property int|null $max_credits_per_call
  * @property int $cost_per_1k_input
  * @property int $cost_per_1k_output
@@ -117,6 +120,7 @@ class Agent extends Model
         'chat_protocol_slug',
         'chat_protocol_config',
         'chat_protocol_secret',
+        'mcp_endpoint_enabled',
         'tool_deny_list',
         'default_workflow_id',
         'strict_mode',
@@ -131,6 +135,7 @@ class Agent extends Model
             'chat_protocol_enabled' => 'boolean',
             'chat_protocol_visibility' => AgentChatVisibility::class,
             'chat_protocol_config' => 'array',
+            'mcp_endpoint_enabled' => 'boolean',
             'reasoning_strategy' => AgentReasoningStrategy::class,
             'meta' => 'array',
             'personality' => 'array',
@@ -144,6 +149,7 @@ class Agent extends Model
             'budget_cap_credits' => 'integer',
             'budget_spent_credits' => 'integer',
             'budget_period_started_at' => 'datetime',
+            'budget_warned_at' => 'datetime',
             'max_credits_per_call' => 'integer',
             'evaluation_enabled' => 'boolean',
             'evaluation_sample_rate' => 'float',
@@ -374,6 +380,15 @@ class Agent extends Model
                 'budget_period_started_at' => $locked->getAttributes()['budget_period_started_at'] ?? null,
             ]));
             $this->syncOriginalAttributes(['budget_spent_credits', 'budget_period_started_at']);
+
+            try {
+                app(AlertOnAgentBudgetThreshold::class)->execute($this);
+            } catch (\Throwable $e) {
+                Log::warning('Agent budget threshold alert failed', [
+                    'agent_id' => $this->id,
+                    'error' => $e->getMessage(),
+                ]);
+            }
         }
     }
 
