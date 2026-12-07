@@ -221,6 +221,47 @@ class GitLabWebhookConnectorTest extends TestCase
         $this->assertSame('Login page crashes', $signal->payload['parent_title']);
     }
 
+    public function test_note_on_merge_request_uses_merge_request_identifier(): void
+    {
+        $payload = [
+            'object_kind' => 'note',
+            'user' => ['username' => 'erin'],
+            'project' => ['id' => 42, 'path_with_namespace' => 'acme/app'],
+            'object_attributes' => [
+                'id' => 778,
+                'note' => 'LGTM',
+                'noteable_type' => 'MergeRequest',
+            ],
+            'merge_request' => ['iid' => 12, 'title' => 'Fix login crash'],
+        ];
+
+        $this->sendHook($payload, 'Note Hook', $this->secret)->assertStatus(201);
+
+        $signal = $this->latestSignal();
+        $this->assertSame('acme/app!12', $signal->source_identifier);
+        $this->assertSame(12, $signal->payload['parent_iid']);
+    }
+
+    public function test_event_header_is_used_when_object_kind_is_missing(): void
+    {
+        $payload = $this->issuePayload();
+        unset($payload['object_kind']);
+
+        $this->sendHook($payload, 'Confidential Issue Hook', $this->secret)->assertStatus(201);
+
+        $this->assertSame('issue', $this->latestSignal()->payload['event']);
+    }
+
+    public function test_unknown_event_without_object_kind_is_ignored(): void
+    {
+        $payload = $this->issuePayload();
+        unset($payload['object_kind']);
+
+        $this->sendHook($payload, 'Push Hook', $this->secret)
+            ->assertStatus(200)
+            ->assertJsonFragment(['ingested' => 0]);
+    }
+
     public function test_failed_pipeline_is_mapped_and_successful_pipeline_ignored(): void
     {
         $this->sendHook($this->pipelinePayload('failed'), 'Pipeline Hook', $this->secret)->assertStatus(201);

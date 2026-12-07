@@ -230,7 +230,7 @@ class PerTeamSignalWebhookController extends Controller
                 $secret,
             ),
             // GitLab: secret token sent verbatim in X-Gitlab-Token
-            'gitlab' => GitLabWebhookConnector::validateToken($request->header('X-Gitlab-Token', ''), $secret),
+            'gitlab' => GitLabWebhookConnector::validateToken($request->header($driverConfig['header'], ''), $secret),
             // All other drivers: connector-specific validateSignature (raw HMAC comparison)
             default => $this->validateHmac($rawBody, $request->header($driverConfig['header'], ''), $driverConfig['prefix'], $secret),
         };
