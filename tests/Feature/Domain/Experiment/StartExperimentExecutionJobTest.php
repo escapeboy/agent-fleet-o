@@ -197,32 +197,21 @@ class StartExperimentExecutionJobTest extends TestCase
         $this->assertTrue((new StartExperimentExecutionJob('x', null))->afterCommit);
     }
 
-    public function test_failed_marks_executing_experiment_execution_failed(): void
+    public function test_failed_only_logs_and_leaves_experiment_state_untouched(): void
     {
         Queue::fake();
-        $experiment = $this->makeExperiment(ExperimentStatus::Executing, withWorkflow: true);
 
-        (new StartExperimentExecutionJob($experiment->id, $this->team->id))
-            ->failed(new \RuntimeException('executor exploded'));
+        foreach ([ExperimentStatus::Executing, ExperimentStatus::Iterating] as $status) {
+            $experiment = $this->makeExperiment($status, withWorkflow: true);
 
-        $this->assertSame(ExperimentStatus::ExecutionFailed, $experiment->fresh()?->status);
-        $this->assertTrue(ExperimentStateTransition::withoutGlobalScopes()
-            ->where('experiment_id', $experiment->id)
-            ->where('from_state', 'executing')
-            ->where('to_state', 'execution_failed')
-            ->where('reason', 'Execution start failed: executor exploded')
-            ->exists());
-    }
+            (new StartExperimentExecutionJob($experiment->id, $this->team->id))
+                ->failed(new \RuntimeException('executor exploded'));
 
-    public function test_failed_leaves_non_executing_experiment_untouched(): void
-    {
-        Queue::fake();
-        $experiment = $this->makeExperiment(ExperimentStatus::Iterating);
-
-        (new StartExperimentExecutionJob($experiment->id, $this->team->id))
-            ->failed(new \RuntimeException('boom'));
-
-        $this->assertSame(ExperimentStatus::Iterating, $experiment->fresh()?->status);
+            $this->assertSame($status, $experiment->fresh()?->status);
+            $this->assertFalse(ExperimentStateTransition::withoutGlobalScopes()
+                ->where('experiment_id', $experiment->id)
+                ->exists());
+        }
     }
 
     public function test_missing_experiment_is_noop(): void
