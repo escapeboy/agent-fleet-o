@@ -102,6 +102,7 @@ class NotificationPreferencesForm extends Component
                 'approval.escalated' => 'Approval escalated',
                 'human_task.sla_breached' => 'Human task SLA breached',
                 'budget.exceeded' => 'Budget exceeded',
+                'agent.budget.warning' => 'Agent budget warning',
                 'crew.execution.completed' => 'Crew execution completed',
                 'usage.alert' => 'Usage limit alert',
                 'weekly.digest' => 'Weekly digest email',
