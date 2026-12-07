@@ -4,6 +4,7 @@ namespace App\Livewire\Crews;
 
 use App\Domain\Agent\Enums\AgentStatus;
 use App\Domain\Agent\Models\Agent;
+use App\Domain\Budget\Services\BudgetCapPermission;
 use App\Domain\Crew\Actions\ExportCrewYamlAction;
 use App\Domain\Crew\Actions\ReorderCrewMembersAction;
 use App\Domain\Crew\Actions\UpdateCrewAction;
@@ -215,6 +216,14 @@ class CrewDetailPage extends Component
             'editQualityThreshold' => 'required|numeric|min:0|max:1',
             'editMaxCreditsPerRun' => 'nullable|integer|min:1',
         ]);
+
+        // Spending limits: only the team owner or an admin may change the per-run cap.
+        $newCap = (int) $this->editMaxCreditsPerRun > 0 ? (int) $this->editMaxCreditsPerRun : null;
+        if ($newCap !== $this->crew->max_credits_per_run && ! BudgetCapPermission::canChange(auth()->user(), $this->crew->team_id)) {
+            $this->addError('editMaxCreditsPerRun', BudgetCapPermission::DENIED_MESSAGE);
+
+            return;
+        }
 
         try {
             $action->execute(
