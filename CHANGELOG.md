@@ -12,12 +12,12 @@ work across the app.
 
 ### Added — Budgets and spend
 
-- **Per-member monthly spend cap** set by the team owner.
+- **Per-member monthly spend cap** that a team owner or admin sets over MCP.
 - **Per-run crew cap** — an optional `max_credits_per_run` limits the spend of
   a single crew run.
-- **Agent budget warning** — once per budget period, when an agent's spend
-  reaches the alert threshold of its cap, the agent's owner (or, without one,
-  the team's owners and admins) is alerted.
+- **Agent budget warning** — once per budget period (or once for a lifetime
+  cap), when an agent's spend reaches the alert threshold of its cap, the
+  agent's owner (or, without one, the team's owners and admins) is alerted.
 
 ### Added — Approvals
 
@@ -38,7 +38,7 @@ work across the app.
 - **Audit chain verification** — an integrity check for the audit log's hash
   chain.
 - **Data-leak guard** that scans tool-call arguments.
-- **Stop all agents** — a team-wide emergency stop in the UI and over MCP.
+- **Stop all agents** — a team-wide emergency stop over MCP (`team_halt`).
 - **Disabled agents are refused on every path**: API, MCP and workflows.
 - **Try with current settings** replays a past run in the dry run.
 
