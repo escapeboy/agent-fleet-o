@@ -124,6 +124,9 @@ class ToolTranslator
                 $configHeaders,
                 $authHeader ? ['Authorization' => "Bearer {$authHeader}"] : [],
             );
+            // MCP-spec OAuth: the bearer is resolved at call time so it can be refreshed first.
+            $usesOAuth = $tool->type === ToolType::McpHttp
+                && ! empty($credentials['oauth']['access_token']);
             $toolModel = $tool;
             $defName = $name;
             $paramNames = array_keys($properties);
@@ -144,11 +147,30 @@ class ToolTranslator
                 });
             }
 
-            $prismTool->using(function (...$namedArgs) use ($isBridge, $isStdio, $serverUrl, $defName, $toolModel, $mcpHeaders, $resultAsAnswer): string {
+            $prismTool->using(function (...$namedArgs) use ($isBridge, $isStdio, $serverUrl, $defName, $toolModel, $mcpHeaders, $resultAsAnswer, $usesOAuth): string {
                 // PrismPHP passes arguments as named parameters (PHP 8 spread of associative array).
                 // Capture via variadic ...$namedArgs — the array is already keyed by param name.
                 // Filter out nulls to avoid sending empty optional params to MCP server.
                 $arguments = array_filter($namedArgs, fn ($v) => $v !== null);
+
+                if ($usesOAuth) {
+                    $oauthClient = app(McpOAuthClient::class);
+                    $accessToken = $oauthClient->validAccessToken($toolModel);
+
+                    if ($accessToken === null) {
+                        $reason = $oauthClient->lastError($toolModel) ?? 'the OAuth connection is no longer valid';
+
+                        return "Error: Tool '{$toolModel->name}' needs to be re-connected via OAuth: {$reason}";
+                    }
+
+                    // Overrides api_key/bearer_token and any Authorization header from transport_config.
+                    $mcpHeaders = array_filter(
+                        $mcpHeaders,
+                        fn ($key) => strcasecmp((string) $key, 'Authorization') !== 0,
+                        ARRAY_FILTER_USE_KEY,
+                    );
+                    $mcpHeaders['Authorization'] = "Bearer {$accessToken}";
+                }
 
                 try {
                     if ($isBridge) {

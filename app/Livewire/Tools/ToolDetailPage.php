@@ -12,6 +12,7 @@ use App\Domain\Tool\Enums\ToolRiskLevel;
 use App\Domain\Tool\Enums\ToolStatus;
 use App\Domain\Tool\Models\TeamToolActivation;
 use App\Domain\Tool\Models\Tool;
+use App\Domain\Tool\Services\McpOAuthClient;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Component;
 
@@ -185,6 +186,24 @@ class ToolDetailPage extends Component
 
         session()->flash('message', 'Tool deleted.');
         $this->redirect(route('tools.index'));
+    }
+
+    /**
+     * MCP OAuth connection status for display. Never contains tokens.
+     *
+     * @return array{connected: bool, status: string|null, expires_at: string|null, last_error: string|null}
+     */
+    public function oauthStatus(): array
+    {
+        $oauth = app(McpOAuthClient::class)->oauth($this->tool);
+        $status = is_string($oauth['status'] ?? null) ? $oauth['status'] : null;
+
+        return [
+            'connected' => ! empty($oauth['access_token']) && $status === McpOAuthClient::STATUS_CONNECTED,
+            'status' => $status,
+            'expires_at' => is_string($oauth['expires_at'] ?? null) ? $oauth['expires_at'] : null,
+            'last_error' => is_string($oauth['last_error'] ?? null) ? $oauth['last_error'] : null,
+        ];
     }
 
     public function render()
