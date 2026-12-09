@@ -6,6 +6,8 @@ use App\Infrastructure\AI\Exceptions\LocalAgentErrorResultException;
 use App\Infrastructure\AI\Exceptions\LocalAgentModelUnavailableException;
 use App\Infrastructure\AI\Exceptions\LocalAgentRateLimitException;
 use App\Infrastructure\Sentry\BeforeSendFilter;
+use Illuminate\Database\QueryException;
+use PDOException;
 use Predis\Connection\ConnectionException;
 use Predis\Connection\NodeConnectionInterface;
 use Predis\Connection\Resource\Exception\StreamInitException;
@@ -155,6 +157,38 @@ class BeforeSendFilterTest extends TestCase
         [$event, $hint] = $this->eventFor(new RuntimeException('issue with the selected model'));
 
         $this->assertSame($event, BeforeSendFilter::filter($event, $hint));
+    }
+
+    public function test_drops_malformed_uuid_query_exception_on_http_request(): void
+    {
+        [$event, $hint] = $this->eventFor($this->invalidTextQueryException('uuid', 'none'));
+        $event->setRequest(['url' => 'https://example.test/agents/none', 'method' => 'GET']);
+
+        $this->assertNull(BeforeSendFilter::filter($event, $hint));
+    }
+
+    public function test_keeps_malformed_uuid_query_exception_without_request_context(): void
+    {
+        [$event, $hint] = $this->eventFor($this->invalidTextQueryException('uuid', 'none'));
+
+        $this->assertSame($event, BeforeSendFilter::filter($event, $hint));
+    }
+
+    public function test_keeps_other_invalid_text_query_exception_on_http_request(): void
+    {
+        [$event, $hint] = $this->eventFor($this->invalidTextQueryException('integer', 'abc'));
+        $event->setRequest(['url' => 'https://example.test/agents/abc', 'method' => 'GET']);
+
+        $this->assertSame($event, BeforeSendFilter::filter($event, $hint));
+    }
+
+    private function invalidTextQueryException(string $type, string $value): QueryException
+    {
+        $detail = "ERROR:  invalid input syntax for type {$type}: \"{$value}\"";
+        $pdo = new PDOException("SQLSTATE[22P02]: Invalid text representation: 7 {$detail}");
+        $pdo->errorInfo = ['22P02', 7, $detail];
+
+        return new QueryException('pgsql', 'select * from agents where id = ?', [$value], $pdo);
     }
 
     public function test_returns_event_when_hint_has_no_exception(): void

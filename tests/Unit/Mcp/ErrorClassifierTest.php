@@ -15,6 +15,7 @@ use App\Infrastructure\Git\Exceptions\GitFileNotFoundException;
 use App\Mcp\ErrorClassifier;
 use App\Mcp\ErrorCode;
 use App\Mcp\Exceptions\DeadlineExceededException;
+use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\QueryException;
@@ -186,13 +187,13 @@ class ErrorClassifierTest extends TestCase
     public function test_model_not_found_message_is_scrubbed(): void
     {
         $exception = new ModelNotFoundException;
-        $exception->setModel(\stdClass::class, ['abc-123']);
+        $exception->setModel(User::class, ['abc-123']);
 
         $result = $this->classifier->classify($exception);
 
         $this->assertSame('NOT_FOUND', $result['code']);
         $this->assertSame('The requested resource was not found.', $result['message']);
-        $this->assertStringNotContainsString('stdClass', $result['message']);
+        $this->assertStringNotContainsString('User', $result['message']);
         $this->assertStringNotContainsString('abc-123', $result['message']);
     }
 
@@ -303,6 +304,20 @@ class ErrorClassifierTest extends TestCase
         $this->assertTrue($this->classifier->isClientInputError($this->queryException('22P02', 'Invalid text representation')));
         $this->assertFalse($this->classifier->isClientInputError(new RuntimeException('SQLSTATE[22P02]')));
         $this->assertFalse($this->classifier->isClientInputError($this->queryException('23505', 'Unique violation')));
+    }
+
+    public function test_is_malformed_uuid_error(): void
+    {
+        $this->assertTrue($this->classifier->isMalformedUuidError(
+            $this->queryException('22P02', 'Invalid text representation: 7 ERROR:  invalid input syntax for type uuid: "none"'),
+        ));
+        $this->assertFalse($this->classifier->isMalformedUuidError(
+            $this->queryException('22P02', 'Invalid text representation: 7 ERROR:  invalid input syntax for type integer: "abc"'),
+        ));
+        $this->assertFalse($this->classifier->isMalformedUuidError(
+            $this->queryException('23505', 'Unique violation: 7 ERROR:  invalid input syntax for type uuid: "none"'),
+        ));
+        $this->assertFalse($this->classifier->isMalformedUuidError(new RuntimeException('invalid input syntax for type uuid')));
     }
 
     private function queryException(string $sqlState, string $detail): QueryException
