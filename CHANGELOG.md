@@ -2,6 +2,94 @@
 
 All notable changes to Agent Fleet Community Edition are documented here.
 
+## [1.29.0] - 2026-12-07
+
+A week of work (52 commits) since 1.28.0: tighter spend and approval controls
+(per-member and per-crew-run caps, budget warnings, condition-based approvals,
+a second-model reviewer, approval links on more chat apps), a team-wide
+emergency stop, better handling of Claude Code usage limits, and accessibility
+work across the app.
+
+### Added — Budgets and spend
+
+- **Per-member monthly spend cap** that a team owner or admin sets over MCP.
+- **Per-run crew cap** — an optional `max_credits_per_run` limits the spend of
+  a single crew run.
+- **Agent budget warning** — once per budget period (or once for a lifetime
+  cap), when an agent's spend reaches the alert threshold of its cap, the
+  agent's owner (or, without one, the team's owners and admins) is alerted.
+
+### Added — Approvals
+
+- **Condition-based approvals** — approval rules that look at the call's
+  parameters, such as "amount over X", plus a `require_justification` action
+  for tool approval conditions.
+- **Second-model reviewer** — an optional second model reviews low- and
+  medium-risk proposals and either approves them or sends them to a person.
+- **Approve / Reject links on more chat apps** — signed links posted to
+  Discord, Microsoft Teams, Google Chat and WhatsApp.
+- **`approval.requested` alerts** so approvers know something is waiting.
+
+### Added — Agents and governance
+
+- **Named agent owner** for team agents, chosen on the agent form and the agent
+  detail page; each agent run records which person started it.
+- **Versioned agent policies** with history, compare and roll back.
+- **Audit chain verification** — an integrity check for the audit log's hash
+  chain.
+- **Data-leak guard** that scans tool-call arguments.
+- **Stop all agents** — a team-wide emergency stop over MCP (`team_halt`).
+- **Disabled agents are refused on every path**: API, MCP and workflows.
+- **Try with current settings** replays a past run in the dry run.
+
+### Added — Claude Code agents
+
+- **Real token counts** — input, output and cache tokens are stored.
+- **Usage meter** that keeps the last `rate_limit_event` per local agent.
+- **Wait for the usage limit** — crew task and agent run jobs are held until
+  the usage limit resets.
+- Clearer handling when Claude Code reports a problem with the selected model.
+
+### Added — Crews, MCP and API
+
+- **Pause and Resume buttons** on the crew run panel.
+- **Crew YAML** — export and import a crew as YAML.
+- **Per-agent MCP endpoint** — publish one agent as its own MCP server at
+  `/mcp/agents/{agent}`.
+- **API token lifetime** chosen by the user: N days or never.
+- **SearXNG signal source** that can reach the operator-configured instance.
+- **Experiment transition API** starts the workflow/playbook executor and
+  returns 422 with the current status and the allowed next statuses;
+  `ExperimentTransitioned` fires after commit.
+
+### Added — Docs and comparison pages
+
+- **Docs**: `/docs/local-agents` and `/docs/private-network`.
+- **Comparison pages** for OpenHands Enterprise, Flightdeck, Mission Control,
+  CrewForm, Opengeni and Paperclip.
+
+### Changed
+
+- The app shell uses dynamic viewport height and adds a skip-to-content link.
+- A shared accessible modal with `role="dialog"`, Escape to close and a focus
+  trap.
+- List empty states tell "no matches" apart from "nothing yet" and offer a
+  clear-filters action.
+- Sortable table headers are keyboard-accessible and set `aria-sort`.
+- `/mcp/full` classifies tool exceptions the same way the compact tools do.
+- Claude Code "selected model unavailable" and "usage limit reached" results
+  are no longer sent to Sentry.
+
+### Security
+
+- Dependency updates fix vulnerable packages flagged CRITICAL.
+
+### Fixed
+
+- A closed MCP server stdin is reported as a `RuntimeException`.
+- The Apple Sign In callback no longer depends on the Lax session cookie; fixes
+  to the Apple Connect flow, error classification and single-use cookies.
+
 ## [1.28.0] - 2026-11-30
 
 Almost six months of work (312 commits) since 1.27.0: Claude Code agents became
