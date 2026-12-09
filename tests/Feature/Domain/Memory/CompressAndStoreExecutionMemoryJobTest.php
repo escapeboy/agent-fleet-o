@@ -12,6 +12,7 @@ use App\Infrastructure\AI\Contracts\AiGatewayInterface;
 use App\Infrastructure\AI\DTOs\AiRequestDTO;
 use App\Infrastructure\AI\DTOs\AiResponseDTO;
 use App\Infrastructure\AI\DTOs\AiUsageDTO;
+use App\Infrastructure\AI\Exceptions\DataClassificationException;
 use App\Infrastructure\AI\Services\ProviderResolver;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -111,6 +112,33 @@ class CompressAndStoreExecutionMemoryJobTest extends TestCase
 
         $resolver = Mockery::mock(ProviderResolver::class);
         $resolver->shouldReceive('resolve')->andReturn(['provider' => 'claude-code', 'model' => 'x']);
+
+        $gateway = Mockery::mock(AiGatewayInterface::class);
+        $gateway->shouldNotReceive('complete');
+
+        $store = Mockery::mock(StoreMemoryAction::class);
+        $store->shouldReceive('execute')
+            ->once()
+            ->withArgs(function ($teamId, $agentId, $content, $sourceType, $projectId, $sourceId, $metadata) use ($rawOutput) {
+                return str_contains($content, $rawOutput)
+                    && ($metadata['compressed'] ?? null) === false;
+            })
+            ->andReturn([]);
+
+        $retrieve = Mockery::mock(RetrieveRelevantMemoriesAction::class);
+        $retrieve->shouldReceive('execute')->andReturn([]);
+
+        $this->runJob($execution, $gateway, $store, $retrieve, $resolver);
+    }
+
+    public function test_stores_raw_memory_when_provider_resolution_throws(): void
+    {
+        $rawOutput = 'Confidential agent output.';
+        $execution = $this->makeExecution('completed', ['result' => $rawOutput]);
+
+        $resolver = Mockery::mock(ProviderResolver::class);
+        $resolver->shouldReceive('resolve')
+            ->andThrow(new DataClassificationException($this->agent->id, 'confidential'));
 
         $gateway = Mockery::mock(AiGatewayInterface::class);
         $gateway->shouldNotReceive('complete');

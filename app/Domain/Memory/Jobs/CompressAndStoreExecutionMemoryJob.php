@@ -61,40 +61,41 @@ class CompressAndStoreExecutionMemoryJob implements ShouldQueue
         $team = $execution->team_id ? Team::withoutGlobalScopes()->find($execution->team_id) : null;
         $agent = $execution->agent_id ? Agent::withoutGlobalScopes()->find($execution->agent_id) : null;
 
+        $compressed = null;
+
         // Local CLI / bridge agents must not summarise through the platform key:
         // check the agent's own provider first, since the resolver may reroute it to a cloud provider.
-        $resolved = $this->isLocalProvider($agent?->provider)
-            ? null
-            : $resolver->resolve(agent: $agent, team: $team);
-
-        if ($resolved === null || $this->isLocalProvider($resolved['provider'])) {
-            $compressed = mb_substr($rawContent, 0, self::MAX_RAW_MEMORY_CHARS);
-            $wasCompressed = false;
-        } else {
+        if (! $this->isLocalProvider($agent?->provider)) {
             try {
-                $response = $gateway->complete(new AiRequestDTO(
-                    provider: $resolved['provider'],
-                    model: $resolved['model'],
-                    systemPrompt: 'You are a memory compression assistant. Respond only with the compressed summary, no preamble.',
-                    userPrompt: "Summarize the key facts, decisions, and outcomes from this agent execution in 3-5 sentences for future memory retrieval.\n\n".$rawContent,
-                    maxTokens: 512,
-                    teamId: $execution->team_id,
-                    userId: Team::ownerIdFor($execution->team_id),
-                    agentId: $execution->agent_id,
-                    purpose: 'memory.compress',
-                ));
+                // Inside the try: resolving with the agent can throw (e.g. DataClassificationException
+                // for confidential agents without a local provider); fall back to raw output then.
+                $resolved = $resolver->resolve(agent: $agent, team: $team);
 
-                $compressed = trim($response->content);
-                $wasCompressed = true;
+                if (! $this->isLocalProvider($resolved['provider'])) {
+                    $response = $gateway->complete(new AiRequestDTO(
+                        provider: $resolved['provider'],
+                        model: $resolved['model'],
+                        systemPrompt: 'You are a memory compression assistant. Respond only with the compressed summary, no preamble.',
+                        userPrompt: "Summarize the key facts, decisions, and outcomes from this agent execution in 3-5 sentences for future memory retrieval.\n\n".$rawContent,
+                        maxTokens: 512,
+                        teamId: $execution->team_id,
+                        userId: Team::ownerIdFor($execution->team_id),
+                        agentId: $execution->agent_id,
+                        purpose: 'memory.compress',
+                    ));
+
+                    $compressed = trim($response->content);
+                }
             } catch (\Throwable $e) {
                 Log::warning('CompressAndStoreExecutionMemoryJob: compression failed, using raw output', [
                     'execution_id' => $this->executionId,
                     'error' => $e->getMessage(),
                 ]);
-                $compressed = mb_substr($rawContent, 0, self::MAX_RAW_MEMORY_CHARS);
-                $wasCompressed = false;
             }
         }
+
+        $wasCompressed = $compressed !== null;
+        $compressed ??= mb_substr($rawContent, 0, self::MAX_RAW_MEMORY_CHARS);
 
         if (empty($compressed)) {
             return;
@@ -136,7 +137,8 @@ class CompressAndStoreExecutionMemoryJob implements ShouldQueue
     }
 
     /**
-     * True for CLI agents (config llm_providers.{provider}.local) and the bridge agent.
+     * True for CLI agents (config llm_providers.{provider}.local), the generic 'local' alias
+     * and the bridge agent.
      * Self-hosted HTTP providers (http_local) are not local here: they summarise with their own endpoint.
      */
     private function isLocalProvider(?string $provider): bool
@@ -145,6 +147,7 @@ class CompressAndStoreExecutionMemoryJob implements ShouldQueue
             return false;
         }
 
-        return (bool) config("llm_providers.{$provider}.local") || $provider === 'bridge_agent';
+        return in_array($provider, ['local', 'bridge_agent'], true)
+            || (bool) config("llm_providers.{$provider}.local");
     }
 }
