@@ -33,7 +33,7 @@ class TriggerRulesPage extends Component
 
     /** @var list<string> */
     public array $availableSourceTypes = [
-        '*', 'email', 'rss', 'api_polling', 'calendar', 'github_issues',
+        '*', 'email', 'rss', 'api_polling', 'calendar', 'github_issues', 'gitlab',
         'jira', 'linear', 'sentry', 'datadog', 'pagerduty', 'telegram', 'webhook',
     ];
 

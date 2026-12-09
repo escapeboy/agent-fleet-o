@@ -16,6 +16,7 @@ use App\Http\Controllers\IntegrationOAuthController;
 use App\Http\Controllers\LlmsTxtController;
 use App\Http\Controllers\MarketplacePageController;
 use App\Http\Controllers\McpToolCatalogController;
+use App\Http\Controllers\McpToolOAuthController;
 use App\Http\Controllers\PrometheusMetricsController;
 use App\Http\Controllers\PublicExperimentController;
 use App\Http\Controllers\PublicReleaseController;
@@ -477,6 +478,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/tools/registry', RegistryAdminPage::class)->name('tools.registry');
     Route::get('/tools/federation-groups', FederationGroupsPage::class)->name('tools.federation-groups');
     Route::get('/tools/search-history', ToolSearchHistoryPage::class)->name('tools.search-history');
+    Route::get('/tools/oauth/callback', [McpToolOAuthController::class, 'callback'])->name('tools.oauth.callback');
+    Route::get('/tools/{tool}/oauth/connect', [McpToolOAuthController::class, 'connect'])->name('tools.oauth.connect');
     Route::get('/tools/{tool}', ToolDetailPage::class)->name('tools.show');
 
     Route::get('/credentials', CredentialListPage::class)->name('credentials.index');
