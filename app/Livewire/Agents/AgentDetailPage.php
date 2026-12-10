@@ -19,6 +19,7 @@ use App\Domain\Agent\Models\AgentExecution;
 use App\Domain\Agent\Models\AgentFeedback;
 use App\Domain\Agent\Models\AgentHook;
 use App\Domain\Agent\Models\AgentRuntimeState;
+use App\Domain\Agent\Support\AgentToolApprovalYamlSerializer;
 use App\Domain\AgentChatProtocol\Actions\PublishAgentManifestAction;
 use App\Domain\AgentChatProtocol\Actions\RevokeAgentManifestAction;
 use App\Domain\AgentChatProtocol\Actions\RotateAgentChatSecretAction;
@@ -41,9 +42,11 @@ use App\Infrastructure\AI\Services\ProviderResolver;
 use App\Support\LlmDefaults;
 use Cron\CronExpression;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Livewire\Component;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -52,6 +55,9 @@ class AgentDetailPage extends Component
     public Agent $agent;
 
     public string $activeTab = 'overview';
+
+    /** YAML document pasted into the Tools tab import panel (AgentToolApprovals). */
+    public string $toolApprovalYamlImport = '';
 
     // Editing state
     public bool $editing = false;
@@ -1039,6 +1045,60 @@ class AgentDetailPage extends Component
             'approval_timeout_action' => ApprovalTimeoutAction::from($timeoutAction),
         ]);
         $this->dispatch('notify', message: 'Tool approval settings updated', type: 'success');
+    }
+
+    public function downloadToolApprovalsYaml(): StreamedResponse
+    {
+        $this->authorize('edit-content');
+        abort_unless($this->agent->team_id === auth()->user()->current_team_id, 403);
+
+        $yaml = app(AgentToolApprovalYamlSerializer::class)->serialize($this->agent);
+        $filename = (Str::slug((string) ($this->agent->slug ?: $this->agent->name)) ?: 'agent').'.tool-approvals.yaml';
+
+        return response()->streamDownload(function () use ($yaml): void {
+            echo $yaml;
+        }, $filename, ['Content-Type' => 'application/yaml']);
+    }
+
+    public function importToolApprovalsYaml(): void
+    {
+        $this->authorize('edit-content');
+        abort_unless($this->agent->team_id === auth()->user()->current_team_id, 403);
+
+        $entries = app(AgentToolApprovalYamlSerializer::class)->parse($this->toolApprovalYamlImport);
+
+        /** @var array<string, list<string>> $idsBySlug */
+        $idsBySlug = [];
+        foreach ($this->agent->tools()->get() as $tool) {
+            $idsBySlug[(string) $tool->slug][] = (string) $tool->id;
+        }
+
+        $updates = [];
+        foreach ($entries as $entry) {
+            $ids = $idsBySlug[$entry['slug']] ?? [];
+            if (count($ids) !== 1) {
+                throw ValidationException::withMessages([
+                    AgentToolApprovalYamlSerializer::ERROR_KEY => $ids === []
+                        ? 'Tool "'.$entry['slug'].'" is not attached to this agent.'
+                        : 'Tool "'.$entry['slug'].'" matches more than one attached tool.',
+                ]);
+            }
+            $updates[$ids[0]] = $entry;
+        }
+
+        DB::transaction(function () use ($updates): void {
+            foreach ($updates as $toolId => $entry) {
+                $this->agent->tools()->updateExistingPivot($toolId, [
+                    'approval_mode' => ToolApprovalMode::from($entry['approval_mode']),
+                    'approval_timeout_minutes' => $entry['approval_timeout_minutes'],
+                    'approval_timeout_action' => ApprovalTimeoutAction::from($entry['approval_timeout_action']),
+                    'approval_conditions' => $entry['approval_conditions'],
+                ]);
+            }
+        });
+
+        $this->toolApprovalYamlImport = '';
+        $this->dispatch('notify', message: 'Tool approval settings imported', type: 'success');
     }
 
     // ── Export ──
