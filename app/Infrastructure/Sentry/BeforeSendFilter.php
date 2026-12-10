@@ -6,6 +6,7 @@ use App\Domain\Shared\Exceptions\AiAccessUnavailableException;
 use App\Infrastructure\AI\Exceptions\LocalAgentErrorResultException;
 use App\Infrastructure\AI\Exceptions\LocalAgentModelUnavailableException;
 use App\Infrastructure\AI\Exceptions\LocalAgentRateLimitException;
+use App\Mcp\ErrorClassifier;
 use ErrorException;
 use Illuminate\Database\QueryException;
 use Illuminate\Queue\MaxAttemptsExceededException;
@@ -81,6 +82,15 @@ final class BeforeSendFilter
 
         // SQLSTATE[08006] — postgres connection_failure on container restart race.
         if ($e instanceof QueryException && str_contains($msg, 'SQLSTATE[08006]')) {
+            return null;
+        }
+
+        // Malformed or empty IDs in URLs are client input, rendered as 404 by
+        // bootstrap/app.php. Queue or console occurrences (no request context)
+        // still report because they point at a code defect.
+        if ($e instanceof QueryException
+            && $event->getRequest() !== []
+            && app(ErrorClassifier::class)->isMalformedUuidError($e)) {
             return null;
         }
 

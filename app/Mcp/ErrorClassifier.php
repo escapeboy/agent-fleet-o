@@ -139,6 +139,16 @@ class ErrorClassifier
         return $this->sqlState($e) === self::INVALID_TEXT_SQLSTATE;
     }
 
+    /**
+     * True when Postgres rejected an empty or malformed UUID (22P02 with
+     * "type uuid"). Other 22P02 casts (integer, enum, json, ...) are excluded.
+     */
+    public function isMalformedUuidError(Throwable $e): bool
+    {
+        return $this->isClientInputError($e)
+            && preg_match('/invalid input syntax for type uuid/i', $e->getMessage()) === 1;
+    }
+
     private function sqlState(QueryException $e): ?string
     {
         $errorInfo = $e->errorInfo;
@@ -246,7 +256,7 @@ class ErrorClassifier
         if ($e instanceof QueryException) {
             // Never surface the raw QueryException message: it contains SQL and bindings.
             // 22P02 also covers integer/enum/json/boolean casts, so only blame a UUID when Postgres did.
-            return preg_match('/invalid input syntax for type uuid/i', $e->getMessage()) === 1
+            return $this->isMalformedUuidError($e)
                 ? 'An id argument is empty or not a valid UUID. Pass the UUID returned by the matching list tool.'
                 : 'An argument value has an invalid format for its field.';
         }
