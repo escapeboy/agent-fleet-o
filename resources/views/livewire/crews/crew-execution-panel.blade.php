@@ -61,6 +61,14 @@
                         Resume
                     </button>
                 @endif
+                @if($canResumeFailed ?? false)
+                    <button wire:click="resumeFailedExecution"
+                        wire:confirm="Resume this failed run? Validated tasks are kept; failed and unfinished tasks run again and may use more credits."
+                        wire:loading.attr="disabled" wire:target="resumeFailedExecution"
+                        class="rounded bg-green-100 px-3 py-1 text-xs font-medium text-green-700 hover:bg-green-200 disabled:cursor-not-allowed disabled:opacity-50">
+                        Resume
+                    </button>
+                @endif
                 @if($execution->status->isActive())
                     <button wire:click="pauseExecution"
                         class="rounded bg-yellow-100 px-3 py-1 text-xs font-medium text-yellow-700 hover:bg-yellow-200">
