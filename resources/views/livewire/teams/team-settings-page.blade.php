@@ -82,10 +82,11 @@
                 </x-form-select>
             </div>
             <div class="flex-1 min-w-0">
-                <x-form-input wire:model="credApiKey" label="API Key" type="password" placeholder="sk-..." />
+                <x-form-input wire:model="credApiKey" label="API Key" type="password" placeholder="sk-..." :error="$errors->first('credApiKey')" />
             </div>
-            <button wire:click="addProviderCredential" class="rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-primary-700">
-                Add Key
+            <button wire:click="addProviderCredential" wire:loading.attr="disabled" wire:target="addProviderCredential" class="rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-primary-700 disabled:opacity-50">
+                <span wire:loading.remove wire:target="addProviderCredential">Add Key</span>
+                <span wire:loading wire:target="addProviderCredential">Checking...</span>
             </button>
         </div>
         <div class="mt-2 text-sm text-gray-500">

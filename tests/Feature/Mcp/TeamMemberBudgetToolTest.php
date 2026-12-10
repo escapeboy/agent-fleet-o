@@ -79,6 +79,28 @@ class TeamMemberBudgetToolTest extends TestCase
         $this->assertNull($this->capColumn());
     }
 
+    public function test_read_includes_pct_used_and_threshold(): void
+    {
+        $this->actingAs($this->owner);
+        $agent = Agent::factory()->create(['team_id' => $this->team->id]);
+        AgentExecution::withoutGlobalScopes()->create([
+            'agent_id' => $agent->id,
+            'team_id' => $this->team->id,
+            'status' => 'completed',
+            'input' => [],
+            'cost_credits' => 50,
+            'triggered_by_user_id' => $this->member->id,
+        ]);
+
+        $payload = $this->callBudgetTool(['user_id' => $this->member->id]);
+        $this->assertNull($payload['pct_used']);
+        $this->assertEquals(80, $payload['alert_threshold_pct']);
+
+        $payload = $this->callBudgetTool(['user_id' => $this->member->id, 'monthly_budget_cap_credits' => 200]);
+        $this->assertEquals(25.0, $payload['pct_used']);
+        $this->assertEquals(80, $payload['alert_threshold_pct']);
+    }
+
     public function test_member_and_viewer_cannot_set_cap_but_can_read(): void
     {
         foreach ([$this->member, $this->viewer] as $caller) {
