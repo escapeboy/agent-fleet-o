@@ -153,5 +153,12 @@ class AgentToolApprovalYamlTest extends TestCase
         $this->actingAs($other->fresh());
 
         $component->call('downloadToolApprovalsYaml')->assertForbidden();
+
+        Livewire::test(AgentDetailPage::class, ['agent' => $this->agent])
+            ->set('toolApprovalYamlImport', "apiVersion: fleetq.io/v1\nkind: AgentToolApprovals\ntools:\n  - tool: read-file\n    mode: deny\n")
+            ->call('importToolApprovalsYaml')
+            ->assertForbidden();
+
+        $this->assertNotSame('deny', $this->pivot($this->readTool)->approval_mode);
     }
 }

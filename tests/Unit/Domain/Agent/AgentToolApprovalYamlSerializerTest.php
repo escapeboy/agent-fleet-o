@@ -116,6 +116,23 @@ class AgentToolApprovalYamlSerializerTest extends TestCase
         $this->assertSame($rules, $parsed[0]['approval_conditions']);
     }
 
+    public function test_round_trip_works_for_agent_with_255_character_name(): void
+    {
+        $agent = $this->makeAgent();
+        $agent->update(['name' => str_repeat('n', 255)]);
+        $tool = Tool::factory()->create(['team_id' => $agent->team_id, 'slug' => 'mailer']);
+        $agent->tools()->attach($tool->id, ['priority' => 0, 'approval_mode' => 'ask']);
+
+        $parsed = $this->serializer()->parse($this->serializer()->serialize($agent->fresh()));
+
+        $this->assertCount(1, $parsed);
+        $this->assertSame('ask', $parsed[0]['approval_mode']);
+        $this->assertParseFails(
+            "apiVersion: fleetq.io/v1\nkind: AgentToolApprovals\nmetadata:\n  agent: ".str_repeat('n', 256)."\ntools: []\n",
+            'metadata.agent',
+        );
+    }
+
     public function test_parse_rejects_wrong_kind_unknown_keys_and_bad_values(): void
     {
         $this->assertParseFails("apiVersion: fleetq.io/v1\nkind: AgentPolicy\ntools: []\n", 'kind must be');

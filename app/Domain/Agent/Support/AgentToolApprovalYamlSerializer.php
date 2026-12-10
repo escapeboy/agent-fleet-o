@@ -113,8 +113,9 @@ final class AgentToolApprovalYamlSerializer
             $this->rejectUnknownKeys($metadata, self::METADATA_KEYS, 'metadata.');
 
             $agentName = $metadata['agent'] ?? null;
-            if ($agentName !== null && (! is_string($agentName) || mb_strlen($agentName) > 200)) {
-                $this->fail('metadata.agent must be a string of at most 200 characters.');
+            // Agent names may be up to 255 characters; the field is informational only.
+            if ($agentName !== null && (! is_string($agentName) || mb_strlen($agentName) > 255)) {
+                $this->fail('metadata.agent must be a string of at most 255 characters.');
             }
         }
 
