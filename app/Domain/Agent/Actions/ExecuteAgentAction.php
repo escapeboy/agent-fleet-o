@@ -36,6 +36,7 @@ use App\Domain\Approval\Actions\NotifyApproversOfPendingApprovalAction;
 use App\Domain\Approval\Enums\ApprovalStatus;
 use App\Domain\Approval\Models\ApprovalRequest;
 use App\Domain\Bridge\Services\BridgeRouter;
+use App\Domain\Budget\Actions\AlertOnMemberSpendThreshold;
 use App\Domain\Budget\Services\MemberSpendLimit;
 use App\Domain\Credential\Actions\ResolveProjectCredentialsAction;
 use App\Domain\Experiment\Actions\TransitionExperimentAction;
@@ -221,10 +222,26 @@ class ExecuteAgentAction
         ], fn ($v) => $v !== null));
 
         try {
-            return $this->executeInner(
+            $result = $this->executeInner(
                 $agent, $input, $teamId, $userId,
                 $experimentId, $project, $stepId, $allowedToolIds, $maxStepsOverride,
             );
+
+            // Member spend is summed from agent_executions rows, which exist only
+            // after the run, so the threshold warning runs here.
+            if ($triggeredByUserId !== null) {
+                try {
+                    app(AlertOnMemberSpendThreshold::class)->execute($teamId, $triggeredByUserId);
+                } catch (\Throwable $e) {
+                    Log::warning('ExecuteAgentAction: member spend warning failed', [
+                        'team_id' => $teamId,
+                        'user_id' => $triggeredByUserId,
+                        'error' => $e->getMessage(),
+                    ]);
+                }
+            }
+
+            return $result;
         } finally {
             $traceCtx->pop();
             $this->currentTriggeredByUserId = $previousTriggeredByUserId;

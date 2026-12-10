@@ -5,15 +5,18 @@ namespace Tests\Feature\Domain\Agent;
 use App\Domain\Agent\Actions\ExecuteAgentAction;
 use App\Domain\Agent\Models\Agent;
 use App\Domain\Agent\Models\AgentExecution;
+use App\Domain\Budget\Actions\AlertOnMemberSpendThreshold;
 use App\Domain\Budget\Enums\LedgerType;
 use App\Domain\Budget\Models\CreditLedger;
 use App\Domain\Shared\Models\Team;
+use App\Domain\Shared\Models\UserNotification;
 use App\Infrastructure\AI\Contracts\AiGatewayInterface;
 use App\Infrastructure\AI\DTOs\AiResponseDTO;
 use App\Infrastructure\AI\DTOs\AiUsageDTO;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
 use Mockery;
 use Mockery\MockInterface;
 use Tests\TestCase;
@@ -118,6 +121,52 @@ class ExecuteAgentMemberSpendCapTest extends TestCase
     {
         $this->gateway->shouldReceive('complete')->andReturn($this->okResponse());
         $this->priorSpend(500);
+
+        $result = $this->runAgent($this->member->id);
+
+        $this->assertSame('completed', $result['execution']->status, (string) $result['execution']->error_message);
+    }
+
+    public function test_run_crossing_threshold_warns_member(): void
+    {
+        Queue::fake();
+        $this->gateway->shouldReceive('complete')->andReturn($this->okResponse());
+        $this->setCap(100);
+        $this->priorSpend(85);
+
+        $result = $this->runAgent($this->member->id);
+
+        $this->assertSame('completed', $result['execution']->status, (string) $result['execution']->error_message);
+        $this->assertSame(1, UserNotification::withoutGlobalScopes()
+            ->where('type', 'member.budget.warning')
+            ->where('user_id', $this->member->id)
+            ->count());
+    }
+
+    public function test_run_without_recorded_starter_sends_no_member_warning(): void
+    {
+        Queue::fake();
+        $this->gateway->shouldReceive('complete')->andReturn($this->okResponse());
+        $this->setCap(100);
+        $this->priorSpend(90);
+
+        $result = $this->runAgent(null);
+
+        $this->assertSame('completed', $result['execution']->status, (string) $result['execution']->error_message);
+        $this->assertSame(0, UserNotification::withoutGlobalScopes()
+            ->where('type', 'member.budget.warning')
+            ->count());
+    }
+
+    public function test_failing_alert_does_not_fail_run(): void
+    {
+        $this->gateway->shouldReceive('complete')->andReturn($this->okResponse());
+        $this->setCap(100);
+        $this->priorSpend(85);
+
+        $alert = Mockery::mock(AlertOnMemberSpendThreshold::class);
+        $alert->shouldReceive('execute')->once()->andThrow(new \RuntimeException('boom'));
+        $this->app->instance(AlertOnMemberSpendThreshold::class, $alert);
 
         $result = $this->runAgent($this->member->id);
 

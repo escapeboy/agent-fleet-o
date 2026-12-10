@@ -6,6 +6,7 @@ use App\Domain\Budget\Services\MemberSpendLimit;
 use App\Domain\Shared\Models\Team;
 use App\Mcp\Attributes\AssistantTool;
 use App\Mcp\Concerns\HasStructuredErrors;
+use App\Models\GlobalSetting;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
@@ -21,7 +22,7 @@ class TeamMemberBudgetTool extends Tool
 
     protected string $name = 'team_member_budget';
 
-    protected string $description = 'Read or set a team member\'s monthly spend cap in credits. Returns the cap, spend this calendar month (agent runs the member started) and what remains. Omit monthly_budget_cap_credits to read only; pass 0 or null to clear the cap. Setting requires the owner or admin role.';
+    protected string $description = 'Read or set a team member\'s monthly spend cap in credits. Returns the cap, spend this calendar month (agent runs the member started) , what remains, pct_used and alert_threshold_pct. The member and the team owners/admins are warned once per month when spend reaches the alert threshold. Omit monthly_budget_cap_credits to read only; pass 0 or null to clear the cap. Setting requires the owner or admin role.';
 
     public function schema(JsonSchema $schema): array
     {
@@ -80,6 +81,8 @@ class TeamMemberBudgetTool extends Tool
             'monthly_budget_cap_credits' => $cap,
             'spent_this_month' => $spent,
             'remaining' => $cap === null ? null : max(0, $cap - $spent),
+            'pct_used' => $cap === null ? null : round($spent / $cap * 100, 1),
+            'alert_threshold_pct' => (float) GlobalSetting::get('budget_alert_threshold_pct', 80),
         ]));
     }
 }
