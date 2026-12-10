@@ -9,6 +9,7 @@ use App\Livewire\Teams\TeamSettingsPage;
 use App\Models\User;
 use Cloud\Livewire\Teams\CloudTeamSettingsPage;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -89,6 +90,10 @@ class TeamProviderCredentialRejectedTest extends TestCase
     public function test_settings_page_shows_rejected_badge_and_clears_it_on_replace(): void
     {
         $credential = $this->rejectedCredential();
+
+        // The settings page checks a key with the provider before saving it;
+        // the replacement key is accepted here.
+        Http::fake(['api.openai.com/*' => Http::response(['data' => []], 200)]);
 
         Livewire::test($this->pageClass())
             ->assertSee('Rejected')
