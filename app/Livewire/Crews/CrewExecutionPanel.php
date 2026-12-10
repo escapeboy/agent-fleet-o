@@ -99,8 +99,7 @@ class CrewExecutionPanel extends Component
 
         $chatMessages = $execution->chatMessages ?? collect();
         $isChatRoom = ($execution->config_snapshot['process_type'] ?? '') === 'chat_room';
-        $canResumeFailed = $execution->getAttribute('status') === CrewExecutionStatus::Failed
-            && ! in_array($execution->getAttribute('config_snapshot')['process_type'] ?? '', ['chat_room', 'fanout'], true);
+        $canResumeFailed = ResumeFailedCrewExecutionAction::canResume($execution);
 
         return view('livewire.crews.crew-execution-panel', [
             'execution' => $execution,

@@ -217,6 +217,27 @@ class ResumeFailedCrewExecutionActionTest extends TestCase
         }
     }
 
+    public function test_rejects_failed_run_that_reached_its_credit_cap(): void
+    {
+        $execution = $this->makeExecution(CrewExecutionStatus::Failed, [
+            'max_credits_per_run' => 100,
+            'total_cost_credits' => 100,
+        ]);
+        $failed = $this->makeTask($execution, CrewTaskStatus::Failed, 0, ['output' => ['result' => 'partial']]);
+        Bus::fake();
+
+        $this->assertFalse(ResumeFailedCrewExecutionAction::canResume($execution));
+        $this->expectException(InvalidCrewExecutionStateException::class);
+
+        try {
+            app(ResumeFailedCrewExecutionAction::class)->execute($execution);
+        } finally {
+            $this->assertSame(CrewExecutionStatus::Failed, $execution->fresh()?->status);
+            $this->assertSame(CrewTaskStatus::Failed, $this->reload($failed)->status);
+            Bus::assertNothingDispatched();
+        }
+    }
+
     /** @param  array<string, mixed>  $attributes */
     private function makeExecution(CrewExecutionStatus $status, array $attributes = []): CrewExecution
     {

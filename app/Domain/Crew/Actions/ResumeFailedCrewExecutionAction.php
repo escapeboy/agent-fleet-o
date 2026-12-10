@@ -44,11 +44,7 @@ class ResumeFailedCrewExecutionAction
      */
     public function execute(CrewExecution $execution): CrewExecution
     {
-        $snapshot = $execution->getAttribute('config_snapshot');
-        $rawType = is_array($snapshot) ? ($snapshot['process_type'] ?? null) : null;
-        $processType = is_string($rawType) ? CrewProcessType::tryFrom($rawType) : null;
-
-        if ($processType === null || ! in_array($processType, self::RESUMABLE_PROCESS_TYPES, true)) {
+        if (! self::supportsProcessType($execution)) {
             throw new InvalidCrewExecutionStateException(
                 'Failed runs of this process type cannot be resumed; start a new run.',
             );
@@ -59,6 +55,14 @@ class ResumeFailedCrewExecutionAction
                 ->whereKey($execution->id)
                 ->lockForUpdate()
                 ->first();
+
+            // The orchestrator's budget guard would fail the run again at once, after
+            // the reset below had already discarded the failed tasks' state.
+            if ($current?->getAttribute('status') === CrewExecutionStatus::Failed && $current->runBudgetExceeded()) {
+                throw new InvalidCrewExecutionStateException(
+                    'This run reached its credit cap and cannot be resumed; start a new run.',
+                );
+            }
 
             $metadata = $current?->getAttribute('error_metadata');
             $metadata = is_array($metadata) ? $metadata : [];
@@ -118,5 +122,25 @@ class ResumeFailedCrewExecutionAction
             ->log('crew.execution_resumed_after_failure');
 
         return $execution->refresh();
+    }
+
+    /**
+     * Whether a failed run of this execution can be resumed: it is Failed, its process
+     * type is resumable and its run credit cap is not reached.
+     */
+    public static function canResume(CrewExecution $execution): bool
+    {
+        return $execution->getAttribute('status') === CrewExecutionStatus::Failed
+            && self::supportsProcessType($execution)
+            && ! $execution->runBudgetExceeded();
+    }
+
+    private static function supportsProcessType(CrewExecution $execution): bool
+    {
+        $snapshot = $execution->getAttribute('config_snapshot');
+        $rawType = is_array($snapshot) ? ($snapshot['process_type'] ?? null) : null;
+        $processType = is_string($rawType) ? CrewProcessType::tryFrom($rawType) : null;
+
+        return $processType !== null && in_array($processType, self::RESUMABLE_PROCESS_TYPES, true);
     }
 }
