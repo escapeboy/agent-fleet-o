@@ -1,0 +1,295 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Feature\Crew;
+
+use App\Domain\Agent\Models\Agent;
+use App\Domain\Crew\Actions\ResumeFailedCrewExecutionAction;
+use App\Domain\Crew\Enums\CrewExecutionStatus;
+use App\Domain\Crew\Enums\CrewProcessType;
+use App\Domain\Crew\Enums\CrewTaskStatus;
+use App\Domain\Crew\Exceptions\InvalidCrewExecutionStateException;
+use App\Domain\Crew\Jobs\ExecuteCrewJob;
+use App\Domain\Crew\Jobs\ValidateCrewTaskJob;
+use App\Domain\Crew\Models\Crew;
+use App\Domain\Crew\Models\CrewExecution;
+use App\Domain\Crew\Models\CrewTaskExecution;
+use App\Domain\Shared\Models\Team;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Bus;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\TestCase;
+
+class ResumeFailedCrewExecutionActionTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private Team $team;
+
+    private ?Agent $agent = null;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $user = User::factory()->create();
+        $this->team = Team::factory()->create(['owner_id' => $user->id]);
+        $user->update(['current_team_id' => $this->team->id]);
+        $this->actingAs($user);
+    }
+
+    /** @return array<string, array{CrewExecutionStatus}> */
+    public static function nonFailedStatuses(): array
+    {
+        return [
+            'paused' => [CrewExecutionStatus::Paused],
+            'executing' => [CrewExecutionStatus::Executing],
+            'completed' => [CrewExecutionStatus::Completed],
+            'terminated' => [CrewExecutionStatus::Terminated],
+        ];
+    }
+
+    /** @return array<string, array{string}> */
+    public static function nonResumableProcessTypes(): array
+    {
+        return [
+            'chat_room' => [CrewProcessType::ChatRoom->value],
+            'fanout' => [CrewProcessType::Fanout->value],
+        ];
+    }
+
+    public function test_failed_run_resumes_keeping_validated_tasks(): void
+    {
+        $execution = $this->makeExecution(CrewExecutionStatus::Failed, [
+            'error_message' => 'Worker crashed',
+            'completed_at' => now(),
+            'duration_ms' => 1234,
+        ]);
+        $validated = $this->makeTask($execution, CrewTaskStatus::Validated, 0, ['output' => ['result' => 'kept']]);
+        $failed = $this->makeTask($execution, CrewTaskStatus::Failed, 1, [
+            'output' => ['result' => 'broken'],
+            'attempt_number' => 3,
+            'max_attempts' => 3,
+            'error_message' => 'Task timed out',
+        ]);
+        Bus::fake();
+
+        $result = app(ResumeFailedCrewExecutionAction::class)->execute($execution);
+
+        $this->assertSame(CrewExecutionStatus::Executing, $result->status);
+        $fresh = $execution->fresh();
+        $this->assertNotNull($fresh);
+        $this->assertSame(CrewExecutionStatus::Executing, $fresh->status);
+        $this->assertNull($fresh->error_message);
+        $this->assertNull($fresh->completed_at);
+        $this->assertNull($fresh->duration_ms);
+        $metadata = $fresh->getAttribute('error_metadata');
+        $this->assertIsArray($metadata);
+        $this->assertSame('Worker crashed', $metadata['resumed_after_failure']['previous_error'] ?? null);
+
+        $validated = $this->reload($validated);
+        $this->assertSame(CrewTaskStatus::Validated, $validated->status);
+        $this->assertSame(['result' => 'kept'], $validated->output);
+
+        $failed = $this->reload($failed);
+        $this->assertSame(CrewTaskStatus::Pending, $failed->status);
+        $this->assertSame(1, $failed->attempt_number);
+        $this->assertNull($failed->output);
+        $this->assertNull($failed->error_message);
+
+        Bus::assertDispatched(
+            ExecuteCrewJob::class,
+            fn (ExecuteCrewJob $job) => $job->crewExecutionId === $execution->id && $job->resume === true,
+        );
+        Bus::assertNotDispatched(ValidateCrewTaskJob::class);
+    }
+
+    public function test_unfinished_tasks_reset_and_blocked_or_skipped_unchanged(): void
+    {
+        $execution = $this->makeExecution(CrewExecutionStatus::Failed);
+        $reset = [
+            $this->makeTask($execution, CrewTaskStatus::Running, 0, ['started_at' => now()]),
+            $this->makeTask($execution, CrewTaskStatus::Assigned, 1),
+            $this->makeTask($execution, CrewTaskStatus::NeedsRevision, 2),
+            $this->makeTask($execution, CrewTaskStatus::QaFailed, 3, ['output' => ['result' => 'bad']]),
+        ];
+        $blocked = $this->makeTask($execution, CrewTaskStatus::Blocked, 4);
+        $skipped = $this->makeTask($execution, CrewTaskStatus::Skipped, 5);
+        Bus::fake();
+
+        app(ResumeFailedCrewExecutionAction::class)->execute($execution);
+
+        foreach ($reset as $task) {
+            $task = $this->reload($task);
+            $this->assertSame(CrewTaskStatus::Pending, $task->status);
+            $this->assertNull($task->started_at);
+            $this->assertNull($task->output);
+        }
+        $this->assertSame(CrewTaskStatus::Blocked, $this->reload($blocked)->status);
+        $this->assertSame(CrewTaskStatus::Skipped, $this->reload($skipped)->status);
+    }
+
+    public function test_completed_task_waiting_for_qa_is_kept_and_revalidated(): void
+    {
+        $execution = $this->makeExecution(CrewExecutionStatus::Failed);
+        $completed = $this->makeTask($execution, CrewTaskStatus::Completed, 0, ['output' => ['result' => 'awaiting qa']]);
+        Bus::fake();
+
+        app(ResumeFailedCrewExecutionAction::class)->execute($execution);
+
+        $fresh = $this->reload($completed);
+        $this->assertSame(CrewTaskStatus::Completed, $fresh->status);
+        $this->assertSame(['result' => 'awaiting qa'], $fresh->output);
+        Bus::assertDispatched(
+            ValidateCrewTaskJob::class,
+            fn (ValidateCrewTaskJob $job) => $job->crewExecutionId === $execution->id
+                && $job->taskExecutionId === $completed->id
+                && $job->teamId === $this->team->id,
+        );
+    }
+
+    #[DataProvider('nonFailedStatuses')]
+    public function test_rejects_non_failed_run(CrewExecutionStatus $status): void
+    {
+        $execution = $this->makeExecution($status);
+        $task = $this->makeTask($execution, CrewTaskStatus::Running, 0);
+        Bus::fake();
+
+        try {
+            app(ResumeFailedCrewExecutionAction::class)->execute($execution);
+            $this->fail('Expected InvalidCrewExecutionStateException');
+        } catch (InvalidCrewExecutionStateException $e) {
+            $this->assertStringContainsString("Cannot resume execution in status '{$status->value}'", $e->getMessage());
+        }
+
+        $this->assertSame($status, $execution->fresh()?->status);
+        $this->assertSame(CrewTaskStatus::Running, $this->reload($task)->status);
+        Bus::assertNothingDispatched();
+    }
+
+    #[DataProvider('nonResumableProcessTypes')]
+    public function test_rejects_failed_run_of_non_resumable_process_type(string $processType): void
+    {
+        $execution = $this->makeExecution(CrewExecutionStatus::Failed, [
+            'config_snapshot' => ['process_type' => $processType],
+        ]);
+        Bus::fake();
+
+        $this->expectException(InvalidCrewExecutionStateException::class);
+
+        try {
+            app(ResumeFailedCrewExecutionAction::class)->execute($execution);
+        } finally {
+            $this->assertSame(CrewExecutionStatus::Failed, $execution->fresh()?->status);
+            Bus::assertNothingDispatched();
+        }
+    }
+
+    public function test_uses_database_status_when_model_is_stale_executing(): void
+    {
+        $execution = $this->makeExecution(CrewExecutionStatus::Executing);
+        CrewExecution::withoutGlobalScopes()->whereKey($execution->id)
+            ->update(['status' => CrewExecutionStatus::Failed->value]);
+        Bus::fake();
+
+        app(ResumeFailedCrewExecutionAction::class)->execute($execution);
+
+        $this->assertSame(CrewExecutionStatus::Executing, $execution->fresh()?->status);
+        Bus::assertDispatched(ExecuteCrewJob::class);
+    }
+
+    public function test_uses_database_status_when_model_is_stale_failed(): void
+    {
+        $execution = $this->makeExecution(CrewExecutionStatus::Failed);
+        CrewExecution::withoutGlobalScopes()->whereKey($execution->id)
+            ->update(['status' => CrewExecutionStatus::Completed->value]);
+        Bus::fake();
+
+        $this->expectException(InvalidCrewExecutionStateException::class);
+
+        try {
+            app(ResumeFailedCrewExecutionAction::class)->execute($execution);
+        } finally {
+            $this->assertSame(CrewExecutionStatus::Completed, $execution->fresh()?->status);
+            Bus::assertNothingDispatched();
+        }
+    }
+
+    public function test_rejects_failed_run_that_reached_its_credit_cap(): void
+    {
+        $execution = $this->makeExecution(CrewExecutionStatus::Failed, [
+            'max_credits_per_run' => 100,
+            'total_cost_credits' => 100,
+        ]);
+        $failed = $this->makeTask($execution, CrewTaskStatus::Failed, 0, ['output' => ['result' => 'partial']]);
+        Bus::fake();
+
+        $this->assertFalse(ResumeFailedCrewExecutionAction::canResume($execution));
+        $this->expectException(InvalidCrewExecutionStateException::class);
+
+        try {
+            app(ResumeFailedCrewExecutionAction::class)->execute($execution);
+        } finally {
+            $this->assertSame(CrewExecutionStatus::Failed, $execution->fresh()?->status);
+            $this->assertSame(CrewTaskStatus::Failed, $this->reload($failed)->status);
+            Bus::assertNothingDispatched();
+        }
+    }
+
+    /** @param  array<string, mixed>  $attributes */
+    private function makeExecution(CrewExecutionStatus $status, array $attributes = []): CrewExecution
+    {
+        $this->agent = Agent::factory()->for($this->team)->create();
+        $crew = Crew::factory()->for($this->team)->create([
+            'coordinator_agent_id' => $this->agent->id,
+            'qa_agent_id' => $this->agent->id,
+        ]);
+
+        $execution = CrewExecution::create([
+            'team_id' => $this->team->id,
+            'crew_id' => $crew->id,
+            'goal' => 'Resume the failed work',
+            'status' => $status,
+            'config_snapshot' => ['process_type' => CrewProcessType::Sequential->value],
+            'total_cost_credits' => 0,
+            'coordinator_iterations' => 0,
+            'delegation_depth' => 0,
+        ]);
+
+        if ($attributes !== []) {
+            $execution->forceFill($attributes)->save();
+        }
+
+        return $execution;
+    }
+
+    /** @param  array<string, mixed>  $attributes */
+    private function makeTask(CrewExecution $execution, CrewTaskStatus $status, int $sortOrder, array $attributes = []): CrewTaskExecution
+    {
+        $task = CrewTaskExecution::create([
+            'crew_execution_id' => $execution->id,
+            'agent_id' => $this->agent?->id,
+            'title' => "Task {$sortOrder}",
+            'description' => 'Do part of the work',
+            'status' => $status,
+            'input_context' => [],
+            'depends_on' => [],
+            'attempt_number' => 1,
+            'max_attempts' => 3,
+            'sort_order' => $sortOrder,
+        ]);
+
+        if ($attributes !== []) {
+            $task->forceFill($attributes)->save();
+        }
+
+        return $task;
+    }
+
+    private function reload(CrewTaskExecution $task): CrewTaskExecution
+    {
+        return CrewTaskExecution::query()->findOrFail($task->id);
+    }
+}
