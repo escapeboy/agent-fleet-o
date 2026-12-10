@@ -142,8 +142,8 @@ class AgentToolApprovalYamlSerializerTest extends TestCase
         $this->assertParseFails($this->doc("  - tool: a\n    mode: yolo\n"), 'tools[0].mode');
         $this->assertParseFails($this->doc("  - tool: a\n    timeout_minutes: '20'\n"), 'tools[0].timeout_minutes');
         $this->assertParseFails($this->doc("  - tool: a\n    timeout_minutes: 5000\n"), 'tools[0].timeout_minutes');
-        $this->assertParseFails($this->doc("  - tool: a\n    conditions:\n      - { arg: x, op: approx, value: 1 }\n"), 'tools[0].conditions.0.op');
-        $this->assertParseFails($this->doc("  - tool: a\n    conditions:\n      - { arg: x, op: gt }\n"), 'tools[0].conditions.0.value');
+        $this->assertParseFails($this->doc("  - tool: a\n    conditions:\n      - { arg: x, op: approx, value: 1 }\n"), 'tools[0].conditions[0].op');
+        $this->assertParseFails($this->doc("  - tool: a\n    conditions:\n      - { arg: x, op: gt }\n"), 'tools[0].conditions[0].value');
         $this->assertParseFails($this->doc("  - tool: a\n    conditions:\n      - { arg: x, op: matches, value: '/[unclosed/' }\n"), 'not a valid regex');
         $this->assertParseFails($this->doc("  - tool: a\n  - tool: a\n"), 'more than once');
         $this->assertParseFails("tools: [\n", 'Invalid YAML');
@@ -155,5 +155,20 @@ class AgentToolApprovalYamlSerializerTest extends TestCase
         $rules = str_repeat("      - { arg: x, op: gt, value: 1 }\n", 21);
 
         $this->assertParseFails($this->doc("  - tool: a\n    conditions:\n".$rules), 'tools[0].conditions');
+    }
+
+    public function test_parse_rejects_alias_expansion_bomb_before_validating(): void
+    {
+        // Nine levels of ten aliases each: a few hundred bytes that expand to 10^9 values.
+        $levels = "          l0: &l0 [x, x, x, x, x, x, x, x, x, x]\n";
+        foreach (range(1, 8) as $level) {
+            $ref = '*l'.($level - 1);
+            $levels .= "          l{$level}: &l{$level} [".implode(', ', array_fill(0, 10, $ref))."]\n";
+        }
+
+        $this->assertParseFails(
+            $this->doc("  - tool: a\n    conditions:\n      - arg: x\n        op: eq\n        value:\n".$levels),
+            'too many values',
+        );
     }
 }

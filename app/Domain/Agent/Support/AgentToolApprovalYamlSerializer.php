@@ -29,6 +29,15 @@ final class AgentToolApprovalYamlSerializer
 
     public const ERROR_KEY = 'toolApprovalYamlImport';
 
+    /**
+     * Upper bound on the number of values in a parsed document. YAML aliases
+     * (*ref) reuse an anchored node without copying it, so a 64 KB document can
+     * expand to billions of values once anything walks it (the validator
+     * rebuilds every nested array). Counting stops at the budget, so the check
+     * itself stays cheap.
+     */
+    public const MAX_NODES = 20000;
+
     private const OPS = ['gt', 'gte', 'lt', 'lte', 'eq', 'neq', 'contains', 'matches', 'domain_not_in'];
 
     private const TRANSFORMS = ['length', 'lower', 'upper', 'abs', 'int', 'float'];
@@ -91,6 +100,8 @@ final class AgentToolApprovalYamlSerializer
         } catch (ParseException $e) {
             $this->fail('Invalid YAML: '.$e->getMessage());
         }
+
+        $this->assertWithinNodeBudget($doc);
 
         if (! is_array($doc) || ($doc !== [] && array_is_list($doc))) {
             $this->fail('The YAML document must be a mapping with apiVersion, kind, metadata and tools.');
@@ -170,7 +181,9 @@ final class AgentToolApprovalYamlSerializer
             if ($validator->fails()) {
                 $errors = $validator->errors();
                 $key = (string) ($errors->keys()[0] ?? 'tool');
-                $this->fail('Invalid value for '.$prefix.'.'.$key.': '.$errors->first($key));
+                // conditions.0.op -> conditions[0].op, matching the other error paths.
+                $path = (string) preg_replace('/\.(\d+)(?=\.|$)/', '[$1]', $key);
+                $this->fail('Invalid value for '.$prefix.'.'.$path.': '.$errors->first($key));
             }
 
             /** @var string $slug */
@@ -207,6 +220,30 @@ final class AgentToolApprovalYamlSerializer
         }
 
         return $result;
+    }
+
+    /**
+     * Rejects documents whose values (counting each alias use again) exceed
+     * MAX_NODES. Walks iteratively and stops at the budget.
+     */
+    private function assertWithinNodeBudget(mixed $doc): void
+    {
+        $budget = self::MAX_NODES;
+        $stack = [$doc];
+        while ($stack !== []) {
+            $node = array_pop($stack);
+            if (! is_array($node)) {
+                continue;
+            }
+            foreach ($node as $child) {
+                if (--$budget < 0) {
+                    $this->fail('The YAML document has too many values (max '.self::MAX_NODES.'; each use of an alias counts again).');
+                }
+                if (is_array($child)) {
+                    $stack[] = $child;
+                }
+            }
+        }
     }
 
     /**
