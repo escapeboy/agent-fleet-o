@@ -29,6 +29,7 @@ class NotificationPreferencesService
             'member.budget.warning' => ['in_app', 'mail', 'push'],
             'crew.execution.completed' => ['in_app'],
             'usage.alert' => ['in_app', 'mail'],
+            'provider_key.rejected' => ['in_app', 'mail'],
             'weekly.digest' => ['mail'],
             'system.deploy' => ['in_app', 'mail'],
         ];
@@ -56,6 +57,7 @@ class NotificationPreferencesService
             'member.budget.warning' => ['in_app', 'mail', 'push'],
             'crew.execution.completed' => ['in_app', 'mail', 'push'],
             'usage.alert' => ['in_app', 'mail'],
+            'provider_key.rejected' => ['in_app', 'mail'],
             'weekly.digest' => ['mail'],
             'system.deploy' => ['in_app', 'mail'],
         ];

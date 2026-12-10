@@ -145,6 +145,26 @@ class AgentSessionPagesTest extends TestCase
             ->where('parent_session_id', $session->id)->count());
     }
 
+    public function test_detail_page_downloads_session_export(): void
+    {
+        $session = $this->makeSession($this->team);
+        $this->appendNotes($session, 2);
+
+        $component = Livewire::test(AgentSessionDetailPage::class, ['agentSession' => $session->id])
+            ->assertSee('Download JSON')
+            ->call('downloadExport');
+
+        $download = $component->effects['download'] ?? null;
+        $this->assertIsArray($download);
+        $this->assertStringStartsWith('agent-session-', $download['name']);
+        $this->assertStringEndsWith('.json', $download['name']);
+
+        $decoded = json_decode((string) base64_decode($download['content']), true);
+        $this->assertIsArray($decoded);
+        $this->assertSame($session->id, $decoded['session']['id']);
+        $this->assertSame([1, 2], array_column($decoded['events'], 'seq'));
+    }
+
     private function appendNotes(AgentSession $session, int $count): void
     {
         $append = app(AppendSessionEventAction::class);

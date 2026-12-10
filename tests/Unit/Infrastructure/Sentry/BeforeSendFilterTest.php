@@ -5,6 +5,7 @@ namespace Tests\Unit\Infrastructure\Sentry;
 use App\Infrastructure\AI\Exceptions\LocalAgentErrorResultException;
 use App\Infrastructure\AI\Exceptions\LocalAgentModelUnavailableException;
 use App\Infrastructure\AI\Exceptions\LocalAgentRateLimitException;
+use App\Infrastructure\AI\Exceptions\ProviderKeyRejectedException;
 use App\Infrastructure\Sentry\BeforeSendFilter;
 use Illuminate\Database\QueryException;
 use PDOException;
@@ -196,5 +197,19 @@ class BeforeSendFilterTest extends TestCase
         $event = Event::createEvent();
 
         $this->assertSame($event, BeforeSendFilter::filter($event, null));
+    }
+
+    public function test_drops_provider_key_rejected_exception(): void
+    {
+        [$event, $hint] = $this->eventFor(new ProviderKeyRejectedException('openai', new RuntimeException('Incorrect API key provided')));
+
+        $this->assertNull(BeforeSendFilter::filter($event, $hint));
+    }
+
+    public function test_keeps_unrelated_runtime_exception_with_401_message(): void
+    {
+        [$event, $hint] = $this->eventFor(new RuntimeException('Upstream answered status code 401'));
+
+        $this->assertNotNull(BeforeSendFilter::filter($event, $hint));
     }
 }
