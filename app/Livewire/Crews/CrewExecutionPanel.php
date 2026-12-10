@@ -4,6 +4,7 @@ namespace App\Livewire\Crews;
 
 use App\Domain\Crew\Actions\PauseCrewExecutionAction;
 use App\Domain\Crew\Actions\ResumeCrewExecutionAction;
+use App\Domain\Crew\Actions\ResumeFailedCrewExecutionAction;
 use App\Domain\Crew\Enums\CrewExecutionStatus;
 use App\Domain\Crew\Enums\CrewTaskStatus;
 use App\Domain\Crew\Exceptions\InvalidCrewExecutionStateException;
@@ -41,6 +42,13 @@ class CrewExecutionPanel extends Component
     }
 
     public function resumeExecution(ResumeCrewExecutionAction $action): void
+    {
+        Gate::authorize('edit-content');
+
+        $this->transitionExecution($action->execute(...));
+    }
+
+    public function resumeFailedExecution(ResumeFailedCrewExecutionAction $action): void
     {
         Gate::authorize('edit-content');
 
@@ -91,6 +99,8 @@ class CrewExecutionPanel extends Component
 
         $chatMessages = $execution->chatMessages ?? collect();
         $isChatRoom = ($execution->config_snapshot['process_type'] ?? '') === 'chat_room';
+        $canResumeFailed = $execution->getAttribute('status') === CrewExecutionStatus::Failed
+            && ! in_array($execution->getAttribute('config_snapshot')['process_type'] ?? '', ['chat_room', 'fanout'], true);
 
         return view('livewire.crews.crew-execution-panel', [
             'execution' => $execution,
@@ -101,6 +111,7 @@ class CrewExecutionPanel extends Component
             'failedCount' => $tasks->filter(fn ($t) => $t->status === CrewTaskStatus::QaFailed || $t->status === CrewTaskStatus::Failed)->count(),
             'chatMessages' => $chatMessages,
             'isChatRoom' => $isChatRoom,
+            'canResumeFailed' => $canResumeFailed,
         ]);
     }
 }
