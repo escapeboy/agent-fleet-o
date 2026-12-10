@@ -38,6 +38,10 @@
         </div>
 
         <div class="flex items-center gap-2">
+            <button wire:click="downloadExport"
+                class="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
+                Download JSON
+            </button>
             {{-- Fork stays available on terminal sessions: branching a finished
                  run is the most common reason to fork. --}}
             @if($replay->totalEvents > 0)
