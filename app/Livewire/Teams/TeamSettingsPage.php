@@ -12,6 +12,7 @@ use App\Domain\Telegram\Actions\RegisterTelegramBotAction;
 use App\Domain\Telegram\Models\TelegramBot;
 use App\Infrastructure\AI\Services\LocalLlmUrlValidator;
 use App\Infrastructure\AI\Services\ManagedModelDiscovery;
+use App\Infrastructure\AI\Services\ProviderKeyVerifier;
 use App\Infrastructure\AI\Services\ProviderResolver;
 use App\Infrastructure\Auth\SanctumTokenIssuer;
 use App\Infrastructure\Telemetry\TenantTracerProviderFactory;
@@ -762,6 +763,14 @@ class TeamSettingsPage extends Component
             'credApiKey' => 'required|string|min:10',
         ]);
 
+        $result = app(ProviderKeyVerifier::class)->verify($this->credProvider, $this->credApiKey);
+
+        if ($result['status'] === ProviderKeyVerifier::STATUS_INVALID) {
+            $this->addError('credApiKey', $result['message']);
+
+            return;
+        }
+
         $team = auth()->user()->currentTeam;
 
         TeamProviderCredential::updateOrCreate(
@@ -771,7 +780,11 @@ class TeamSettingsPage extends Component
 
         $this->credApiKey = '';
 
-        session()->flash('message', 'Provider credential saved.');
+        $providerLabel = static::PROVIDER_LABELS[$this->credProvider] ?? ucfirst($this->credProvider);
+
+        session()->flash('message', $result['status'] === ProviderKeyVerifier::STATUS_VALID
+            ? 'Provider credential saved and verified.'
+            : "Provider credential saved, but we could not reach {$providerLabel} to check it. It will be used on the next run.");
     }
 
     public function removeProviderCredential(string $id): void

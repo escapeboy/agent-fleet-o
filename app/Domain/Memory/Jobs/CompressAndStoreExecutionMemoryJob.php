@@ -2,6 +2,7 @@
 
 namespace App\Domain\Memory\Jobs;
 
+use App\Domain\Agent\Models\Agent;
 use App\Domain\Agent\Models\AgentExecution;
 use App\Domain\Memory\Actions\RetrieveRelevantMemoriesAction;
 use App\Domain\Memory\Actions\StoreMemoryAction;
@@ -23,6 +24,9 @@ class CompressAndStoreExecutionMemoryJob implements ShouldQueue
     public int $tries = 2;
 
     public int $timeout = 120;
+
+    /** Max length of raw (uncompressed) output stored as memory. */
+    public const MAX_RAW_MEMORY_CHARS = 4000;
 
     public function __construct(
         public readonly string $executionId,
@@ -55,28 +59,43 @@ class CompressAndStoreExecutionMemoryJob implements ShouldQueue
         $rawContent = is_string($output) ? $output : json_encode($output);
 
         $team = $execution->team_id ? Team::withoutGlobalScopes()->find($execution->team_id) : null;
-        $resolved = $resolver->resolve(team: $team);
+        $agent = $execution->agent_id ? Agent::withoutGlobalScopes()->find($execution->agent_id) : null;
 
-        try {
-            $response = $gateway->complete(new AiRequestDTO(
-                provider: $resolved['provider'],
-                model: $resolved['model'],
-                systemPrompt: 'You are a memory compression assistant. Respond only with the compressed summary, no preamble.',
-                userPrompt: "Summarize the key facts, decisions, and outcomes from this agent execution in 3-5 sentences for future memory retrieval.\n\n".$rawContent,
-                maxTokens: 512,
-                teamId: $execution->team_id,
-                userId: Team::ownerIdFor($execution->team_id),
-                purpose: 'memory.compress',
-            ));
+        $compressed = null;
 
-            $compressed = trim($response->content);
-        } catch (\Throwable $e) {
-            Log::warning('CompressAndStoreExecutionMemoryJob: compression failed, using raw output', [
-                'execution_id' => $this->executionId,
-                'error' => $e->getMessage(),
-            ]);
-            $compressed = $rawContent;
+        // Local CLI / bridge agents must not summarise through the platform key:
+        // check the agent's own provider first, since the resolver may reroute it to a cloud provider.
+        if (! $this->isLocalProvider($agent?->provider)) {
+            try {
+                // Inside the try: resolving with the agent can throw (e.g. DataClassificationException
+                // for confidential agents without a local provider); fall back to raw output then.
+                $resolved = $resolver->resolve(agent: $agent, team: $team);
+
+                if (! $this->isLocalProvider($resolved['provider'])) {
+                    $response = $gateway->complete(new AiRequestDTO(
+                        provider: $resolved['provider'],
+                        model: $resolved['model'],
+                        systemPrompt: 'You are a memory compression assistant. Respond only with the compressed summary, no preamble.',
+                        userPrompt: "Summarize the key facts, decisions, and outcomes from this agent execution in 3-5 sentences for future memory retrieval.\n\n".$rawContent,
+                        maxTokens: 512,
+                        teamId: $execution->team_id,
+                        userId: Team::ownerIdFor($execution->team_id),
+                        agentId: $execution->agent_id,
+                        purpose: 'memory.compress',
+                    ));
+
+                    $compressed = trim($response->content);
+                }
+            } catch (\Throwable $e) {
+                Log::warning('CompressAndStoreExecutionMemoryJob: compression failed, using raw output', [
+                    'execution_id' => $this->executionId,
+                    'error' => $e->getMessage(),
+                ]);
+            }
         }
+
+        $wasCompressed = $compressed !== null;
+        $compressed ??= mb_substr($rawContent, 0, self::MAX_RAW_MEMORY_CHARS);
 
         if (empty($compressed)) {
             return;
@@ -111,9 +130,24 @@ class CompressAndStoreExecutionMemoryJob implements ShouldQueue
             sourceId: $execution->id,
             metadata: [
                 'auto_captured' => true,
-                'compressed' => true,
+                'compressed' => $wasCompressed,
                 'execution_id' => $execution->id,
             ],
         );
+    }
+
+    /**
+     * True for CLI agents (config llm_providers.{provider}.local), the generic 'local' alias
+     * and the bridge agent.
+     * Self-hosted HTTP providers (http_local) are not local here: they summarise with their own endpoint.
+     */
+    private function isLocalProvider(?string $provider): bool
+    {
+        if ($provider === null || $provider === '') {
+            return false;
+        }
+
+        return in_array($provider, ['local', 'bridge_agent'], true)
+            || (bool) config("llm_providers.{$provider}.local");
     }
 }
