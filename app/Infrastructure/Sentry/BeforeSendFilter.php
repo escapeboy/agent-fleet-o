@@ -6,6 +6,7 @@ use App\Domain\Shared\Exceptions\AiAccessUnavailableException;
 use App\Infrastructure\AI\Exceptions\LocalAgentErrorResultException;
 use App\Infrastructure\AI\Exceptions\LocalAgentModelUnavailableException;
 use App\Infrastructure\AI\Exceptions\LocalAgentRateLimitException;
+use App\Infrastructure\AI\Exceptions\ProviderKeyRejectedException;
 use App\Mcp\ErrorClassifier;
 use ErrorException;
 use Illuminate\Database\QueryException;
@@ -139,6 +140,13 @@ final class BeforeSendFilter
         // visible: HealthController pings Redis and flips /api/v1/health to
         // 503 `degraded`.
         if ($e instanceof ServerException && $e->getErrorType() === 'LOADING') {
+            return null;
+        }
+
+        // The provider rejected the team's own (BYOK) key with a 401. A team key
+        // setup problem: the key is marked rejected and the team's owners/admins
+        // are alerted in-app and by email. Not a FleetQ defect.
+        if ($e instanceof ProviderKeyRejectedException) {
             return null;
         }
 
