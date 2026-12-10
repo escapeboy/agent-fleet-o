@@ -3,6 +3,7 @@
 namespace App\Livewire\AgentSessions;
 
 use App\Domain\AgentSession\Actions\CancelAgentSessionAction;
+use App\Domain\AgentSession\Actions\ExportAgentSessionAction;
 use App\Domain\AgentSession\Actions\ForkAgentSessionAction;
 use App\Domain\AgentSession\Actions\ReplayAgentSessionAction;
 use App\Domain\AgentSession\Actions\WakeAgentSessionAction;
@@ -10,6 +11,7 @@ use App\Domain\AgentSession\Models\AgentSession;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Attributes\Computed;
 use Livewire\Component;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * @property-read AgentSession $session Resolved by the #[Computed] session() method
@@ -52,6 +54,24 @@ class AgentSessionDetailPage extends Component
 
         unset($this->session);
         session()->flash('message', 'Session woken — recent context rehydrated.');
+    }
+
+    /**
+     * Read-only JSON export of the session for review and incident
+     * investigation. The computed session() goes through TeamScope, so a
+     * session outside the current team 404s.
+     */
+    public function downloadExport(): StreamedResponse
+    {
+        $session = $this->session;
+        $json = json_encode(
+            app(ExportAgentSessionAction::class)->execute($session),
+            JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR,
+        );
+
+        return response()->streamDownload(function () use ($json): void {
+            echo $json;
+        }, "agent-session-{$session->id}.json", ['Content-Type' => 'application/json']);
     }
 
     public function openForkModal(): void
