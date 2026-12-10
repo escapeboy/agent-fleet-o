@@ -14,9 +14,12 @@ use App\Http\Middleware\SetCurrentTeam;
 use App\Http\Middleware\SetPostgresRlsContext;
 use App\Infrastructure\AI\Exceptions\BridgeNotConnectedException;
 use App\Infrastructure\AI\Exceptions\VpsLocalAgentException;
+use App\Mcp\ErrorClassifier;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
+use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -114,6 +117,21 @@ $app = Application::configure(basePath: dirname(__DIR__))
         // Force JSON responses for all API routes
         $exceptions->shouldRenderJsonWhen(function (Request $request, Throwable $e) {
             return $request->is('api/*') || $request->is('v1/*') || $request->expectsJson();
+        });
+
+        // A malformed or empty UUID reaching Postgres (22P02 "type uuid") is client
+        // input, not a server fault: answer 404 instead of 500. Registered before
+        // the generic envelope so that callback (or the framework's 404 page for
+        // web requests) renders the re-thrown NotFoundHttpException.
+        $exceptions->render(function (QueryException $e, Request $request) {
+            if (! app(ErrorClassifier::class)->isMalformedUuidError($e)) {
+                return null;
+            }
+
+            return app(ExceptionHandler::class)->render(
+                $request,
+                new NotFoundHttpException('The requested resource was not found.', $e),
+            );
         });
 
         // Consistent error envelope for API responses

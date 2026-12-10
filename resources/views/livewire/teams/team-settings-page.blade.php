@@ -51,8 +51,13 @@
                         <div>
                             <span class="text-sm font-medium text-gray-900">{{ ($providerLabels[$cred->provider] ?? null) ?: ucfirst($cred->provider) }}</span>
                             <span class="ml-2 text-xs text-gray-500">Key configured</span>
-                            @if($cred->is_active)
+                            @if($cred->rejected_at)
+                                <span class="ml-2 inline-flex rounded-full bg-red-100 px-2 py-0.5 text-xs text-red-700">Rejected</span>
+                            @elseif($cred->is_active)
                                 <span class="ml-2 inline-flex rounded-full bg-green-100 px-2 py-0.5 text-xs text-green-700">Active</span>
+                            @endif
+                            @if($cred->rejected_at && $cred->rejected_reason)
+                                <p class="mt-0.5 text-xs text-red-600">{{ $cred->rejected_reason }}</p>
                             @endif
                         </div>
                         <button

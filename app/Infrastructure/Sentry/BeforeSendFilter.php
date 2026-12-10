@@ -6,6 +6,8 @@ use App\Domain\Shared\Exceptions\AiAccessUnavailableException;
 use App\Infrastructure\AI\Exceptions\LocalAgentErrorResultException;
 use App\Infrastructure\AI\Exceptions\LocalAgentModelUnavailableException;
 use App\Infrastructure\AI\Exceptions\LocalAgentRateLimitException;
+use App\Infrastructure\AI\Exceptions\ProviderKeyRejectedException;
+use App\Mcp\ErrorClassifier;
 use ErrorException;
 use Illuminate\Database\QueryException;
 use Illuminate\Queue\MaxAttemptsExceededException;
@@ -84,6 +86,15 @@ final class BeforeSendFilter
             return null;
         }
 
+        // Malformed or empty IDs in URLs are client input, rendered as 404 by
+        // bootstrap/app.php. Queue or console occurrences (no request context)
+        // still report because they point at a code defect.
+        if ($e instanceof QueryException
+            && $event->getRequest() !== []
+            && app(ErrorClassifier::class)->isMalformedUuidError($e)) {
+            return null;
+        }
+
         // Redis unreachable at CONNECT time — the same container-restart race as
         // 08006 above, for the other datastore (deploy --force-recreate, redis
         // recreate, DNS not yet resolving). Bursty, not chronic: the 100 most
@@ -129,6 +140,13 @@ final class BeforeSendFilter
         // visible: HealthController pings Redis and flips /api/v1/health to
         // 503 `degraded`.
         if ($e instanceof ServerException && $e->getErrorType() === 'LOADING') {
+            return null;
+        }
+
+        // The provider rejected the team's own (BYOK) key with a 401. A team key
+        // setup problem: the key is marked rejected and the team's owners/admins
+        // are alerted in-app and by email. Not a FleetQ defect.
+        if ($e instanceof ProviderKeyRejectedException) {
             return null;
         }
 

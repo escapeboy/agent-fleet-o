@@ -3,6 +3,7 @@
 namespace App\Infrastructure\AI\Gateways;
 
 use App\Domain\Budget\Services\CostCalculator;
+use App\Domain\Shared\Actions\MarkProviderCredentialRejectedAction;
 use App\Domain\Shared\Exceptions\AiAccessUnavailableException;
 use App\Domain\Shared\Models\Team;
 use App\Domain\Shared\Models\TeamProviderCredential;
@@ -15,10 +16,12 @@ use App\Infrastructure\AI\DTOs\AiRequestDTO;
 use App\Infrastructure\AI\DTOs\AiResponseDTO;
 use App\Infrastructure\AI\DTOs\AiUsageDTO;
 use App\Infrastructure\AI\Enums\ReasoningEffort;
+use App\Infrastructure\AI\Exceptions\ProviderKeyRejectedException;
 use App\Infrastructure\AI\Services\UsageNormalizer;
 use App\Infrastructure\Encryption\CredentialEncryption;
 use App\Infrastructure\Telemetry\TracerProvider as FleetTracerProvider;
 use Closure;
+use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 use OpenTelemetry\API\Trace\SpanKind;
@@ -93,6 +96,7 @@ class PrismAiGateway implements AiGatewayInterface
 
             return $response;
         } catch (\Throwable $e) {
+            $e = $this->translateRejectedKey($request, $e);
             $span->recordException($e);
             $span->setStatus(StatusCode::STATUS_ERROR, $e->getMessage());
             throw $e;
@@ -151,6 +155,7 @@ class PrismAiGateway implements AiGatewayInterface
 
             return $response;
         } catch (\Throwable $e) {
+            $e = $this->translateRejectedKey($request, $e);
             $span->recordException($e);
             $span->setStatus(StatusCode::STATUS_ERROR, $e->getMessage());
             throw $e;
@@ -158,6 +163,69 @@ class PrismAiGateway implements AiGatewayInterface
             $scope->detach();
             $span->end();
         }
+    }
+
+    /**
+     * A 401 on the team's own anthropic/openai/google key: mark the key rejected,
+     * alert the team once and throw a specific exception. Anything else (platform
+     * key, request override, other providers, non-auth errors) is returned as is.
+     * Errors while marking/notifying are logged and the original error is kept.
+     */
+    private function translateRejectedKey(AiRequestDTO $request, \Throwable $e): \Throwable
+    {
+        if ($e instanceof ProviderKeyRejectedException) {
+            return $e;
+        }
+
+        $source = app()->bound('ai.byok_source') ? app('ai.byok_source') : null;
+        $credentialId = app()->bound('ai.byok_credential_id') ? app('ai.byok_credential_id') : null;
+
+        if ($source !== 'team'
+            || ! is_string($credentialId) || $credentialId === ''
+            || ! in_array($request->provider, ['anthropic', 'openai', 'google'], true)
+            || ! $this->isUnauthorized($e)) {
+            return $e;
+        }
+
+        try {
+            app(MarkProviderCredentialRejectedAction::class)->execute($credentialId, $request->provider);
+        } catch (\Throwable $markError) {
+            Log::warning('PrismAiGateway: failed to mark provider key rejected', [
+                'credential_id' => $credentialId,
+                'provider' => $request->provider,
+                'error' => $markError->getMessage(),
+            ]);
+
+            return $e;
+        }
+
+        return new ProviderKeyRejectedException($request->provider, $e);
+    }
+
+    private function isUnauthorized(\Throwable $e): bool
+    {
+        for ($current = $e; $current !== null; $current = $current->getPrevious()) {
+            $status = match (true) {
+                $current instanceof RequestException => $current->response->status(),
+                $current instanceof PrismException => $current->getCode(),
+                default => 0,
+            };
+
+            if ($status === 401) {
+                return true;
+            }
+        }
+
+        // Same patterns as FallbackAiGateway::isAuthError.
+        $msg = $e->getMessage();
+
+        return str_contains($msg, 'authentication_error')
+            || str_contains($msg, 'x-api-key header is required')
+            || str_contains($msg, 'Incorrect API key')
+            || str_contains($msg, 'Invalid API Key')
+            || str_contains($msg, 'API key not valid')
+            || (str_contains($msg, '[401]') && str_contains($msg, 'Anthropic'))
+            || str_contains($msg, 'status code 401');
     }
 
     public function estimateCost(AiRequestDTO $request): int
@@ -672,6 +740,10 @@ class PrismAiGateway implements AiGatewayInterface
      */
     private function applyTeamCredentials(AiRequestDTO $request): void
     {
+        // Only the team-key branch below sets a credential id; reset it so an id
+        // bound by an earlier Horizon job never leaks into this call.
+        app()->instance('ai.byok_credential_id', null);
+
         if (in_array($request->provider, ['ollama', 'openai_compatible', 'litellm_proxy', 'custom_endpoint'], true)) {
             app()->instance('ai.byok_source', null);
 
@@ -723,6 +795,7 @@ class PrismAiGateway implements AiGatewayInterface
 
             config([$configKey => $credential->credentials['api_key']]);
             app()->instance('ai.byok_source', 'team');
+            app()->instance('ai.byok_credential_id', $credential->id);
 
             return;
         }

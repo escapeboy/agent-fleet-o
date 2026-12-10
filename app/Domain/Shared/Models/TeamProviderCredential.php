@@ -17,6 +17,8 @@ class TeamProviderCredential extends Model
         'name',
         'credentials',
         'is_active',
+        'rejected_at',
+        'rejected_reason',
     ];
 
     protected function casts(): array
@@ -24,7 +26,25 @@ class TeamProviderCredential extends Model
         return [
             'credentials' => TeamEncryptedArray::class,
             'is_active' => 'boolean',
+            'rejected_at' => 'datetime',
         ];
+    }
+
+    protected static function booted(): void
+    {
+        // A new key replaces the one the provider rejected: clear the mark on
+        // every save path (Team Settings, API, MCP and assistant BYOK tools).
+        static::saving(function (self $credential) {
+            if ($credential->isDirty('credentials') && ! $credential->isDirty('rejected_at')) {
+                $credential->rejected_at = null;
+                $credential->rejected_reason = null;
+            }
+        });
+    }
+
+    public function isRejected(): bool
+    {
+        return $this->rejected_at !== null;
     }
 
     protected $hidden = [
