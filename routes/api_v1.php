@@ -21,6 +21,7 @@ use App\Http\Controllers\Api\V1\ChatbotInstanceController;
 use App\Http\Controllers\Api\V1\ComplianceReportController;
 use App\Http\Controllers\Api\V1\CredentialController;
 use App\Http\Controllers\Api\V1\CrewController;
+use App\Http\Controllers\Api\V1\CrewTaskQueueController;
 use App\Http\Controllers\Api\V1\DashboardController;
 use App\Http\Controllers\Api\V1\EmailTemplateController;
 use App\Http\Controllers\Api\V1\EmailThemeController;
@@ -248,6 +249,7 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
     Route::get('/crews/{crew}/cost-estimate', [CrewController::class, 'costEstimate']);
     Route::get('/crews/{crew}/executions', [CrewController::class, 'executions']);
     Route::get('/crews/{crew}/executions/{execution}', [CrewController::class, 'showExecution']);
+    Route::get('/crew-tasks', [CrewTaskQueueController::class, 'index']);
 
     // Artifacts
     Route::get('/artifacts', [ArtifactController::class, 'index']);
