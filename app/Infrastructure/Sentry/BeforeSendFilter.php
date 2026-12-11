@@ -2,6 +2,7 @@
 
 namespace App\Infrastructure\Sentry;
 
+use App\Domain\Shared\Actions\MarkEmailUndeliverableAction;
 use App\Domain\Shared\Exceptions\AiAccessUnavailableException;
 use App\Infrastructure\AI\Exceptions\LocalAgentErrorResultException;
 use App\Infrastructure\AI\Exceptions\LocalAgentModelUnavailableException;
@@ -147,6 +148,15 @@ final class BeforeSendFilter
         // setup problem: the key is marked rejected and the team's owners/admins
         // are alerted in-app and by email. Not a FleetQ defect.
         if ($e instanceof ProviderKeyRejectedException) {
+            return null;
+        }
+
+        // The mail server permanently rejected a recipient address (SMTP
+        // 550/551/553, 5.1.x / user unknown). Notifications already flag the
+        // user in TeamAwareMailChannel; this is the backstop for mailables sent
+        // outside notifications (Mail::to). A bad address, not a FleetQ defect.
+        // Temporary 4xx failures still report.
+        if (MarkEmailUndeliverableAction::isPermanentRecipientRejection($e)) {
             return null;
         }
 
