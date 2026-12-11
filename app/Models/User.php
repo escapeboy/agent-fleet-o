@@ -7,6 +7,8 @@ use App\Domain\Shared\Models\Team;
 use App\Domain\Shared\Models\TermsAcceptance;
 use App\Domain\Shared\Models\UserSocialAccount;
 use App\Domain\Shared\Services\NotificationPreferencesService;
+use Illuminate\Auth\Notifications\ResetPassword;
+use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -59,7 +61,40 @@ class User extends Authenticatable implements OAuthenticatable
             'changelog_seen_at' => 'datetime',
             'terms_version' => 'integer',
             'terms_accepted_at' => 'datetime',
+            'email_undeliverable_at' => 'datetime',
         ];
+    }
+
+    protected static function booted(): void
+    {
+        // A new address gets a fresh chance: clear the undeliverable flag.
+        static::saving(function (User $user) {
+            if ($user->isDirty('email')) {
+                $user->email_undeliverable_at = null;
+                $user->email_undeliverable_reason = null;
+            }
+        });
+    }
+
+    public function hasUndeliverableEmail(): bool
+    {
+        return $this->email_undeliverable_at !== null;
+    }
+
+    /**
+     * Mail route for notifications. Null while the address is flagged as
+     * undeliverable, except for password reset and email verification so a
+     * flag can never lock the user out of their account.
+     */
+    public function routeNotificationForMail(mixed $notification = null): ?string
+    {
+        if ($this->hasUndeliverableEmail()
+            && ! $notification instanceof ResetPassword
+            && ! $notification instanceof VerifyEmail) {
+            return null;
+        }
+
+        return $this->email;
     }
 
     public function getPreferences(): array
@@ -72,6 +107,10 @@ class User extends Authenticatable implements OAuthenticatable
 
     public function prefersChannel(string $type, string $channel): bool
     {
+        if ($channel === 'mail' && $this->hasUndeliverableEmail()) {
+            return false;
+        }
+
         return in_array($channel, $this->getPreferences()[$type] ?? []);
     }
 

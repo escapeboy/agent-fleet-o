@@ -179,6 +179,11 @@
                 @endauth
             @endselfhosted
 
+            {{-- Undeliverable email banner — the mail server rejects the user's address --}}
+            @auth
+                <x-email-undeliverable-banner />
+            @endauth
+
             {{-- Page Content --}}
             <main id="main-content" tabindex="-1" data-theme-scope class="flex-1 overflow-y-auto p-4 focus:outline-none lg:p-6">
                 <x-page-help />

@@ -16,6 +16,7 @@ use Predis\Response\ServerException;
 use RuntimeException;
 use Sentry\Event;
 use Sentry\EventHint;
+use Symfony\Component\Mailer\Exception\UnexpectedResponseException;
 use Tests\TestCase;
 
 class BeforeSendFilterTest extends TestCase
@@ -204,6 +205,20 @@ class BeforeSendFilterTest extends TestCase
         [$event, $hint] = $this->eventFor(new ProviderKeyRejectedException('openai', new RuntimeException('Incorrect API key provided')));
 
         $this->assertNull(BeforeSendFilter::filter($event, $hint));
+    }
+
+    public function test_drops_permanent_smtp_recipient_rejection(): void
+    {
+        [$event, $hint] = $this->eventFor(new UnexpectedResponseException('Expected response code "250" but got code "550", with message "550 5.1.1 User unknown".', 550));
+
+        $this->assertNull(BeforeSendFilter::filter($event, $hint));
+    }
+
+    public function test_keeps_temporary_smtp_failure(): void
+    {
+        [$event, $hint] = $this->eventFor(new UnexpectedResponseException('Expected response code "250" but got code "451", with message "451 4.3.0 Try again later".', 451));
+
+        $this->assertNotNull(BeforeSendFilter::filter($event, $hint));
     }
 
     public function test_keeps_unrelated_runtime_exception_with_401_message(): void
