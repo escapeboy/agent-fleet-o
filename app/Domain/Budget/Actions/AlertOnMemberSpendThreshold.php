@@ -4,6 +4,7 @@ namespace App\Domain\Budget\Actions;
 
 use App\Domain\Budget\Services\MemberSpendLimit;
 use App\Domain\Shared\Services\NotificationService;
+use App\Domain\Webhook\Listeners\SendWebhookOnBudgetWarning;
 use App\Models\GlobalSetting;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
@@ -57,6 +58,17 @@ class AlertOnMemberSpendThreshold
         $memberName = $member !== null ? (string) $member->name : $userId;
         $pctRounded = (int) round($pctUsed);
         $url = '/team';
+        $resetsAt = now()->startOfMonth()->addMonth()->toIso8601String();
+
+        app(SendWebhookOnBudgetWarning::class)->send($teamId, 'member', [
+            'user_id' => $userId,
+            'pct_used' => round($pctUsed, 1),
+            'spent' => $spent,
+            'cap' => $cap,
+            'threshold_pct' => $threshold,
+            'resets_at' => $resetsAt,
+            'url' => $url,
+        ]);
 
         foreach ($recipientIds as $recipientId) {
             $this->notifications->notify(
@@ -78,7 +90,7 @@ class AlertOnMemberSpendThreshold
                     'spent' => $spent,
                     'cap' => $cap,
                     'threshold_pct' => $threshold,
-                    'resets_at' => now()->startOfMonth()->addMonth()->toIso8601String(),
+                    'resets_at' => $resetsAt,
                     'url' => $url,
                 ],
             );
