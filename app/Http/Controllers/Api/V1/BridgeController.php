@@ -339,8 +339,11 @@ class BridgeController extends Controller
      *  - bridge_offline (503, Retry-After): a bridge lists the server but is
      *    not Connected (disconnect grace window); fails fast, no relay wait
      *  - bridge_unreachable (502): every Connected HTTP-mode bridge failed to
-     *    connect. A ConnectionException moves on to the next candidate;
-     *    4xx/5xx/timeouts from a reachable daemon never fail over
+     *    connect, or a call timed out. A ConnectionException that happened
+     *    before the request was delivered (refused, DNS, connect timeout)
+     *    moves on to the next candidate. Request timeouts (cURL error 28 after
+     *    connecting), 4xx and 5xx never fail over, because the daemon may
+     *    still be running the call.
      *  - bridge_http_error (502): daemon 5xx or non-JSON body
      *  - bridge_timeout (504), bridge_error / bridge_exception (502): relay path
      * Daemon 4xx responses are passed through verbatim.
@@ -427,7 +430,9 @@ class BridgeController extends Controller
             }
 
             // Fail over across Connected HTTP-mode bridges, but only on
-            // connection errors, so a tool call never runs twice.
+            // connection errors that happened before the request reached the
+            // daemon. Request timeouts are not retried (see
+            // mayHaveReachedDaemon()), so a slow tool call is not run twice.
             $lastError = null;
             $previous = null;
             foreach ($candidates->filter(fn (BridgeConnection $c) => $c->isHttpMode()) as $candidate) {
@@ -528,6 +533,33 @@ class BridgeController extends Controller
     }
 
     /**
+     * Laravel raises ConnectionException for every Guzzle ConnectException,
+     * which includes cURL timeouts (error 28) that may fire after the
+     * request reached the daemon. Such a call may still be running there,
+     * so it must not be retried on another bridge. Treat any timeout as
+     * "may have reached the daemon", except one that names the
+     * connect/resolve phase, which ends before the request is sent.
+     */
+    private function mayHaveReachedDaemon(ConnectionException $e): bool
+    {
+        $message = $e->getMessage();
+        $previous = $e->getPrevious();
+        if ($previous !== null) {
+            $message .= ' '.$previous->getMessage();
+        }
+
+        if (preg_match('/operation timed out|bytes received|timeout was reached/i', $message) === 1) {
+            return true;
+        }
+
+        if (preg_match('/cURL error 28\b/i', $message) === 1) {
+            return preg_match('/(connection|resolving) timed out/i', $message) !== 1;
+        }
+
+        return false;
+    }
+
+    /**
      * Build an mcpCall error response and log one warning line with the
      * error code, so the cause of each 4xx/5xx can be told apart.
      *
@@ -609,8 +641,9 @@ class BridgeController extends Controller
                 'exception' => $e,
             ]);
 
-            if ($e instanceof ConnectionException) {
-                // Unreachable: let the caller try the next Connected bridge.
+            if ($e instanceof ConnectionException && ! $this->mayHaveReachedDaemon($e)) {
+                // Unreachable before the request was delivered: let the
+                // caller try the next Connected bridge.
                 $lastError = $e->getMessage();
 
                 return null;

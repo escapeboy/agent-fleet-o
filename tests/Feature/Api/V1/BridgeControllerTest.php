@@ -626,6 +626,93 @@ class BridgeControllerTest extends ApiTestCase
         Http::assertSent(fn ($request) => $request->url() === 'https://secondary.example/mcp/harbormaster');
     }
 
+    public function test_mcp_call_does_not_fail_over_when_first_bridge_times_out_after_connecting(): void
+    {
+        $this->actingAsApiUser();
+
+        BridgeConnection::create([
+            'team_id' => $this->team->id,
+            'session_id' => 'primary-slow',
+            'status' => BridgeConnectionStatus::Connected,
+            'priority' => 10,
+            'endpoint_url' => 'https://primary.example',
+            'endpoints' => ['mcp_servers' => [['name' => 'harbormaster']]],
+            'connected_at' => now(),
+            'last_seen_at' => now(),
+        ]);
+        BridgeConnection::create([
+            'team_id' => $this->team->id,
+            'session_id' => 'secondary-up',
+            'status' => BridgeConnectionStatus::Connected,
+            'priority' => 1,
+            'endpoint_url' => 'https://secondary.example',
+            'endpoints' => ['mcp_servers' => [['name' => 'harbormaster']]],
+            'connected_at' => now(),
+            'last_seen_at' => now(),
+        ]);
+
+        Http::fake([
+            'https://primary.example/mcp/harbormaster' => function () {
+                throw new ConnectionException('cURL error 28: Operation timed out after 65001 milliseconds with 0 bytes received');
+            },
+            'https://secondary.example/mcp/harbormaster' => Http::response(['result' => ['content' => []]], 200),
+        ]);
+
+        $response = $this->postJson('/api/v1/bridge/mcp/call', [
+            'server' => 'harbormaster',
+            'method' => 'tools/call',
+            'params' => ['name' => 'deploy', 'arguments' => []],
+        ]);
+
+        $response->assertStatus(502)
+            ->assertJsonPath('error_code', 'bridge_unreachable')
+            ->assertJsonPath('error', fn ($v) => str_contains($v, 'Operation timed out'));
+        // A request whose fake throws is not recorded, so only check that
+        // the second bridge was never called.
+        Http::assertNotSent(fn ($request) => $request->url() === 'https://secondary.example/mcp/harbormaster');
+    }
+
+    public function test_mcp_call_fails_over_when_first_bridge_connect_times_out(): void
+    {
+        $this->actingAsApiUser();
+
+        BridgeConnection::create([
+            'team_id' => $this->team->id,
+            'session_id' => 'primary-connect-timeout',
+            'status' => BridgeConnectionStatus::Connected,
+            'priority' => 10,
+            'endpoint_url' => 'https://primary.example',
+            'endpoints' => ['mcp_servers' => [['name' => 'harbormaster']]],
+            'connected_at' => now(),
+            'last_seen_at' => now(),
+        ]);
+        BridgeConnection::create([
+            'team_id' => $this->team->id,
+            'session_id' => 'secondary-up',
+            'status' => BridgeConnectionStatus::Connected,
+            'priority' => 1,
+            'endpoint_url' => 'https://secondary.example',
+            'endpoints' => ['mcp_servers' => [['name' => 'harbormaster']]],
+            'connected_at' => now(),
+            'last_seen_at' => now(),
+        ]);
+
+        Http::fake([
+            'https://primary.example/mcp/harbormaster' => function () {
+                throw new ConnectionException('cURL error 28: Connection timed out after 10001 milliseconds');
+            },
+            'https://secondary.example/mcp/harbormaster' => Http::response([
+                'result' => ['content' => [['type' => 'text', 'text' => 'from secondary']]],
+            ], 200),
+        ]);
+
+        $this->postJson('/api/v1/bridge/mcp/call', [
+            'server' => 'harbormaster',
+            'method' => 'tools/list',
+            'params' => ['cursor' => null],
+        ])->assertOk()->assertJsonPath('result.content.0.text', 'from secondary');
+    }
+
     public function test_mcp_call_prefers_connected_bridge_over_grace_period_bridge(): void
     {
         $this->actingAsApiUser();
