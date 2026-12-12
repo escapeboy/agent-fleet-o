@@ -26,6 +26,10 @@ class McpToolOAuthControllerTest extends TestCase
     {
         parent::setUp();
 
+        // The OAuth flow is exercised against faked example.com hosts. Pin SSRF host
+        // validation off so they need no DNS (the cloud container forces it on).
+        config(['services.ssrf.validate_host' => false]);
+
         $this->user = User::factory()->create();
         $this->team = Team::create([
             'name' => 'T',

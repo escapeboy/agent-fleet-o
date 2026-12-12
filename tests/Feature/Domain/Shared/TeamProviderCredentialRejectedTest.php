@@ -95,7 +95,14 @@ class TeamProviderCredentialRejectedTest extends TestCase
         // the replacement key is accepted here.
         Http::fake(['api.openai.com/*' => Http::response(['data' => []], 200)]);
 
-        Livewire::test($this->pageClass())
+        $page = Livewire::test($this->pageClass());
+
+        // The cloud settings page lists provider keys on its own tab; the base page lists them inline.
+        if (property_exists($this->pageClass(), 'activeTab')) {
+            $page->set('activeTab', 'ai-keys');
+        }
+
+        $page
             ->assertSee('Rejected')
             ->assertSee(self::REASON)
             ->set('credProvider', 'openai')
