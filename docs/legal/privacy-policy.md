@@ -1,16 +1,16 @@
 # Privacy Policy
 
-**Last updated:** 22 February 2026
+**Last updated:** 12 December 2026
 
 ## 1. Introduction
 
-PriceX Ltd. ("we," "us," or "our") operates FleetQ (the "Service"). This Privacy Policy explains how we collect, use, disclose, and safeguard your personal data when you use our Service.
+KarlovoTech Ltd. ("we," "us," or "our") operates FleetQ (the "Service"). This Privacy Policy explains how we collect, use, disclose, and safeguard your personal data when you use our Service.
 
 We are committed to protecting your privacy in accordance with the General Data Protection Regulation (GDPR), the California Consumer Privacy Act (CCPA/CPRA), and other applicable data protection laws.
 
 ## 2. Data Controller
 
-**Company:** PriceX Ltd.
+**Company:** KarlovoTech Ltd.
 **Address:** Bulgaria, Plovdiv, 1 Petyofi street
 **Email:** privacy@pricex.app
 **Data Protection Officer:** Nikola Katsarov (nikola.katsarov@pricex.app)
@@ -166,7 +166,7 @@ We will notify you of material changes via email notification at least 30 days b
 
 For privacy-related inquiries:
 - **Email:** privacy@pricex.app
-- **Address:** PriceX Ltd., 1 Petyofi street, Plovdiv, Bulgaria
+- **Address:** KarlovoTech Ltd., 1 Petyofi street, Plovdiv, Bulgaria
 - **DPO:** Nikola Katsarov — nikola.katsarov@pricex.app
 - **Supervisory Authority:** Commission for Personal Data Protection (CPDP), Bulgaria — https://www.cpdp.bg
 

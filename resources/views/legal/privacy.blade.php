@@ -6,17 +6,17 @@
 
     <article class="mx-auto max-w-4xl px-6 py-16 sm:py-24 lg:px-8">
         <div class="prose prose-gray max-w-none prose-headings:font-bold prose-h1:text-3xl prose-h1:sm:text-4xl prose-h2:text-xl prose-h2:sm:text-2xl prose-h2:mt-10 prose-h2:border-t prose-h2:border-gray-200 prose-h2:pt-8 prose-a:text-primary-600 prose-a:no-underline hover:prose-a:underline prose-table:text-sm prose-th:bg-gray-50 prose-th:px-4 prose-th:py-2 prose-td:px-4 prose-td:py-2">
-            <p class="text-sm text-gray-500">Last updated: 22 February 2026</p>
+            <p class="text-sm text-gray-500">Last updated: 12 December 2026</p>
 
             <h1>Privacy Policy</h1>
 
             <h2>1. Introduction</h2>
-            <p>PriceX Ltd. ("we," "us," or "our") operates FleetQ (the "Service"). This Privacy Policy explains how we collect, use, disclose, and safeguard your personal data when you use our Service.</p>
+            <p>KarlovoTech Ltd. ("we," "us," or "our") operates FleetQ (the "Service"). This Privacy Policy explains how we collect, use, disclose, and safeguard your personal data when you use our Service.</p>
             <p>We are committed to protecting your privacy in accordance with the General Data Protection Regulation (GDPR), the California Consumer Privacy Act (CCPA/CPRA), and other applicable data protection laws.</p>
 
             <h2>2. Data Controller</h2>
             <ul>
-                <li><strong>Company:</strong> PriceX Ltd.</li>
+                <li><strong>Company:</strong> KarlovoTech Ltd.</li>
                 <li><strong>Address:</strong> Bulgaria, Plovdiv, 1 Petyofi street</li>
                 <li><strong>Email:</strong> <a href="mailto:privacy@pricex.app">privacy@pricex.app</a></li>
                 <li><strong>Data Protection Officer:</strong> Nikola Katsarov (<a href="mailto:nikola.katsarov@pricex.app">nikola.katsarov@pricex.app</a>)</li>
@@ -160,7 +160,7 @@
             <h2>14. Contact Us</h2>
             <ul>
                 <li><strong>Email:</strong> <a href="mailto:privacy@pricex.app">privacy@pricex.app</a></li>
-                <li><strong>Address:</strong> PriceX Ltd., 1 Petyofi street, Plovdiv, Bulgaria</li>
+                <li><strong>Address:</strong> KarlovoTech Ltd., 1 Petyofi street, Plovdiv, Bulgaria</li>
                 <li><strong>DPO:</strong> Nikola Katsarov — <a href="mailto:nikola.katsarov@pricex.app">nikola.katsarov@pricex.app</a></li>
                 <li><strong>Supervisory Authority:</strong> <a href="https://www.cpdp.bg" rel="noopener noreferrer" target="_blank">Commission for Personal Data Protection (CPDP), Bulgaria</a></li>
             </ul>
