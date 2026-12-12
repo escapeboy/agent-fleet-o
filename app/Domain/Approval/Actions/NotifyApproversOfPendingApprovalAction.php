@@ -6,9 +6,11 @@ use App\Domain\Approval\Enums\ApprovalStatus;
 use App\Domain\Approval\Models\ActionProposal;
 use App\Domain\Approval\Models\ApprovalRequest;
 use App\Domain\Shared\Services\NotificationService;
+use App\Domain\Webhook\Listeners\SendWebhookOnApprovalRequested;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use Throwable;
 
 /**
  * Sends the 'approval.requested' notification (in-app + push, following each
@@ -23,6 +25,7 @@ class NotifyApproversOfPendingApprovalAction
 
     public function __construct(
         private readonly NotificationService $notifications,
+        private readonly SendWebhookOnApprovalRequested $webhooks,
     ) {}
 
     public function forApprovalRequest(ApprovalRequest $approval): void
@@ -36,6 +39,8 @@ class NotifyApproversOfPendingApprovalAction
             $context = $approval->getAttribute('context');
             [$title, $body] = $this->describeApprovalRequest(is_array($context) ? $context : []);
 
+            $this->webhooks->forApprovalRequest($approval, $title, $body);
+
             $this->notifications->notifyTeam(
                 teamId: $teamId,
                 type: self::TYPE,
@@ -45,7 +50,7 @@ class NotifyApproversOfPendingApprovalAction
                 data: ['approval_id' => $approval->id, 'url' => self::ACTION_URL],
                 excludeUserIds: $this->viewerIds($teamId),
             );
-        } catch (\Throwable $e) {
+        } catch (Throwable $e) {
             Log::warning('NotifyApproversOfPendingApprovalAction: failed to notify approvers', [
                 'approval_id' => $approval->id,
                 'error' => $e->getMessage(),
@@ -59,6 +64,8 @@ class NotifyApproversOfPendingApprovalAction
             if (! $proposal->isPending() || ! $proposal->team_id) {
                 return;
             }
+
+            $this->webhooks->forActionProposal($proposal);
 
             $exclude = $this->viewerIds((string) $proposal->team_id);
             if ($proposal->actor_user_id) {
@@ -74,7 +81,7 @@ class NotifyApproversOfPendingApprovalAction
                 data: ['action_proposal_id' => $proposal->id, 'url' => self::ACTION_URL],
                 excludeUserIds: array_values(array_unique($exclude)),
             );
-        } catch (\Throwable $e) {
+        } catch (Throwable $e) {
             Log::warning('NotifyApproversOfPendingApprovalAction: failed to notify approvers', [
                 'action_proposal_id' => $proposal->id,
                 'error' => $e->getMessage(),
