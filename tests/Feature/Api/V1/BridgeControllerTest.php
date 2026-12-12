@@ -5,8 +5,10 @@ namespace Tests\Feature\Api\V1;
 use App\Domain\Bridge\Enums\BridgeConnectionStatus;
 use App\Domain\Bridge\Models\BridgeConnection;
 use App\Domain\Shared\Models\Team;
+use App\Infrastructure\Bridge\BridgeRequestRegistry;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class BridgeControllerTest extends ApiTestCase
 {
@@ -455,7 +457,39 @@ class BridgeControllerTest extends ApiTestCase
         // original status code so callers can distinguish bad-request from
         // gateway-error semantics.
         $response->assertStatus(400)
-            ->assertJsonStructure(['error']);
+            ->assertJsonStructure(['error'])
+            ->assertJsonPath('error_code', 'bridge_http_error');
+    }
+
+    public function test_mcp_call_stream_true_wraps_non_json_4xx_with_error_code(): void
+    {
+        $this->actingAsApiUser();
+
+        BridgeConnection::create([
+            'team_id' => $this->team->id,
+            'session_id' => 'http-stream-4xx-html',
+            'status' => BridgeConnectionStatus::Connected,
+            'endpoint_url' => 'https://daemon.example',
+            'endpoint_secret' => null,
+            'endpoints' => ['mcp_servers' => [['name' => 'harbormaster']]],
+            'connected_at' => now(),
+            'last_seen_at' => now(),
+        ]);
+
+        Http::fake([
+            'https://daemon.example/mcp/harbormaster' => Http::response('<html>Tunnel not found</html>', 404),
+        ]);
+
+        $response = $this->postJson('/api/v1/bridge/mcp/call', [
+            'server' => 'harbormaster',
+            'method' => 'tools/call',
+            'params' => ['name' => 'list_hosts', 'arguments' => []],
+            'stream' => true,
+        ]);
+
+        $response->assertStatus(404)
+            ->assertJsonPath('error_code', 'bridge_http_error')
+            ->assertJsonPath('error', fn ($v) => str_contains($v, 'Bridge HTTP 404'));
     }
 
     public function test_mcp_call_returns_502_when_http_mode_bridge_unreachable(): void
@@ -488,7 +522,329 @@ class BridgeControllerTest extends ApiTestCase
         ]);
 
         $response->assertStatus(502)
-            ->assertJsonPath('error', fn ($v) => str_contains($v, 'connect timeout'));
+            ->assertJsonPath('error', fn ($v) => str_contains($v, 'connect timeout'))
+            ->assertJsonPath('error_code', 'bridge_unreachable');
+    }
+
+    public function test_mcp_call_returns_404_bridge_not_found_when_no_bridge_has_server(): void
+    {
+        $this->actingAsApiUser();
+
+        BridgeConnection::create([
+            'team_id' => $this->team->id,
+            'session_id' => 'other-server',
+            'status' => BridgeConnectionStatus::Connected,
+            'endpoint_url' => 'https://daemon.example',
+            'endpoints' => ['mcp_servers' => [['name' => 'filesystem']]],
+            'connected_at' => now(),
+            'last_seen_at' => now(),
+        ]);
+
+        Http::fake();
+
+        $response = $this->postJson('/api/v1/bridge/mcp/call', [
+            'server' => 'harbormaster',
+            'method' => 'tools/list',
+            'params' => ['cursor' => null],
+        ]);
+
+        $response->assertStatus(404)
+            ->assertJsonPath('error', "No active bridge with MCP server 'harbormaster'.")
+            ->assertJsonPath('error_code', 'bridge_not_found');
+        Http::assertNothingSent();
+    }
+
+    public function test_mcp_call_returns_503_bridge_offline_when_only_relay_bridge_is_disconnected(): void
+    {
+        $this->actingAsApiUser();
+
+        BridgeConnection::create([
+            'team_id' => $this->team->id,
+            'session_id' => 'relay-offline',
+            'status' => BridgeConnectionStatus::Disconnected,
+            'endpoint_url' => null,
+            'endpoints' => ['mcp_servers' => [['name' => 'harbormaster']]],
+            'connected_at' => now()->subMinute(),
+            'last_seen_at' => now()->subSeconds(10),
+        ]);
+
+        $this->mock(BridgeRequestRegistry::class, function ($mock): void {
+            $mock->shouldReceive('register')->never();
+            $mock->shouldReceive('popChunk')->never();
+        });
+
+        $response = $this->postJson('/api/v1/bridge/mcp/call', [
+            'server' => 'harbormaster',
+            'method' => 'tools/list',
+            'params' => ['cursor' => null],
+            'timeout' => 1,
+        ]);
+
+        $response->assertStatus(503)
+            ->assertJsonPath('error_code', 'bridge_offline')
+            ->assertJsonPath('error', fn ($v) => str_contains($v, 'offline (status: Disconnected)'))
+            ->assertHeader('Retry-After', '30');
+    }
+
+    public function test_mcp_call_returns_503_bridge_offline_when_http_bridge_is_reconnecting(): void
+    {
+        $this->actingAsApiUser();
+
+        BridgeConnection::create([
+            'team_id' => $this->team->id,
+            'session_id' => 'http-reconnecting',
+            'status' => BridgeConnectionStatus::Reconnecting,
+            'endpoint_url' => 'https://daemon.example',
+            'endpoints' => ['mcp_servers' => [['name' => 'harbormaster']]],
+            'connected_at' => now()->subMinute(),
+            'last_seen_at' => now()->subSeconds(10),
+        ]);
+
+        Http::fake();
+
+        $response = $this->postJson('/api/v1/bridge/mcp/call', [
+            'server' => 'harbormaster',
+            'method' => 'tools/list',
+            'params' => ['cursor' => null],
+        ]);
+
+        $response->assertStatus(503)
+            ->assertJsonPath('error_code', 'bridge_offline');
+        Http::assertNothingSent();
+    }
+
+    public function test_mcp_call_fails_over_to_second_connected_http_bridge_when_first_is_unreachable(): void
+    {
+        $this->actingAsApiUser();
+
+        BridgeConnection::create([
+            'team_id' => $this->team->id,
+            'session_id' => 'primary-down',
+            'status' => BridgeConnectionStatus::Connected,
+            'priority' => 10,
+            'endpoint_url' => 'https://primary.example',
+            'endpoints' => ['mcp_servers' => [['name' => 'harbormaster']]],
+            'connected_at' => now(),
+            'last_seen_at' => now(),
+        ]);
+        BridgeConnection::create([
+            'team_id' => $this->team->id,
+            'session_id' => 'secondary-up',
+            'status' => BridgeConnectionStatus::Connected,
+            'priority' => 1,
+            'endpoint_url' => 'https://secondary.example',
+            'endpoints' => ['mcp_servers' => [['name' => 'harbormaster']]],
+            'connected_at' => now(),
+            'last_seen_at' => now(),
+        ]);
+
+        Http::fake([
+            'https://primary.example/mcp/harbormaster' => function () {
+                throw new ConnectionException('connection refused');
+            },
+            'https://secondary.example/mcp/harbormaster' => Http::response([
+                'result' => ['content' => [['type' => 'text', 'text' => 'from secondary']]],
+            ], 200),
+        ]);
+
+        $response = $this->postJson('/api/v1/bridge/mcp/call', [
+            'server' => 'harbormaster',
+            'method' => 'tools/list',
+            'params' => ['cursor' => null],
+        ]);
+
+        $response->assertOk()
+            ->assertJsonPath('result.content.0.text', 'from secondary');
+        Http::assertSent(fn ($request) => $request->url() === 'https://secondary.example/mcp/harbormaster');
+    }
+
+    public function test_mcp_call_does_not_fail_over_when_first_bridge_times_out_after_connecting(): void
+    {
+        $this->actingAsApiUser();
+
+        BridgeConnection::create([
+            'team_id' => $this->team->id,
+            'session_id' => 'primary-slow',
+            'status' => BridgeConnectionStatus::Connected,
+            'priority' => 10,
+            'endpoint_url' => 'https://primary.example',
+            'endpoints' => ['mcp_servers' => [['name' => 'harbormaster']]],
+            'connected_at' => now(),
+            'last_seen_at' => now(),
+        ]);
+        BridgeConnection::create([
+            'team_id' => $this->team->id,
+            'session_id' => 'secondary-up',
+            'status' => BridgeConnectionStatus::Connected,
+            'priority' => 1,
+            'endpoint_url' => 'https://secondary.example',
+            'endpoints' => ['mcp_servers' => [['name' => 'harbormaster']]],
+            'connected_at' => now(),
+            'last_seen_at' => now(),
+        ]);
+
+        Http::fake([
+            'https://primary.example/mcp/harbormaster' => function () {
+                throw new ConnectionException('cURL error 28: Operation timed out after 65001 milliseconds with 0 bytes received');
+            },
+            'https://secondary.example/mcp/harbormaster' => Http::response(['result' => ['content' => []]], 200),
+        ]);
+
+        $response = $this->postJson('/api/v1/bridge/mcp/call', [
+            'server' => 'harbormaster',
+            'method' => 'tools/call',
+            'params' => ['name' => 'deploy', 'arguments' => []],
+        ]);
+
+        $response->assertStatus(502)
+            ->assertJsonPath('error_code', 'bridge_unreachable')
+            ->assertJsonPath('error', fn ($v) => str_contains($v, 'Operation timed out'));
+        // A request whose fake throws is not recorded, so only check that
+        // the second bridge was never called.
+        Http::assertNotSent(fn ($request) => $request->url() === 'https://secondary.example/mcp/harbormaster');
+    }
+
+    public function test_mcp_call_fails_over_when_first_bridge_connect_times_out(): void
+    {
+        $this->actingAsApiUser();
+
+        BridgeConnection::create([
+            'team_id' => $this->team->id,
+            'session_id' => 'primary-connect-timeout',
+            'status' => BridgeConnectionStatus::Connected,
+            'priority' => 10,
+            'endpoint_url' => 'https://primary.example',
+            'endpoints' => ['mcp_servers' => [['name' => 'harbormaster']]],
+            'connected_at' => now(),
+            'last_seen_at' => now(),
+        ]);
+        BridgeConnection::create([
+            'team_id' => $this->team->id,
+            'session_id' => 'secondary-up',
+            'status' => BridgeConnectionStatus::Connected,
+            'priority' => 1,
+            'endpoint_url' => 'https://secondary.example',
+            'endpoints' => ['mcp_servers' => [['name' => 'harbormaster']]],
+            'connected_at' => now(),
+            'last_seen_at' => now(),
+        ]);
+
+        Http::fake([
+            'https://primary.example/mcp/harbormaster' => function () {
+                throw new ConnectionException('cURL error 28: Connection timed out after 10001 milliseconds');
+            },
+            'https://secondary.example/mcp/harbormaster' => Http::response([
+                'result' => ['content' => [['type' => 'text', 'text' => 'from secondary']]],
+            ], 200),
+        ]);
+
+        $this->postJson('/api/v1/bridge/mcp/call', [
+            'server' => 'harbormaster',
+            'method' => 'tools/list',
+            'params' => ['cursor' => null],
+        ])->assertOk()->assertJsonPath('result.content.0.text', 'from secondary');
+    }
+
+    public function test_mcp_call_fails_over_on_modern_curl_connect_timeout_message(): void
+    {
+        $this->actingAsApiUser();
+        $this->createPrimaryAndSecondaryHttpBridges();
+
+        Http::fake([
+            'https://primary.example/mcp/harbormaster' => function () {
+                throw new ConnectionException('cURL error 28: Failed to connect to primary.example port 443 after 10001 ms: Timeout was reached');
+            },
+            'https://secondary.example/mcp/harbormaster' => Http::response([
+                'result' => ['content' => [['type' => 'text', 'text' => 'from secondary']]],
+            ], 200),
+        ]);
+
+        $this->postJson('/api/v1/bridge/mcp/call', [
+            'server' => 'harbormaster',
+            'method' => 'tools/list',
+            'params' => ['cursor' => null],
+        ])->assertOk()->assertJsonPath('result.content.0.text', 'from secondary');
+    }
+
+    public function test_mcp_call_stream_true_does_not_fail_over_when_first_bridge_is_unreachable(): void
+    {
+        $this->actingAsApiUser();
+        $this->createPrimaryAndSecondaryHttpBridges();
+
+        Http::fake([
+            'https://primary.example/mcp/harbormaster' => function () {
+                throw new ConnectionException('cURL error 7: Failed to connect to primary.example port 443: Connection refused');
+            },
+            'https://secondary.example/mcp/harbormaster' => Http::response(
+                "data: {\"ok\":true}\n\n", 200, ['Content-Type' => 'text/event-stream'],
+            ),
+        ]);
+
+        $this->postJson('/api/v1/bridge/mcp/call', [
+            'server' => 'harbormaster',
+            'method' => 'tools/list',
+            'params' => ['cursor' => null],
+            'stream' => true,
+        ])->assertStatus(502)
+            ->assertJsonPath('error_code', 'bridge_http_error')
+            ->assertJsonPath('error', fn ($v) => str_contains($v, 'Connection refused'));
+
+        Http::assertNotSent(fn ($request) => $request->url() === 'https://secondary.example/mcp/harbormaster');
+    }
+
+    private function createPrimaryAndSecondaryHttpBridges(): void
+    {
+        foreach ([['primary', 10], ['secondary', 1]] as [$name, $priority]) {
+            BridgeConnection::create([
+                'team_id' => $this->team->id,
+                'session_id' => "{$name}-bridge",
+                'status' => BridgeConnectionStatus::Connected,
+                'priority' => $priority,
+                'endpoint_url' => "https://{$name}.example",
+                'endpoints' => ['mcp_servers' => [['name' => 'harbormaster']]],
+                'connected_at' => now(),
+                'last_seen_at' => now(),
+            ]);
+        }
+    }
+
+    public function test_mcp_call_prefers_connected_bridge_over_grace_period_bridge(): void
+    {
+        $this->actingAsApiUser();
+
+        BridgeConnection::create([
+            'team_id' => $this->team->id,
+            'session_id' => 'grace-high',
+            'status' => BridgeConnectionStatus::Disconnected,
+            'priority' => 100,
+            'endpoint_url' => 'https://grace.example',
+            'endpoints' => ['mcp_servers' => [['name' => 'harbormaster']]],
+            'connected_at' => now(),
+            'last_seen_at' => now(),
+        ]);
+        BridgeConnection::create([
+            'team_id' => $this->team->id,
+            'session_id' => 'connected-low',
+            'status' => BridgeConnectionStatus::Connected,
+            'priority' => 1,
+            'endpoint_url' => 'https://live.example',
+            'endpoints' => ['mcp_servers' => [['name' => 'harbormaster']]],
+            'connected_at' => now(),
+            'last_seen_at' => now(),
+        ]);
+
+        Http::fake([
+            '*' => Http::response(['result' => ['content' => []]], 200),
+        ]);
+
+        $this->postJson('/api/v1/bridge/mcp/call', [
+            'server' => 'harbormaster',
+            'method' => 'tools/list',
+            'params' => ['cursor' => null],
+        ])->assertOk();
+
+        Http::assertSentCount(1);
+        Http::assertSent(fn ($request) => $request->url() === 'https://live.example/mcp/harbormaster');
     }
 
     // -----------------------------------------------------------------------
@@ -556,6 +912,7 @@ class BridgeControllerTest extends ApiTestCase
         // assertions in the other tests are sufficient unit coverage
         // for this controller's responsibilities; the live wire shape
         // is covered by harbormaster's `smoke-fleetq` CI job.
+        $this->assertInstanceOf(StreamedResponse::class, $response->baseResponse);
         $this->assertNotNull($response->baseResponse->getCallback());
     }
 
