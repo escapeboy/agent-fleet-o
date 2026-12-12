@@ -35,7 +35,8 @@ class BridgeRouter
      */
     public function resolveForMcpServer(string $teamId, string $serverName): ?BridgeConnection
     {
-        return $this->mcpServerConnections($teamId, $serverName)->first();
+        return $this->activeConnections($teamId)
+            ->first(fn (BridgeConnection $c) => $this->mcpServerMatches($c, $serverName));
     }
 
     /**
@@ -48,23 +49,15 @@ class BridgeRouter
      */
     public function mcpServerCandidates(string $teamId, string $serverName): Collection
     {
-        return $this->mcpServerConnections($teamId, $serverName)
-            ->filter(fn (BridgeConnection $c) => $c->isActive())
+        return $this->activeConnections($teamId)
+            ->filter(fn (BridgeConnection $c) => $c->isActive() && $this->mcpServerMatches($c, $serverName))
             ->values();
     }
 
-    /**
-     * All active bridges of the team (Connected first, then those inside the
-     * disconnect grace window) that list the given MCP server, in routing order.
-     *
-     * @return Collection<int, BridgeConnection>
-     */
-    public function mcpServerConnections(string $teamId, string $serverName): Collection
+    private function mcpServerMatches(BridgeConnection $c, string $serverName): bool
     {
-        return $this->activeConnections($teamId)
-            ->filter(fn (BridgeConnection $c) => collect($c->mcpServers())
-                ->contains(fn (array $s) => ($s['name'] ?? '') === $serverName))
-            ->values();
+        return collect($c->mcpServers())
+            ->contains(fn (array $s) => ($s['name'] ?? '') === $serverName);
     }
 
     /**

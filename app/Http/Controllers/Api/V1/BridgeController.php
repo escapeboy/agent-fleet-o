@@ -338,14 +338,15 @@ class BridgeController extends Controller
      *  - bridge_not_found (404): no bridge lists the server
      *  - bridge_offline (503, Retry-After): a bridge lists the server but is
      *    not Connected (disconnect grace window); fails fast, no relay wait
-     *  - bridge_unreachable (502): every Connected HTTP-mode bridge failed to
-     *    connect, or a call timed out. A ConnectionException that happened
-     *    before the request was delivered (refused, DNS, connect timeout)
-     *    moves on to the next candidate. Request timeouts (cURL error 28 after
-     *    connecting), 4xx and 5xx never fail over, because the daemon may
-     *    still be running the call.
-     *  - bridge_http_error: daemon 5xx or non-JSON 2xx body (502), or a
-     *    non-JSON 4xx body (wrapped, keeping the daemon's 4xx status)
+     *  - bridge_unreachable (502): every Connected HTTP-mode bridge failed
+     *    with a ConnectionException, or a request timed out. For stream=false
+     *    a ConnectionException moves on to the next Connected HTTP-mode
+     *    candidate. Request timeouts (cURL "Operation timed out"), 4xx and
+     *    5xx never fail over, because the daemon may still be running the
+     *    call. stream=true uses only the first candidate, no failover.
+     *  - bridge_http_error: daemon 5xx or non-JSON 2xx body (502), a
+     *    non-JSON 4xx body (wrapped, keeping the daemon's 4xx status), or a
+     *    pre-stream exception on the stream=true path (502)
      *  - bridge_timeout (504), bridge_error / bridge_exception (502): relay path
      * Daemon 4xx responses with a JSON body are passed through verbatim.
      * The relay-mode 400 for stream=true has no error_code.
@@ -372,14 +373,13 @@ class BridgeController extends Controller
         $stream = (bool) ($validated['stream'] ?? false);
         $requestId = Str::uuid()->toString();
 
-        $matching = app(BridgeRouter::class)->mcpServerConnections($teamId, $serverName);
-        $candidates = $matching->filter(fn (BridgeConnection $c) => $c->isActive())->values();
+        $router = app(BridgeRouter::class);
+        $candidates = $router->mcpServerCandidates($teamId, $serverName);
 
         if ($candidates->isEmpty()) {
             // Tell "no bridge has the server" apart from "a bridge has it but
             // is not Connected" (grace window), and fail fast in both cases.
-            /** @var BridgeConnection|null $offline */
-            $offline = $matching->first();
+            $offline = $router->resolveForMcpServer($teamId, $serverName);
 
             if ($offline === null) {
                 return $this->mcpCallError(
@@ -388,9 +388,13 @@ class BridgeController extends Controller
                 );
             }
 
+            /** @var BridgeConnectionStatus|string $status */
+            $status = $offline->status;
+            $statusLabel = $status instanceof BridgeConnectionStatus ? $status->label() : ucfirst($status);
+
             return $this->mcpCallError(
                 $requestId, $teamId, $offline, $serverName, 'bridge_offline',
-                "Bridge with MCP server '{$serverName}' is offline (status: {$offline->status->label()}). "
+                "Bridge with MCP server '{$serverName}' is offline (status: {$statusLabel}). "
                     .'Start the bridge daemon and retry.',
                 503,
                 ['Retry-After' => '30'],
@@ -416,10 +420,23 @@ class BridgeController extends Controller
         // request/response with no streaming for now — daemons that want
         // chunked output can keep the relay path.
         if ($bridge->isHttpMode()) {
-            // Fail over across Connected HTTP-mode bridges (streaming or not),
-            // but only on connection errors that happened before the request
-            // reached the daemon. Request timeouts are not retried (see
-            // mayHaveReachedDaemon()), so a slow tool call is not run twice.
+            if ($stream) {
+                // No failover for streaming: only the first Connected
+                // HTTP-mode candidate is used.
+                return $this->mcpCallViaHttpStreaming(
+                    bridge: $bridge,
+                    serverName: $serverName,
+                    method: $validated['method'],
+                    params: $validated['params'],
+                    requestId: $requestId,
+                    timeout: $timeout,
+                    teamId: $teamId,
+                );
+            }
+
+            // Fail over across Connected HTTP-mode bridges on a
+            // ConnectionException. A request timeout is not retried (see
+            // isRequestTimeout()), and 4xx/5xx replies never fail over.
             $lastError = null;
             $previous = null;
             foreach ($candidates->filter(fn (BridgeConnection $c) => $c->isHttpMode()) as $candidate) {
@@ -433,27 +450,16 @@ class BridgeController extends Controller
                     ]);
                 }
 
-                $result = $stream
-                    ? $this->mcpCallViaHttpStreaming(
-                        bridge: $candidate,
-                        serverName: $serverName,
-                        method: $validated['method'],
-                        params: $validated['params'],
-                        requestId: $requestId,
-                        timeout: $timeout,
-                        teamId: $teamId,
-                        lastError: $lastError,
-                    )
-                    : $this->mcpCallViaHttp(
-                        bridge: $candidate,
-                        serverName: $serverName,
-                        method: $validated['method'],
-                        params: $validated['params'],
-                        requestId: $requestId,
-                        timeout: $timeout,
-                        teamId: $teamId,
-                        lastError: $lastError,
-                    );
+                $result = $this->mcpCallViaHttp(
+                    bridge: $candidate,
+                    serverName: $serverName,
+                    method: $validated['method'],
+                    params: $validated['params'],
+                    requestId: $requestId,
+                    timeout: $timeout,
+                    teamId: $teamId,
+                    lastError: $lastError,
+                );
 
                 if ($result !== null) {
                     return $result;
@@ -533,32 +539,22 @@ class BridgeController extends Controller
     }
 
     /**
-     * Laravel raises ConnectionException for every Guzzle ConnectException,
-     * which includes cURL timeouts (error 28) and empty replies (error 52)
-     * that happen after the request reached the daemon. Such a call may
-     * still be running there, so it must not be retried on another bridge.
-     *
-     * Only failures that clearly name a pre-delivery phase (DNS resolve,
-     * TCP connect, TLS handshake) count as "not delivered"; anything else,
-     * including a bare "Timeout was reached", is treated as possibly
-     * delivered.
+     * Laravel also raises ConnectionException when a request times out
+     * (cURL error 28). That can happen after the daemon got the call, which
+     * may still be running, so a request timeout is not retried on another
+     * bridge. Connect-phase timeouts ("Failed to connect ...: Timeout was
+     * reached", "Connection timed out") still fail over.
      */
-    private function mayHaveReachedDaemon(ConnectionException $e): bool
+    private function isRequestTimeout(ConnectionException $e): bool
     {
         $message = $e->getMessage();
-        $previous = $e->getPrevious();
-        if ($previous !== null) {
-            $message .= ' '.$previous->getMessage();
-        }
 
-        if (preg_match('/operation timed out|bytes received|empty reply|recv failure|send failure/i', $message) === 1) {
+        if (stripos($message, 'operation timed out') !== false) {
             return true;
         }
 
-        return preg_match(
-            '/cURL error (6|7|35)\b|could not resolve|couldn\'t resolve|resolving timed out|connection timed out|connection refused|failed to connect|ssl_connect/i',
-            $message,
-        ) !== 1;
+        return stripos($message, 'timeout was reached') !== false
+            && stripos($message, 'failed to connect') === false;
     }
 
     /**
@@ -643,9 +639,8 @@ class BridgeController extends Controller
                 'exception' => $e,
             ]);
 
-            if ($e instanceof ConnectionException && ! $this->mayHaveReachedDaemon($e)) {
-                // Unreachable before the request was delivered: let the
-                // caller try the next Connected bridge.
+            if ($e instanceof ConnectionException && ! $this->isRequestTimeout($e)) {
+                // Unreachable: let the caller try the next Connected bridge.
                 $lastError = $e->getMessage();
 
                 return null;
@@ -721,8 +716,7 @@ class BridgeController extends Controller
         string $requestId,
         int $timeout,
         string $teamId,
-        ?string &$lastError = null,
-    ): ?Response {
+    ): Response {
         $headers = [
             'Accept' => 'text/event-stream',
         ];
@@ -752,14 +746,8 @@ class BridgeController extends Controller
                 'exception' => $e,
             ]);
 
-            if ($e instanceof ConnectionException && ! $this->mayHaveReachedDaemon($e)) {
-                $lastError = $e->getMessage();
-
-                return null;
-            }
-
             return $this->mcpCallError(
-                $requestId, $teamId, $bridge, $serverName, 'bridge_unreachable',
+                $requestId, $teamId, $bridge, $serverName, 'bridge_http_error',
                 "Bridge HTTP-direct streaming call failed: {$e->getMessage()}", 502,
             );
         }

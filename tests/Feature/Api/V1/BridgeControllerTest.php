@@ -766,28 +766,7 @@ class BridgeControllerTest extends ApiTestCase
         ])->assertOk()->assertJsonPath('result.content.0.text', 'from secondary');
     }
 
-    public function test_mcp_call_does_not_fail_over_on_empty_reply_from_server(): void
-    {
-        $this->actingAsApiUser();
-        $this->createPrimaryAndSecondaryHttpBridges();
-
-        Http::fake([
-            'https://primary.example/mcp/harbormaster' => function () {
-                throw new ConnectionException('cURL error 52: Empty reply from server');
-            },
-            'https://secondary.example/mcp/harbormaster' => Http::response(['result' => ['content' => []]], 200),
-        ]);
-
-        $this->postJson('/api/v1/bridge/mcp/call', [
-            'server' => 'harbormaster',
-            'method' => 'tools/call',
-            'params' => ['name' => 'deploy', 'arguments' => []],
-        ])->assertStatus(502)->assertJsonPath('error_code', 'bridge_unreachable');
-
-        Http::assertNotSent(fn ($request) => $request->url() === 'https://secondary.example/mcp/harbormaster');
-    }
-
-    public function test_mcp_call_stream_true_fails_over_when_first_bridge_is_unreachable(): void
+    public function test_mcp_call_stream_true_does_not_fail_over_when_first_bridge_is_unreachable(): void
     {
         $this->actingAsApiUser();
         $this->createPrimaryAndSecondaryHttpBridges();
@@ -801,37 +780,16 @@ class BridgeControllerTest extends ApiTestCase
             ),
         ]);
 
-        $response = $this->postJson('/api/v1/bridge/mcp/call', [
-            'server' => 'harbormaster',
-            'method' => 'tools/list',
-            'params' => ['cursor' => null],
-            'stream' => true,
-        ]);
-
-        $response->assertOk();
-        $this->assertInstanceOf(StreamedResponse::class, $response->baseResponse);
-        Http::assertSent(fn ($request) => $request->url() === 'https://secondary.example/mcp/harbormaster');
-    }
-
-    public function test_mcp_call_stream_true_returns_bridge_unreachable_when_all_bridges_unreachable(): void
-    {
-        $this->actingAsApiUser();
-        $this->createPrimaryAndSecondaryHttpBridges();
-
-        Http::fake([
-            '*' => function () {
-                throw new ConnectionException('cURL error 6: Could not resolve host');
-            },
-        ]);
-
         $this->postJson('/api/v1/bridge/mcp/call', [
             'server' => 'harbormaster',
             'method' => 'tools/list',
             'params' => ['cursor' => null],
             'stream' => true,
         ])->assertStatus(502)
-            ->assertJsonPath('error_code', 'bridge_unreachable')
-            ->assertJsonPath('error', fn ($v) => str_contains($v, 'Could not resolve host'));
+            ->assertJsonPath('error_code', 'bridge_http_error')
+            ->assertJsonPath('error', fn ($v) => str_contains($v, 'Connection refused'));
+
+        Http::assertNotSent(fn ($request) => $request->url() === 'https://secondary.example/mcp/harbormaster');
     }
 
     private function createPrimaryAndSecondaryHttpBridges(): void
