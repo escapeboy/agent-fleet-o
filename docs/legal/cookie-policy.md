@@ -1,6 +1,6 @@
 # Cookie Policy
 
-**Last updated:** 22 February 2026
+**Last updated:** 12 December 2026
 
 ## 1. What Are Cookies
 
@@ -8,7 +8,7 @@ Cookies are small text files stored on your device when you visit a website. The
 
 ## 2. How We Use Cookies
 
-PriceX Ltd. uses cookies and similar technologies (local storage, session storage) on the FleetQ platform.
+KarlovoTech Ltd. uses cookies and similar technologies (local storage, session storage) on the FleetQ platform.
 
 ## 3. Cookie Categories
 
@@ -103,7 +103,7 @@ We will update this Cookie Policy when we add or remove cookies or tracking tech
 
 For questions about our use of cookies:
 - **Email:** privacy@pricex.app
-- **Address:** PriceX Ltd., 1 Petyofi street, Plovdiv, Bulgaria
+- **Address:** KarlovoTech Ltd., 1 Petyofi street, Plovdiv, Bulgaria
 
 ---
 

@@ -6,7 +6,7 @@
 
     <article class="mx-auto max-w-4xl px-6 py-16 sm:py-24 lg:px-8">
         <div class="prose prose-gray max-w-none prose-headings:font-bold prose-h1:text-3xl prose-h1:sm:text-4xl prose-h2:text-xl prose-h2:sm:text-2xl prose-h2:mt-10 prose-h2:border-t prose-h2:border-gray-200 prose-h2:pt-8 prose-a:text-primary-600 prose-a:no-underline hover:prose-a:underline prose-table:text-sm prose-th:bg-gray-50 prose-th:px-4 prose-th:py-2 prose-td:px-4 prose-td:py-2">
-            <p class="text-sm text-gray-500">Last updated: 22 February 2026</p>
+            <p class="text-sm text-gray-500">Last updated: 12 December 2026</p>
 
             <h1>Cookie Policy</h1>
 
@@ -14,7 +14,7 @@
             <p>Cookies are small text files stored on your device when you visit a website. They serve various purposes including remembering your preferences and maintaining your session.</p>
 
             <h2>2. How We Use Cookies</h2>
-            <p>PriceX Ltd. uses cookies and similar technologies (local storage, session storage) on the FleetQ platform.</p>
+            <p>KarlovoTech Ltd. uses cookies and similar technologies (local storage, session storage) on the FleetQ platform.</p>
 
             <h2>3. Cookie Categories</h2>
 
@@ -106,7 +106,7 @@
             <h2>8. Contact</h2>
             <ul>
                 <li><strong>Email:</strong> <a href="mailto:privacy@pricex.app">privacy@pricex.app</a></li>
-                <li><strong>Address:</strong> PriceX Ltd., 1 Petyofi street, Plovdiv, Bulgaria</li>
+                <li><strong>Address:</strong> KarlovoTech Ltd., 1 Petyofi street, Plovdiv, Bulgaria</li>
             </ul>
         </div>
     </article>

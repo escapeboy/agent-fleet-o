@@ -1,12 +1,12 @@
 # Data Processing Agreement (DPA)
 
-**Effective Date:** 22 February 2026
+**Effective Date:** 12 December 2026
 
 This Data Processing Agreement ("DPA") forms part of the agreement between:
 
 **Data Controller:** The Customer ("Controller")
 
-**Data Processor:** PriceX Ltd. ("Processor")
+**Data Processor:** KarlovoTech Ltd. ("Processor")
 **Address:** Bulgaria, Plovdiv, 1 Petyofi street
 
 (collectively "the Parties")
@@ -185,7 +185,7 @@ Title: ___________________
 Date: ___________________
 Signature: ___________________
 
-**Processor:** PriceX Ltd.
+**Processor:** KarlovoTech Ltd.
 Name: ___________________
 Title: ___________________
 Date: ___________________

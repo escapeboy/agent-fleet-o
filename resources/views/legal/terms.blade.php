@@ -6,12 +6,12 @@
 
     <article class="mx-auto max-w-4xl px-6 py-16 sm:py-24 lg:px-8">
         <div class="prose prose-gray max-w-none prose-headings:font-bold prose-h1:text-3xl prose-h1:sm:text-4xl prose-h2:text-xl prose-h2:sm:text-2xl prose-h2:mt-10 prose-h2:border-t prose-h2:border-gray-200 prose-h2:pt-8 prose-a:text-primary-600 prose-a:no-underline hover:prose-a:underline">
-            <p class="text-sm text-gray-500">Last updated: 6 November 2026</p>
+            <p class="text-sm text-gray-500">Last updated: 12 December 2026</p>
 
             <h1>Terms of Service</h1>
 
             <h2>1. Agreement to Terms</h2>
-            <p>By accessing or using FleetQ (the "Service") operated by PriceX Ltd. ("we," "us," or "our"), you agree to be bound by these Terms of Service. If you do not agree, you may not use the Service.</p>
+            <p>By accessing or using FleetQ (the "Service") operated by KarlovoTech Ltd. ("we," "us," or "our"), you agree to be bound by these Terms of Service. If you do not agree, you may not use the Service.</p>
 
             <h2>2. Description of Service</h2>
             <p>FleetQ is an AI Agent Mission Control Platform that enables you to create, orchestrate, and manage AI agents, workflows, and experiments. The Service is available as:</p>
@@ -111,7 +111,7 @@
             <h2>15. Contact</h2>
             <ul>
                 <li><strong>Email:</strong> <a href="mailto:privacy@pricex.app">privacy@pricex.app</a></li>
-                <li><strong>Address:</strong> PriceX Ltd., 1 Petyofi street, Plovdiv, Bulgaria</li>
+                <li><strong>Address:</strong> KarlovoTech Ltd., 1 Petyofi street, Plovdiv, Bulgaria</li>
             </ul>
         </div>
     </article>

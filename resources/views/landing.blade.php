@@ -32,7 +32,7 @@
             },
             "author": {
                 "@@type": "Organization",
-                "name": "PriceX Ltd.",
+                "name": "KarlovoTech Ltd.",
                 "url": "{{ url('/') }}"
             }
         }
