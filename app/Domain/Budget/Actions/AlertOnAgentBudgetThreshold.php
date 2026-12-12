@@ -11,7 +11,10 @@ use Illuminate\Support\Facades\Log;
 
 class AlertOnAgentBudgetThreshold
 {
-    public function __construct(private readonly NotificationService $notifications) {}
+    public function __construct(
+        private readonly NotificationService $notifications,
+        private readonly SendWebhookOnBudgetWarning $webhooks,
+    ) {}
 
     /**
      * Warn the agent's owner (or the team's owners/admins) once per budget period
@@ -53,18 +56,19 @@ class AlertOnAgentBudgetThreshold
         $period = $agent->budget_period ?? 'lifetime';
         $pctRounded = (int) round($pctUsed);
         $url = '/agents/'.$agent->id;
-        $resetsAt = $agent->resetsAt()?->toIso8601String();
-
-        app(SendWebhookOnBudgetWarning::class)->send($agent->team_id, 'agent', [
+        $data = [
             'agent_id' => $agent->id,
-            'agent_name' => $agent->name,
             'pct_used' => round($pctUsed, 1),
             'spent' => $spent,
             'cap' => $cap,
-            'threshold_pct' => $threshold,
             'period' => $period,
-            'resets_at' => $resetsAt,
+            'resets_at' => $agent->resetsAt()?->toIso8601String(),
             'url' => $url,
+        ];
+
+        $this->webhooks->send($agent->team_id, 'agent', $data + [
+            'agent_name' => $agent->name,
+            'threshold_pct' => $threshold,
         ]);
 
         foreach ($recipientIds as $userId) {
@@ -82,15 +86,7 @@ class AlertOnAgentBudgetThreshold
                     $cap,
                 ),
                 actionUrl: $url,
-                data: [
-                    'agent_id' => $agent->id,
-                    'pct_used' => round($pctUsed, 1),
-                    'spent' => $spent,
-                    'cap' => $cap,
-                    'period' => $period,
-                    'resets_at' => $resetsAt,
-                    'url' => $url,
-                ],
+                data: $data,
             );
         }
 

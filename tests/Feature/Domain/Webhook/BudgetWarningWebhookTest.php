@@ -137,6 +137,7 @@ class BudgetWarningWebhookTest extends TestCase
         $this->assertSame($member->id, $sent[0]['data']['user_id']);
         $this->assertSame(85, $sent[0]['data']['spent']);
         $this->assertSame(100, $sent[0]['data']['cap']);
+        $this->assertSame('monthly', $sent[0]['data']['period']);
         $this->assertArrayNotHasKey('email', $sent[0]['data']);
     }
 

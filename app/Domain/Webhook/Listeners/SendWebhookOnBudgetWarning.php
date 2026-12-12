@@ -4,6 +4,7 @@ namespace App\Domain\Webhook\Listeners;
 
 use App\Domain\Webhook\Actions\SendWebhookAction;
 use App\Domain\Webhook\Enums\WebhookEvent;
+use Illuminate\Support\Facades\DB;
 use Throwable;
 
 /**
@@ -23,15 +24,19 @@ class SendWebhookOnBudgetWarning
      */
     public function send(string $teamId, string $scope, array $data): void
     {
-        try {
-            $this->sendWebhook->execute(
-                event: WebhookEvent::BudgetWarning->value,
-                data: ['scope' => $scope] + $data,
-                teamId: $teamId,
-            );
-        } catch (Throwable $e) {
-            // A webhook failure must never block the budget alert.
-            report($e);
-        }
+        // The once-per-period claim may sit inside a caller's transaction; if it
+        // rolls back the claim is undone, so only announce it once it commits.
+        DB::afterCommit(function () use ($teamId, $scope, $data): void {
+            try {
+                $this->sendWebhook->execute(
+                    event: WebhookEvent::BudgetWarning->value,
+                    data: ['scope' => $scope] + $data,
+                    teamId: $teamId,
+                );
+            } catch (Throwable $e) {
+                // A webhook failure must never block the budget alert.
+                report($e);
+            }
+        });
     }
 }

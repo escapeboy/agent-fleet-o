@@ -15,6 +15,7 @@ class AlertOnMemberSpendThreshold
     public function __construct(
         private readonly NotificationService $notifications,
         private readonly MemberSpendLimit $limits,
+        private readonly SendWebhookOnBudgetWarning $webhooks,
     ) {}
 
     /**
@@ -58,17 +59,18 @@ class AlertOnMemberSpendThreshold
         $memberName = $member !== null ? (string) $member->name : $userId;
         $pctRounded = (int) round($pctUsed);
         $url = '/team';
-        $resetsAt = now()->startOfMonth()->addMonth()->toIso8601String();
-
-        app(SendWebhookOnBudgetWarning::class)->send($teamId, 'member', [
+        $data = [
             'user_id' => $userId,
             'pct_used' => round($pctUsed, 1),
             'spent' => $spent,
             'cap' => $cap,
             'threshold_pct' => $threshold,
-            'resets_at' => $resetsAt,
+            'resets_at' => now()->startOfMonth()->addMonth()->toIso8601String(),
             'url' => $url,
-        ]);
+        ];
+
+        // Same fields as the agent-scope event, so consumers can read 'period' for both.
+        $this->webhooks->send($teamId, 'member', $data + ['period' => 'monthly']);
 
         foreach ($recipientIds as $recipientId) {
             $this->notifications->notify(
@@ -84,15 +86,7 @@ class AlertOnMemberSpendThreshold
                     $cap,
                 ),
                 actionUrl: $url,
-                data: [
-                    'user_id' => $userId,
-                    'pct_used' => round($pctUsed, 1),
-                    'spent' => $spent,
-                    'cap' => $cap,
-                    'threshold_pct' => $threshold,
-                    'resets_at' => $resetsAt,
-                    'url' => $url,
-                ],
+                data: $data,
             );
         }
 

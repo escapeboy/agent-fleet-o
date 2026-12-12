@@ -147,6 +147,8 @@ class ApprovalPendingWebhookTest extends TestCase
         $this->assertCount(1, $sent);
         $this->assertSame('approval.pending', $sent[0]['event']);
         $this->assertSame('human_task', $sent[0]['data']['approval_type']);
+        $this->assertSame('in_loop', $sent[0]['data']['mode']);
+        $this->assertSame(1, $sent[0]['data']['required_approvals']);
     }
 
     public function test_pending_action_proposal_sends_approval_pending(): void
