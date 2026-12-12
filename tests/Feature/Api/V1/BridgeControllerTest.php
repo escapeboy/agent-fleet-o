@@ -457,7 +457,39 @@ class BridgeControllerTest extends ApiTestCase
         // original status code so callers can distinguish bad-request from
         // gateway-error semantics.
         $response->assertStatus(400)
-            ->assertJsonStructure(['error']);
+            ->assertJsonStructure(['error'])
+            ->assertJsonPath('error_code', 'bridge_http_error');
+    }
+
+    public function test_mcp_call_stream_true_wraps_non_json_4xx_with_error_code(): void
+    {
+        $this->actingAsApiUser();
+
+        BridgeConnection::create([
+            'team_id' => $this->team->id,
+            'session_id' => 'http-stream-4xx-html',
+            'status' => BridgeConnectionStatus::Connected,
+            'endpoint_url' => 'https://daemon.example',
+            'endpoint_secret' => null,
+            'endpoints' => ['mcp_servers' => [['name' => 'harbormaster']]],
+            'connected_at' => now(),
+            'last_seen_at' => now(),
+        ]);
+
+        Http::fake([
+            'https://daemon.example/mcp/harbormaster' => Http::response('<html>Tunnel not found</html>', 404),
+        ]);
+
+        $response = $this->postJson('/api/v1/bridge/mcp/call', [
+            'server' => 'harbormaster',
+            'method' => 'tools/call',
+            'params' => ['name' => 'list_hosts', 'arguments' => []],
+            'stream' => true,
+        ]);
+
+        $response->assertStatus(404)
+            ->assertJsonPath('error_code', 'bridge_http_error')
+            ->assertJsonPath('error', fn ($v) => str_contains($v, 'Bridge HTTP 404'));
     }
 
     public function test_mcp_call_returns_502_when_http_mode_bridge_unreachable(): void

@@ -344,9 +344,11 @@ class BridgeController extends Controller
      *    moves on to the next candidate. Request timeouts (cURL error 28 after
      *    connecting), 4xx and 5xx never fail over, because the daemon may
      *    still be running the call.
-     *  - bridge_http_error (502): daemon 5xx or non-JSON body
+     *  - bridge_http_error: daemon 5xx or non-JSON 2xx body (502), or a
+     *    non-JSON 4xx body (wrapped, keeping the daemon's 4xx status)
      *  - bridge_timeout (504), bridge_error / bridge_exception (502): relay path
-     * Daemon 4xx responses are passed through verbatim.
+     * Daemon 4xx responses with a JSON body are passed through verbatim.
+     * The relay-mode 400 for stream=true has no error_code.
      *
      * @response 200 {"result": {"content": [{"type": "text", "text": "..."}]}}
      */
@@ -665,9 +667,13 @@ class BridgeController extends Controller
                 return response()->json($payload, $response->status());
             }
 
-            return response()->json([
-                'error' => "Bridge HTTP {$response->status()}: ".substr((string) $response->body(), 0, 500),
-            ], $response->status());
+            // Non-JSON 4xx (e.g. a tunnel's HTML 404 when the daemon is
+            // gone): wrap it, keeping the daemon's status code.
+            return $this->mcpCallError(
+                $requestId, $teamId, $bridge, $serverName, 'bridge_http_error',
+                "Bridge HTTP {$response->status()}: ".substr((string) $response->body(), 0, 500),
+                $response->status(),
+            );
         }
 
         if ($response->serverError()) {
@@ -762,9 +768,11 @@ class BridgeController extends Controller
                 return response()->json($decoded, $response->status());
             }
 
-            return response()->json([
-                'error' => "Bridge HTTP {$response->status()}: ".$bodyTail,
-            ], $response->status());
+            return $this->mcpCallError(
+                $requestId, $teamId, $bridge, $serverName, 'bridge_http_error',
+                "Bridge HTTP {$response->status()}: ".$bodyTail,
+                $response->status(),
+            );
         }
 
         if ($response->serverError()) {
