@@ -12,11 +12,13 @@ use App\Http\Middleware\SecurityHeaders;
 use App\Http\Middleware\SentryContextWebMiddleware;
 use App\Http\Middleware\SetCurrentTeam;
 use App\Http\Middleware\SetPostgresRlsContext;
+use App\Http\Middleware\ThrottleFailedTokenAuth;
 use App\Infrastructure\AI\Exceptions\BridgeNotConnectedException;
 use App\Infrastructure\AI\Exceptions\VpsLocalAgentException;
 use App\Mcp\ErrorClassifier;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
+use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\QueryException;
@@ -88,6 +90,10 @@ $app = Application::configure(basePath: dirname(__DIR__))
         $middleware->appendToGroup('api', SentryContextWebMiddleware::class);
         $middleware->appendToGroup('api', RestrictSentryFixTokens::class);
         $middleware->statefulApi();
+        // Keep the failed-token limiter outside auth: the priority sort would otherwise
+        // move Authenticate ahead of it (SubstituteBindings in the api group drags it up),
+        // and the limiter would never see the 401.
+        $middleware->prependToPriorityList(AuthenticatesRequests::class, ThrottleFailedTokenAuth::class);
         $middleware->alias([
             'scope' => CheckToken::class,
             'scopes' => CheckTokenForAnyScope::class,
