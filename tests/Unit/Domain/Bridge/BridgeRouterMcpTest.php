@@ -99,6 +99,67 @@ class BridgeRouterMcpTest extends TestCase
         $this->assertNull($result);
     }
 
+    public function test_mcp_server_candidates_returns_only_connected_bridges_in_priority_order(): void
+    {
+        BridgeConnection::create([
+            'team_id' => $this->team->id,
+            'session_id' => 'grace-high',
+            'status' => BridgeConnectionStatus::Disconnected,
+            'priority' => 100,
+            'endpoints' => ['agents' => [], 'mcp_servers' => [['name' => 'playwright']]],
+            'connected_at' => now(),
+            'last_seen_at' => now(),
+        ]);
+        $low = BridgeConnection::create([
+            'team_id' => $this->team->id,
+            'session_id' => 'connected-low',
+            'status' => BridgeConnectionStatus::Connected,
+            'priority' => 1,
+            'endpoints' => ['agents' => [], 'mcp_servers' => [['name' => 'playwright']]],
+            'connected_at' => now(),
+            'last_seen_at' => now(),
+        ]);
+        $high = BridgeConnection::create([
+            'team_id' => $this->team->id,
+            'session_id' => 'connected-high',
+            'status' => BridgeConnectionStatus::Connected,
+            'priority' => 10,
+            'endpoints' => ['agents' => [], 'mcp_servers' => [['name' => 'playwright']]],
+            'connected_at' => now(),
+            'last_seen_at' => now(),
+        ]);
+        BridgeConnection::create([
+            'team_id' => $this->team->id,
+            'session_id' => 'connected-other-server',
+            'status' => BridgeConnectionStatus::Connected,
+            'priority' => 50,
+            'endpoints' => ['agents' => [], 'mcp_servers' => [['name' => 'filesystem']]],
+            'connected_at' => now(),
+            'last_seen_at' => now(),
+        ]);
+
+        $candidates = $this->router->mcpServerCandidates($this->team->id, 'playwright');
+
+        $this->assertSame([$high->id, $low->id], $candidates->pluck('id')->all());
+    }
+
+    public function test_resolve_for_mcp_server_still_returns_grace_period_bridge(): void
+    {
+        $bridge = BridgeConnection::create([
+            'team_id' => $this->team->id,
+            'session_id' => 'grace-only',
+            'status' => BridgeConnectionStatus::Disconnected,
+            'endpoints' => ['agents' => [], 'mcp_servers' => [['name' => 'playwright']]],
+            'connected_at' => now()->subMinute(),
+            'last_seen_at' => now()->subSeconds(10),
+        ]);
+
+        $result = $this->router->resolveForMcpServer($this->team->id, 'playwright');
+
+        $this->assertNotNull($result);
+        $this->assertEquals($bridge->id, $result->id);
+    }
+
     public function test_resolve_for_mcp_server_scoped_to_team(): void
     {
         $otherUser = User::factory()->create();

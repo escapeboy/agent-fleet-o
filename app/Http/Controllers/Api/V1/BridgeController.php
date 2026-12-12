@@ -10,6 +10,7 @@ use App\Domain\Bridge\Models\BridgeConnection;
 use App\Domain\Bridge\Services\BridgeRouter;
 use App\Http\Controllers\Controller;
 use App\Infrastructure\Bridge\BridgeRequestRegistry;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
@@ -333,6 +334,17 @@ class BridgeController extends Controller
      * Both paths use the same validated body shape, so callers don't have
      * to know which transport is in play.
      *
+     * Only Connected bridges are used. Error responses carry an `error_code`:
+     *  - bridge_not_found (404): no bridge lists the server
+     *  - bridge_offline (503, Retry-After): a bridge lists the server but is
+     *    not Connected (disconnect grace window); fails fast, no relay wait
+     *  - bridge_unreachable (502): every Connected HTTP-mode bridge failed to
+     *    connect. A ConnectionException moves on to the next candidate;
+     *    4xx/5xx/timeouts from a reachable daemon never fail over
+     *  - bridge_http_error (502): daemon 5xx or non-JSON body
+     *  - bridge_timeout (504), bridge_error / bridge_exception (502): relay path
+     * Daemon 4xx responses are passed through verbatim.
+     *
      * @response 200 {"result": {"content": [{"type": "text", "text": "..."}]}}
      */
     public function mcpCall(Request $request): Response
@@ -355,13 +367,36 @@ class BridgeController extends Controller
         $stream = (bool) ($validated['stream'] ?? false);
         $requestId = Str::uuid()->toString();
 
-        $bridge = app(BridgeRouter::class)->resolveForMcpServer($teamId, $serverName);
+        $router = app(BridgeRouter::class);
+        $candidates = $router->mcpServerCandidates($teamId, $serverName);
 
-        if (! $bridge) {
-            return response()->json([
-                'error' => "No active bridge with MCP server '{$serverName}'.",
-            ], 404);
+        if ($candidates->isEmpty()) {
+            // Tell "no bridge has the server" apart from "a bridge has it but
+            // is not Connected" (grace window), and fail fast in both cases.
+            $offline = $router->resolveForMcpServer($teamId, $serverName);
+
+            if ($offline === null) {
+                return $this->mcpCallError(
+                    $requestId, $teamId, null, $serverName, 'bridge_not_found',
+                    "No active bridge with MCP server '{$serverName}'.", 404,
+                );
+            }
+
+            /** @var BridgeConnectionStatus|string $status */
+            $status = $offline->status;
+            $statusLabel = $status instanceof BridgeConnectionStatus ? $status->label() : ucfirst($status);
+
+            return $this->mcpCallError(
+                $requestId, $teamId, $offline, $serverName, 'bridge_offline',
+                "Bridge with MCP server '{$serverName}' is offline (status: {$statusLabel}). "
+                    .'Start the bridge daemon and retry.',
+                503,
+                ['Retry-After' => '30'],
+            );
         }
+
+        /** @var BridgeConnection $bridge */
+        $bridge = $candidates->first();
 
         Log::info('BridgeController: proxying MCP call', [
             'request_id' => $requestId,
@@ -387,16 +422,46 @@ class BridgeController extends Controller
                     params: $validated['params'],
                     requestId: $requestId,
                     timeout: $timeout,
+                    teamId: $teamId,
                 );
             }
 
-            return $this->mcpCallViaHttp(
-                bridge: $bridge,
-                serverName: $serverName,
-                method: $validated['method'],
-                params: $validated['params'],
-                requestId: $requestId,
-                timeout: $timeout,
+            // Fail over across Connected HTTP-mode bridges, but only on
+            // connection errors, so a tool call never runs twice.
+            $lastError = null;
+            $previous = null;
+            foreach ($candidates->filter(fn (BridgeConnection $c) => $c->isHttpMode()) as $candidate) {
+                if ($previous !== null) {
+                    Log::warning('BridgeController: MCP bridge unreachable, trying next', [
+                        'request_id' => $requestId,
+                        'team_id' => $teamId,
+                        'server' => $serverName,
+                        'failed_bridge_id' => $previous->id,
+                        'next_bridge_id' => $candidate->id,
+                    ]);
+                }
+
+                $result = $this->mcpCallViaHttp(
+                    bridge: $candidate,
+                    serverName: $serverName,
+                    method: $validated['method'],
+                    params: $validated['params'],
+                    requestId: $requestId,
+                    timeout: $timeout,
+                    teamId: $teamId,
+                    lastError: $lastError,
+                );
+
+                if ($result !== null) {
+                    return $result;
+                }
+
+                $previous = $candidate;
+            }
+
+            return $this->mcpCallError(
+                $requestId, $teamId, $previous ?? $bridge, $serverName, 'bridge_unreachable',
+                'Bridge HTTP-direct call failed: '.($lastError ?? 'no reachable bridge'), 502,
             );
         }
 
@@ -430,16 +495,18 @@ class BridgeController extends Controller
             $item = $registry->popChunk($requestId, $timeout + 10);
 
             if ($item === null) {
-                return response()->json([
-                    'error' => "MCP call timed out after {$timeout}s",
-                ], 504);
+                return $this->mcpCallError(
+                    $requestId, $teamId, $bridge, $serverName, 'bridge_timeout',
+                    "MCP call timed out after {$timeout}s", 504,
+                );
             }
 
             $usage = $registry->getUsage($requestId);
             if (isset($usage['__error'])) {
-                return response()->json([
-                    'error' => $usage['__error'],
-                ], 502);
+                return $this->mcpCallError(
+                    $requestId, $teamId, $bridge, $serverName, 'bridge_error',
+                    (string) $usage['__error'], 502,
+                );
             }
 
             // Return the raw MCP result
@@ -453,10 +520,39 @@ class BridgeController extends Controller
                 'exception' => $e,
             ]);
 
-            return response()->json([
-                'error' => "Bridge MCP call failed: {$e->getMessage()}",
-            ], 502);
+            return $this->mcpCallError(
+                $requestId, $teamId, $bridge, $serverName, 'bridge_exception',
+                "Bridge MCP call failed: {$e->getMessage()}", 502,
+            );
         }
+    }
+
+    /**
+     * Build an mcpCall error response and log one warning line with the
+     * error code, so the cause of each 4xx/5xx can be told apart.
+     *
+     * @param  array<string, string>  $headers
+     */
+    private function mcpCallError(
+        string $requestId,
+        string $teamId,
+        ?BridgeConnection $bridge,
+        string $serverName,
+        string $errorCode,
+        string $message,
+        int $status,
+        array $headers = [],
+    ): JsonResponse {
+        Log::warning('BridgeController: MCP call failed', [
+            'request_id' => $requestId,
+            'team_id' => $teamId,
+            'bridge_id' => $bridge?->id,
+            'server' => $serverName,
+            'error_code' => $errorCode,
+            'status' => $status,
+        ]);
+
+        return response()->json(['error' => $message, 'error_code' => $errorCode], $status, $headers);
     }
 
     /**
@@ -482,7 +578,9 @@ class BridgeController extends Controller
         array $params,
         string $requestId,
         int $timeout,
-    ): JsonResponse {
+        string $teamId,
+        ?string &$lastError = null,
+    ): ?JsonResponse {
         $headers = ['Accept' => 'application/json'];
         if (! empty($bridge->endpoint_secret)) {
             $headers['Authorization'] = 'Bearer '.$bridge->endpoint_secret;
@@ -511,9 +609,17 @@ class BridgeController extends Controller
                 'exception' => $e,
             ]);
 
-            return response()->json([
-                'error' => "Bridge HTTP-direct call failed: {$e->getMessage()}",
-            ], 502);
+            if ($e instanceof ConnectionException) {
+                // Unreachable: let the caller try the next Connected bridge.
+                $lastError = $e->getMessage();
+
+                return null;
+            }
+
+            return $this->mcpCallError(
+                $requestId, $teamId, $bridge, $serverName, 'bridge_unreachable',
+                "Bridge HTTP-direct call failed: {$e->getMessage()}", 502,
+            );
         }
 
         if ($response->clientError()) {
@@ -532,9 +638,10 @@ class BridgeController extends Controller
         }
 
         if ($response->serverError()) {
-            return response()->json([
-                'error' => "Bridge HTTP {$response->status()}: ".substr((string) $response->body(), 0, 500),
-            ], 502);
+            return $this->mcpCallError(
+                $requestId, $teamId, $bridge, $serverName, 'bridge_http_error',
+                "Bridge HTTP {$response->status()}: ".substr((string) $response->body(), 0, 500), 502,
+            );
         }
 
         // Touch last_seen_at so the connection's health stays fresh.
@@ -542,9 +649,10 @@ class BridgeController extends Controller
 
         $payload = $response->json();
         if (! is_array($payload)) {
-            return response()->json([
-                'error' => 'Bridge returned non-JSON body for an HTTP-direct MCP call.',
-            ], 502);
+            return $this->mcpCallError(
+                $requestId, $teamId, $bridge, $serverName, 'bridge_http_error',
+                'Bridge returned non-JSON body for an HTTP-direct MCP call.', 502,
+            );
         }
 
         return response()->json($payload);
@@ -573,6 +681,7 @@ class BridgeController extends Controller
         array $params,
         string $requestId,
         int $timeout,
+        string $teamId,
     ): Response {
         $headers = [
             'Accept' => 'text/event-stream',
@@ -603,9 +712,10 @@ class BridgeController extends Controller
                 'exception' => $e,
             ]);
 
-            return response()->json([
-                'error' => "Bridge HTTP-direct streaming call failed: {$e->getMessage()}",
-            ], 502);
+            return $this->mcpCallError(
+                $requestId, $teamId, $bridge, $serverName, 'bridge_http_error',
+                "Bridge HTTP-direct streaming call failed: {$e->getMessage()}", 502,
+            );
         }
 
         if ($response->clientError()) {
@@ -625,9 +735,10 @@ class BridgeController extends Controller
         }
 
         if ($response->serverError()) {
-            return response()->json([
-                'error' => "Bridge HTTP {$response->status()}: ".substr((string) $response->body(), 0, 500),
-            ], 502);
+            return $this->mcpCallError(
+                $requestId, $teamId, $bridge, $serverName, 'bridge_http_error',
+                "Bridge HTTP {$response->status()}: ".substr((string) $response->body(), 0, 500), 502,
+            );
         }
 
         $bridge->update(['last_seen_at' => now()]);
