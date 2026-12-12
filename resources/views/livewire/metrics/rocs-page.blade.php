@@ -10,7 +10,15 @@
                 </button>
             @endforeach
         </div>
-        <p class="text-xs text-gray-400">ROI = value delivered ÷ AI spend</p>
+        <div class="flex items-center gap-3">
+            <p class="text-xs text-gray-400">ROI = value delivered ÷ AI spend</p>
+            @if($canExportUsage)
+                <a href="{{ route('usage.export', ['from' => $exportFrom, 'to' => $exportTo]) }}"
+                    class="rounded-lg px-3 py-1.5 text-sm font-medium text-gray-500 transition hover:text-gray-700">
+                    Download cost CSV (FOCUS)
+                </a>
+            @endif
+        </div>
     </div>
 
     {{-- Summary Cards --}}
