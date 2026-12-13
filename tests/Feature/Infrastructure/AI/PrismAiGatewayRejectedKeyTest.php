@@ -188,4 +188,83 @@ class PrismAiGatewayRejectedKeyTest extends TestCase
         $this->assertNull($credential->refresh()->rejected_at);
         Notification::assertNothingSent();
     }
+
+    private function rejectedTeamCredential(): TeamProviderCredential
+    {
+        $credential = $this->teamCredential();
+        $credential->forceFill([
+            'rejected_at' => now(),
+            'rejected_reason' => 'Provider returned HTTP 401',
+        ])->save();
+
+        $this->assertTrue($credential->refresh()->isRejected());
+
+        return $credential;
+    }
+
+    public function test_rejected_team_key_fails_fast_without_http_call(): void
+    {
+        $this->rejectedTeamCredential();
+        $this->fakeStatus(401);
+
+        $e = $this->streamAndCatch($this->request());
+
+        $this->assertInstanceOf(ProviderKeyRejectedException::class, $e);
+        $this->assertStringContainsString('OpenAI API key was rejected', $e->getMessage());
+        Http::assertNothingSent();
+    }
+
+    public function test_rejected_team_key_fails_fast_on_complete(): void
+    {
+        $this->rejectedTeamCredential();
+        $this->fakeStatus(401);
+
+        $caught = null;
+        try {
+            (new PrismAiGateway(new CostCalculator))->complete($this->request());
+        } catch (Throwable $e) {
+            $caught = $e;
+        }
+
+        $this->assertInstanceOf(ProviderKeyRejectedException::class, $caught);
+        Http::assertNothingSent();
+    }
+
+    public function test_rejected_team_key_does_not_fall_back_to_platform_key(): void
+    {
+        $this->rejectedTeamCredential();
+        $this->fakeStatus(500);
+
+        $e = $this->streamAndCatch($this->request());
+
+        $this->assertInstanceOf(ProviderKeyRejectedException::class, $e);
+        Http::assertNothingSent();
+    }
+
+    public function test_fail_fast_sends_no_new_alert(): void
+    {
+        $this->rejectedTeamCredential();
+        $this->fakeStatus(401);
+
+        $e = $this->streamAndCatch($this->request());
+
+        $this->assertInstanceOf(ProviderKeyRejectedException::class, $e);
+        Notification::assertNotSentTo([$this->owner, $this->admin], ProviderKeyRejectedNotification::class);
+        $this->assertSame(0, $this->rejectedNotificationRows());
+    }
+
+    public function test_updating_rejected_key_unblocks_calls(): void
+    {
+        $credential = $this->rejectedTeamCredential();
+
+        $credential->update(['credentials' => ['api_key' => 'sk-new-test-key']]);
+        $this->assertNull($credential->refresh()->rejected_at);
+
+        $this->fakeStatus(500);
+
+        $e = $this->streamAndCatch($this->request());
+
+        $this->assertNotInstanceOf(ProviderKeyRejectedException::class, $e);
+        Http::assertSent(fn ($request): bool => $request->hasHeader('Authorization', 'Bearer sk-new-test-key'));
+    }
 }
