@@ -357,6 +357,10 @@ class ComparePagesTest extends TestCase
         $this->assertStringContainsString('approval window', $text);
         $this->assertStringContainsString('WhatsApp', $text);
         $this->assertStringContainsString('tool_allowlist', $text);
+        $this->assertStringContainsString('directly on its own host', $text);
+        $this->assertStringContainsString('follow the Claude Code settings on the bridge machine', $text);
+        $this->assertStringNotContainsStringIgnoringCase('relay bridge', $text);
+        $this->assertDoesNotMatchRegularExpression('/(local and bridge|bridge path)[^.]*dontAsk/iu', $text);
         $this->assertStringNotContainsStringIgnoringCase('tamper-proof', $text);
         $this->assertStringNotContainsStringIgnoringCase('kill switch', $text);
         $this->assertStringNotContainsStringIgnoringCase('one-click', $text);

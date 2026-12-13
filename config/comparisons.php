@@ -802,7 +802,7 @@ return [
             [
                 'heading' => 'Governed Claude Code runs',
                 'paragraphs' => [
-                    'FleetQ can use Claude Code as a local agent, on the same machine or through the relay bridge. On that local and bridge path, Claude Code starts with --permission-mode dontAsk and a settings list of allowed and denied commands, so it only runs what you let it. When a crew member has a tool_allowlist, only those tools are kept in the MCP config handed to the CLI.',
+                    'FleetQ can use Claude Code as a local agent. When FleetQ starts Claude Code directly on its own host, the run starts with --permission-mode dontAsk and a settings list of allowed and denied commands, so it only runs what you let it. Runs that go through the bridge follow the Claude Code settings on the bridge machine instead, so restrict tools there. On both paths, when a crew member has a tool_allowlist, only those tools are kept in the MCP config handed to the CLI.',
                 ],
             ],
             [
