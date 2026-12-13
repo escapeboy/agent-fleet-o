@@ -132,14 +132,26 @@
                                     Expires {{ $token->expires_at->toFormattedDateString() }}
                                 @endif
                             </span>
+                            @if($token->expires_at && $token->expires_at->isFuture() && $token->expires_at->lte(now()->addDays(7)))
+                                <span class="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">Expires soon</span>
+                            @endif
                         </div>
-                        <button
-                            wire:click="revokeApiToken({{ $token->id }})"
-                            wire:confirm="Revoke this API token?"
-                            class="text-sm text-red-600 hover:text-red-800"
-                        >
-                            Revoke
-                        </button>
+                        <div class="flex items-center gap-3">
+                            <button
+                                wire:click="rotateApiToken({{ $token->id }})"
+                                wire:confirm="Rotate this token? The old token stops working immediately."
+                                class="text-sm text-primary-600 hover:text-primary-800"
+                            >
+                                Rotate
+                            </button>
+                            <button
+                                wire:click="revokeApiToken({{ $token->id }})"
+                                wire:confirm="Revoke this API token?"
+                                class="text-sm text-red-600 hover:text-red-800"
+                            >
+                                Revoke
+                            </button>
+                        </div>
                     </div>
                 @endforeach
             </div>

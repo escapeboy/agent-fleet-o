@@ -273,6 +273,7 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
     Route::get('/team/tokens', [TeamController::class, 'tokens']);
     Route::post('/team/tokens', [TeamController::class, 'createToken']);
     Route::delete('/team/tokens/{tokenId}', [TeamController::class, 'revokeToken']);
+    Route::post('/team/tokens/{tokenId}/rotate', [TeamController::class, 'rotateToken']);
 
     // Webhooks
     Route::apiResource('webhooks', WebhookEndpointController::class)->parameters(['webhooks' => 'webhookEndpoint']);

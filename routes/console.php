@@ -60,6 +60,7 @@ Schedule::command('worldmodel:rebuild')->dailyAt('02:15')->withoutOverlapping(60
 Schedule::command('kg:build-communities')->dailyAt('02:45')->withoutOverlapping(60)->onOneServer();
 Schedule::command('kg:merge-entities')->dailyAt('04:30')->withoutOverlapping(30)->onOneServer();
 Schedule::command('signals:cleanup-bug-reports')->dailyAt('03:00');
+Schedule::command('api-tokens:notify-expiring')->dailyAt('08:30')->withoutOverlapping(30)->onOneServer();
 Schedule::command('sanctum:prune-expired --hours=48')->daily();
 Schedule::command('tasks:recover-stuck')->everyFiveMinutes();
 Schedule::command('websites:recover-stuck')->everyFiveMinutes();
