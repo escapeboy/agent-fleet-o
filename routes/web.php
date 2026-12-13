@@ -25,6 +25,7 @@ use App\Http\Controllers\SitemapController;
 use App\Http\Controllers\SkillExportController;
 use App\Http\Controllers\SkillQualityLeaderboardController;
 use App\Http\Controllers\SocialAuthController;
+use App\Http\Controllers\UsageCostExportController;
 use App\Http\Controllers\UseCasesController;
 use App\Http\Controllers\WebsiteDeploymentDownloadController;
 use App\Http\Controllers\WebsitePagePreviewController;
@@ -553,6 +554,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     Route::get('/metrics/models', ModelComparisonPage::class)->name('metrics.models');
     Route::get('/metrics/rocs', RocsPage::class)->name('metrics.rocs');
+    Route::get('/metrics/usage/export', UsageCostExportController::class)->middleware('throttle:10,1')->name('usage.export');
     Route::get('/metrics/ai-routing', AiRoutingPage::class)->name('metrics.ai-routing');
     Route::get('/metrics/time-horizon', TimeHorizonPage::class)->name('metrics.time-horizon');
 
