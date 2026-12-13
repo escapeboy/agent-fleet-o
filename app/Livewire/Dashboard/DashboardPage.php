@@ -21,6 +21,7 @@ use App\Domain\Project\Models\ProjectRun;
 use App\Domain\Shared\Models\TeamProviderCredential;
 use App\Domain\Skill\Models\Skill;
 use App\Domain\Skill\Models\SkillExecution;
+use App\Infrastructure\AI\Exceptions\ProviderKeyRejectedException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Component;
@@ -148,24 +149,20 @@ class DashboardPage extends Component
 
         // Plain array only (no models) so it caches safely.
         $aiSetup = Cache::remember("dashboard.ai_setup:{$teamId}", 60, function () use ($teamId) {
-            $rejected = TeamProviderCredential::where('team_id', $teamId)
+            [$rejected, $valid] = TeamProviderCredential::where('team_id', $teamId)
                 ->where('is_active', true)
-                ->whereNotNull('rejected_at')
-                ->get()
-                ->map(fn (TeamProviderCredential $c) => [
-                    'name' => $c->name ?: ucfirst((string) $c->provider),
-                    'provider' => (string) $c->provider,
-                    'reason' => $c->rejected_reason,
-                ])
-                ->values()
-                ->all();
+                ->get(['name', 'provider', 'rejected_at', 'rejected_reason'])
+                ->partition(fn (TeamProviderCredential $c) => $c->isRejected());
 
             return [
-                'rejected' => $rejected,
-                'hasValidKey' => TeamProviderCredential::where('team_id', $teamId)
-                    ->where('is_active', true)
-                    ->whereNull('rejected_at')
-                    ->exists(),
+                'rejected' => $rejected
+                    ->map(fn (TeamProviderCredential $c) => [
+                        'name' => $c->name ?: ProviderKeyRejectedException::label((string) $c->provider),
+                        'reason' => $c->rejected_reason,
+                    ])
+                    ->values()
+                    ->all(),
+                'hasValidKey' => $valid->isNotEmpty(),
                 'hasBridge' => BridgeConnection::where('team_id', $teamId)->active()->exists(),
             ];
         });
@@ -218,7 +215,6 @@ class DashboardPage extends Component
         return view('livewire.dashboard.dashboard-page', array_merge($kpis, [
             'activeExperiments' => $activeExperiments,
             'alerts' => $alerts,
-            'hasProviderKeys' => $aiSetupStatus !== 'none',
             'aiSetupStatus' => $aiSetupStatus,
             'rejectedProviderKeys' => $aiSetup['rejected'],
             'chatbotKpis' => $chatbotKpis,

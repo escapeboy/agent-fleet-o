@@ -256,7 +256,7 @@
         </div>
     </div>
 
-    {{-- Quick Start — shown when no AI provider keys are configured --}}
+    {{-- Rejected keys — shown while no valid AI provider key remains --}}
     @if(count($rejectedProviderKeys) > 0 && $aiSetupStatus !== 'ok')
         <div class="mt-6 rounded-xl border border-red-200 bg-red-50 p-6">
             <div class="flex items-start gap-4">
@@ -284,6 +284,7 @@
         </div>
     @endif
 
+    {{-- Quick Start — shown when there is no AI provider key and no connected bridge --}}
     @if($aiSetupStatus === 'none')
         <div class="mt-6 rounded-xl border border-blue-200 bg-blue-50 p-6">
             <div class="flex items-start gap-4">
