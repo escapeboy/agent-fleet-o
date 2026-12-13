@@ -737,6 +737,10 @@ class PrismAiGateway implements AiGatewayInterface
      * across jobs. This method ALWAYS explicitly sets the config key — to the team key
      * when a BYOK credential exists, or to the platform key otherwise — to prevent
      * a team's API key from leaking into subsequent jobs that use platform fallback.
+     *
+     * A team anthropic/openai/google key marked rejected (rejected_at set) throws
+     * ProviderKeyRejectedException before any HTTP call. Replacing the key clears
+     * rejected_at (TeamProviderCredential::booted), which unblocks calls again.
      */
     private function applyTeamCredentials(AiRequestDTO $request): void
     {
@@ -785,6 +789,12 @@ class PrismAiGateway implements AiGatewayInterface
             ->first();
 
         if ($credential && $configKey && isset($credential->credentials['api_key'])) {
+            // The provider already rejected this key: fail fast instead of sending
+            // it again, and never fall through to the platform key.
+            if (in_array($request->provider, ['anthropic', 'openai', 'google'], true) && $credential->isRejected()) {
+                throw new ProviderKeyRejectedException($request->provider);
+            }
+
             CredentialEncryption::logAccess(
                 $request->teamId,
                 'team_provider_credential',
