@@ -10,6 +10,7 @@ use App\Domain\Audit\Models\AuditEntry;
 use App\Domain\Audit\Services\OcsfMapper;
 use App\Domain\Tool\Enums\ApprovalTimeoutAction;
 use App\Domain\Tool\Models\Tool;
+use App\Infrastructure\Telemetry\AttributeRedactor;
 use Closure;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -38,7 +39,9 @@ use Throwable;
  * (payload source = approval_condition), refused, or (require_justification)
  * run only when the model gives a written reason, which is stored on an
  * AuditEntry; other calls run directly. A justification given for a held call
- * is stored on the proposal payload, never in payload.arguments.
+ * is stored on the proposal payload, never in payload.arguments. A log_only
+ * rule never changes the outcome: a match is recorded as an AuditEntry
+ * (AUDIT_EVENT_OBSERVED) so a rule can be tried before it is enforced.
  */
 final class ToolApprovalGate
 {
@@ -57,6 +60,8 @@ final class ToolApprovalGate
     public const JUSTIFICATION_ARG = 'justification';
 
     public const AUDIT_EVENT_JUSTIFIED = 'agent.tool_call_justified';
+
+    public const AUDIT_EVENT_OBSERVED = 'agent.tool_call_rule_observed';
 
     public function __construct(
         private readonly CreateActionProposalAction $createProposal,
@@ -119,6 +124,9 @@ final class ToolApprovalGate
      * require_justification runs it only when the reserved optional
      * 'justification' argument is not empty (recorded as an AuditEntry).
      * The justification is always removed before the original tool runs.
+     * log_only rules are evaluated first and on their own: the first matching
+     * one writes an audit row, then the other rules decide as usual (a call
+     * blocked or held by them is still recorded as "would have matched").
      *
      * @param  array<int, PrismToolObject>  $prismTools
      * @param  array<int, mixed>  $conditions  ArgumentPredicateEvaluator rules
@@ -168,7 +176,19 @@ final class ToolApprovalGate
         }
         $positionalIndex = count($paramNames);
 
-        $gated->using(function (...$args) use ($original, $name, $paramNames, $teamId, $agentId, $toolId, $conditions, $minutes, $action, $createProposal, $context, $reserved, $positionalIndex) {
+        // log_only rules never change the outcome of a call; they are evaluated
+        // on their own so they cannot shadow an enforcing rule listed after them.
+        $observeRules = [];
+        $enforceRules = [];
+        foreach ($conditions as $condition) {
+            if (is_array($condition) && ($condition['action'] ?? null) === 'log_only') {
+                $observeRules[] = $condition;
+            } else {
+                $enforceRules[] = $condition;
+            }
+        }
+
+        $gated->using(function (...$args) use ($original, $name, $paramNames, $teamId, $agentId, $toolId, $observeRules, $enforceRules, $minutes, $action, $createProposal, $context, $reserved, $positionalIndex) {
             $justification = null;
             if ($reserved) {
                 $raw = null;
@@ -188,7 +208,16 @@ final class ToolApprovalGate
             }
 
             $arguments = self::namedArguments($args, $paramNames);
-            $match = app(ArgumentPredicateEvaluator::class)->evaluate($conditions, $arguments);
+            $evaluator = app(ArgumentPredicateEvaluator::class);
+
+            if ($observeRules !== []) {
+                $observed = $evaluator->evaluate($observeRules, $arguments);
+                if ($observed !== null) {
+                    self::recordObservation($teamId, $agentId, $toolId, $name, $observed, $arguments);
+                }
+            }
+
+            $match = $evaluator->evaluate($enforceRules, $arguments);
 
             if ($match === null) {
                 return $original(...$args);
@@ -261,6 +290,55 @@ final class ToolApprovalGate
         });
 
         return $gated;
+    }
+
+    /**
+     * Record that a log_only rule matched a call. Only the argument names and
+     * the matched argument (stringified, truncated, redacted for secret-like
+     * names) are stored. A failure is logged and never stops the call.
+     *
+     * @param  array{action: string, reason: string, arg: string, op: string, rule_key: string}  $match
+     * @param  array<string, mixed>  $arguments
+     */
+    private static function recordObservation(string $teamId, string $agentId, string $toolId, string $name, array $match, array $arguments): void
+    {
+        try {
+            $raw = $arguments[$match['arg']] ?? null;
+            $value = match (true) {
+                is_array($raw), is_object($raw) => (string) json_encode($raw, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+                is_bool($raw) => $raw ? 'true' : 'false',
+                is_scalar($raw) => (string) $raw,
+                default => '',
+            };
+            $value = (new AttributeRedactor)->shouldRedact($match['arg']) ? '[REDACTED]' : Str::limit($value, 200);
+
+            $ocsf = OcsfMapper::classify(self::AUDIT_EVENT_OBSERVED);
+            AuditEntry::create([
+                'team_id' => $teamId,
+                'event' => self::AUDIT_EVENT_OBSERVED,
+                'ocsf_class_uid' => $ocsf['class_uid'],
+                'ocsf_severity_id' => $ocsf['severity_id'],
+                'subject_type' => Agent::class,
+                'subject_id' => $agentId,
+                'properties' => [
+                    'tool' => $name,
+                    'tool_id' => $toolId,
+                    'rule_key' => $match['rule_key'],
+                    'arg' => $match['arg'],
+                    'op' => $match['op'],
+                    'rule_reason' => $match['reason'],
+                    'argument_names' => array_keys($arguments),
+                    'matched_value' => $value,
+                ],
+                'created_at' => now(),
+            ]);
+        } catch (Throwable $e) {
+            Log::warning('ToolApprovalGate: could not record a log_only rule match', [
+                'agent_id' => $agentId,
+                'tool' => $name,
+                'exception' => $e::class,
+            ]);
+        }
     }
 
     /**

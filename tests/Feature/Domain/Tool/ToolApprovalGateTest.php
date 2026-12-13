@@ -8,6 +8,7 @@ use App\Domain\Agent\Enums\AgentStatus;
 use App\Domain\Agent\Models\Agent;
 use App\Domain\Agent\Models\AgentPolicy;
 use App\Domain\Agent\Models\AgentPolicyVersion;
+use App\Domain\Agent\Services\ArgumentPredicateEvaluator;
 use App\Domain\Approval\Actions\ApproveActionProposalAction;
 use App\Domain\Approval\Actions\CreateActionProposalAction;
 use App\Domain\Approval\Actions\ExpireStaleApprovalsAction;
@@ -621,6 +622,66 @@ class ToolApprovalGateTest extends TestCase
         $this->assertSame('contains', $properties['op']);
         $this->assertSame('Explain deploys', $properties['rule_reason']);
         $this->assertSame('Release 4.2 approved in standup', $properties['justification']);
+    }
+
+    public function test_log_only_match_runs_the_tool_and_writes_one_audit_row(): void
+    {
+        $rule = ['arg' => 'todos', 'op' => 'contains', 'value' => 'deploy', 'action' => 'log_only', 'reason' => 'Watch deploys'];
+        $planTool = $this->attachConditionalPlanTool([$rule]);
+
+        $result = (string) $this->updatePlanTool()->handle(todos: $this->deployTodos(), justification: 'not needed');
+
+        $this->assertStringContainsString('[ ] deploy to prod', $result);
+        $this->assertSame(0, ActionProposal::count());
+
+        $entry = AuditEntry::where('event', ToolApprovalGate::AUDIT_EVENT_OBSERVED)->sole();
+        $this->assertSame($this->team->id, $entry->getAttribute('team_id'));
+        $this->assertSame(Agent::class, $entry->subject_type);
+        $this->assertSame($this->agent->id, $entry->subject_id);
+        $properties = $entry->getAttribute('properties');
+        $this->assertIsArray($properties);
+        $this->assertSame('update_plan', $properties['tool']);
+        $this->assertSame($planTool->id, $properties['tool_id']);
+        $this->assertSame(ArgumentPredicateEvaluator::ruleKey($rule), $properties['rule_key']);
+        $this->assertSame('todos', $properties['arg']);
+        $this->assertSame('contains', $properties['op']);
+        $this->assertSame('Watch deploys', $properties['rule_reason']);
+        $this->assertSame(['todos'], $properties['argument_names']);
+        $this->assertSame($this->deployTodos(), $properties['matched_value']);
+
+        $this->updatePlanTool()->handle(todos: $this->todos());
+        $this->assertSame(1, AuditEntry::where('event', ToolApprovalGate::AUDIT_EVENT_OBSERVED)->count(), 'a non-matching call writes nothing');
+    }
+
+    public function test_log_only_matched_value_is_truncated_and_redacted(): void
+    {
+        $this->attachConditionalPlanTool([
+            ['arg' => 'todos', 'op' => 'contains', 'value' => 'deploy', 'action' => 'log_only'],
+        ]);
+        $long = json_encode([['content' => 'deploy '.str_repeat('x', 500), 'status' => 'pending']]);
+
+        $this->updatePlanTool()->handle(todos: $long);
+        $value = AuditEntry::where('event', ToolApprovalGate::AUDIT_EVENT_OBSERVED)->sole()->getAttribute('properties')['matched_value'];
+        $this->assertLessThanOrEqual(203, mb_strlen($value));
+
+        config(['telemetry.redacted_attributes' => ['todos']]);
+        $this->updatePlanTool()->handle(todos: $this->deployTodos());
+        $values = AuditEntry::where('event', ToolApprovalGate::AUDIT_EVENT_OBSERVED)->get()
+            ->map(fn (AuditEntry $e) => $e->getAttribute('properties')['matched_value'])->all();
+        $this->assertContains('[REDACTED]', $values);
+    }
+
+    public function test_log_only_rule_does_not_stop_an_enforcing_rule(): void
+    {
+        $this->attachConditionalPlanTool([
+            ['arg' => 'todos', 'op' => 'contains', 'value' => 'deploy', 'action' => 'log_only'],
+            ['arg' => 'todos', 'op' => 'contains', 'value' => 'prod', 'action' => 'block', 'reason' => 'No prod'],
+        ]);
+
+        $result = (string) $this->updatePlanTool()->handle(todos: $this->deployTodos());
+
+        $this->assertStringContainsString('refused by an approval rule', $result);
+        $this->assertSame(1, AuditEntry::where('event', ToolApprovalGate::AUDIT_EVENT_OBSERVED)->count());
     }
 
     public function test_non_matching_call_ignores_justification_and_runs(): void
