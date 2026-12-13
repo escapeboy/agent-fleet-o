@@ -3,6 +3,7 @@
 namespace App\Livewire\Metrics;
 
 use App\Domain\Metrics\Services\RocsCalculator;
+use App\Http\Controllers\UsageCostExportController;
 use Livewire\Component;
 
 class RocsPage extends Component
@@ -24,12 +25,17 @@ class RocsPage extends Component
             default => now()->subMonth(),
         };
 
-        $report = $calculator->forTeam(auth()->user()->currentTeam->id, $cutoff);
+        $user = auth()->user();
+        $team = $user->currentTeam;
+        $report = $calculator->forTeam($team->id, $cutoff);
 
         return view('livewire.metrics.rocs-page', [
             'summary' => $report['summary'],
             'byExperiment' => $report['by_experiment'],
             'byAgent' => $report['by_agent'],
+            'canExportUsage' => UsageCostExportController::canExport($team, $user),
+            'exportFrom' => $cutoff->format('Y-m-d'),
+            'exportTo' => now()->format('Y-m-d'),
         ])->layout('layouts.app', ['header' => 'Return on Cognitive Spend']);
     }
 }
