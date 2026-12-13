@@ -7,6 +7,7 @@ use App\Domain\Agent\Models\AgentExecution;
 use App\Domain\Agent\Models\AiRun;
 use App\Domain\Approval\Enums\ApprovalStatus;
 use App\Domain\Approval\Models\ApprovalRequest;
+use App\Domain\Bridge\Models\BridgeConnection;
 use App\Domain\Budget\Models\CreditLedger;
 use App\Domain\Budget\Services\SpendForecaster;
 use App\Domain\Chatbot\Models\Chatbot;
@@ -145,11 +146,36 @@ class DashboardPage extends Component
 
         $alerts = $this->gatherAlerts();
 
-        $hasProviderKeys = Cache::remember("dashboard.has_provider_keys:{$teamId}", 60, function () use ($teamId) {
-            return TeamProviderCredential::where('team_id', $teamId)
+        // Plain array only (no models) so it caches safely.
+        $aiSetup = Cache::remember("dashboard.ai_setup:{$teamId}", 60, function () use ($teamId) {
+            $rejected = TeamProviderCredential::where('team_id', $teamId)
                 ->where('is_active', true)
-                ->exists();
+                ->whereNotNull('rejected_at')
+                ->get()
+                ->map(fn (TeamProviderCredential $c) => [
+                    'name' => $c->name ?: ucfirst((string) $c->provider),
+                    'provider' => (string) $c->provider,
+                    'reason' => $c->rejected_reason,
+                ])
+                ->values()
+                ->all();
+
+            return [
+                'rejected' => $rejected,
+                'hasValidKey' => TeamProviderCredential::where('team_id', $teamId)
+                    ->where('is_active', true)
+                    ->whereNull('rejected_at')
+                    ->exists(),
+                'hasBridge' => BridgeConnection::where('team_id', $teamId)->active()->exists(),
+            ];
         });
+
+        $aiSetupStatus = match (true) {
+            $aiSetup['hasValidKey'] => 'ok',
+            $aiSetup['hasBridge'] => 'local',
+            count($aiSetup['rejected']) > 0 => 'rejected',
+            default => 'none',
+        };
 
         $team = auth()->user()->currentTeam;
         $chatbotEnabled = (bool) ($team->settings['chatbot_enabled'] ?? false);
@@ -192,7 +218,9 @@ class DashboardPage extends Component
         return view('livewire.dashboard.dashboard-page', array_merge($kpis, [
             'activeExperiments' => $activeExperiments,
             'alerts' => $alerts,
-            'hasProviderKeys' => $hasProviderKeys,
+            'hasProviderKeys' => $aiSetupStatus !== 'none',
+            'aiSetupStatus' => $aiSetupStatus,
+            'rejectedProviderKeys' => $aiSetup['rejected'],
             'chatbotKpis' => $chatbotKpis,
             'chatbotEnabled' => $chatbotEnabled,
             'aiRoutingStats' => $aiRoutingStats,

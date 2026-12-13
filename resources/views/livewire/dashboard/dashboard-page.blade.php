@@ -257,7 +257,34 @@
     </div>
 
     {{-- Quick Start — shown when no AI provider keys are configured --}}
-    @if(!$hasProviderKeys)
+    @if(count($rejectedProviderKeys) > 0 && $aiSetupStatus !== 'ok')
+        <div class="mt-6 rounded-xl border border-red-200 bg-red-50 p-6">
+            <div class="flex items-start gap-4">
+                <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-red-100">
+                    <i class="fa-solid fa-key text-lg text-red-600"></i>
+                </div>
+                <div class="flex-1">
+                    <h3 class="text-base font-semibold text-red-900">AI provider key rejected</h3>
+                    <ul class="mt-2 space-y-1">
+                        @foreach($rejectedProviderKeys as $rejectedKey)
+                            <li class="text-sm text-red-800">
+                                <span class="font-semibold">{{ $rejectedKey['name'] }}</span>:
+                                {{ $rejectedKey['reason'] ?: 'The provider rejected this key.' }}
+                            </li>
+                        @endforeach
+                    </ul>
+                    <p class="mt-2 text-sm text-red-800">Agent runs that use this key will fail until it is replaced.</p>
+                    <div class="mt-3">
+                        <a href="{{ route('team.settings') }}" class="inline-flex items-center rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700">
+                            Replace key
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    @endif
+
+    @if($aiSetupStatus === 'none')
         <div class="mt-6 rounded-xl border border-blue-200 bg-blue-50 p-6">
             <div class="flex items-start gap-4">
                 <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-blue-100">
@@ -268,7 +295,7 @@
                     <p class="mt-1 text-sm text-blue-800">
                         FleetQ needs an AI provider to power agents, skills, and workflows. Free options available — no credit card needed.
                     </p>
-                    <div class="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    <div class="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
                         <div class="rounded-lg bg-white/80 px-3 py-2">
                             <p class="text-sm font-medium text-gray-900">Groq</p>
                             <p class="text-xs text-gray-500">Llama 3.3 70B, free tier</p>
@@ -283,6 +310,11 @@
                             <p class="text-sm font-medium text-gray-900">Google AI</p>
                             <p class="text-xs text-gray-500">Gemini Flash, free tier</p>
                             <a href="https://aistudio.google.com/apikey" target="_blank" class="mt-1 inline-block text-xs font-medium text-primary-600 hover:text-primary-800">Get free key &rarr;</a>
+                        </div>
+                        <div class="rounded-lg bg-white/80 px-3 py-2">
+                            <p class="text-sm font-medium text-gray-900">Run models locally with FleetQ Bridge</p>
+                            <p class="text-xs text-gray-500">Use Ollama, LM Studio or a local coding agent — no cloud key</p>
+                            <a href="{{ \App\Infrastructure\AI\Exceptions\BridgeNotConnectedException::DOWNLOAD_URL }}" target="_blank" rel="noopener" class="mt-1 inline-block text-xs font-medium text-primary-600 hover:text-primary-800">Get FleetQ Bridge &rarr;</a>
                         </div>
                     </div>
                     <div class="mt-3">
