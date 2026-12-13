@@ -54,6 +54,9 @@ use Illuminate\Support\Facades\Log;
  * @property string|null $budget_period
  * @property Carbon|null $budget_period_started_at
  * @property Carbon|null $budget_warned_at
+ * @property string|null $budget_saver_provider
+ * @property string|null $budget_saver_model
+ * @property int|null $budget_saver_threshold_pct
  * @property int|null $max_credits_per_call
  * @property int $cost_per_1k_input
  * @property int $cost_per_1k_output
@@ -91,6 +94,9 @@ class Agent extends Model
         'budget_spent_credits',
         'budget_period',
         'budget_period_started_at',
+        'budget_saver_provider',
+        'budget_saver_model',
+        'budget_saver_threshold_pct',
         'max_credits_per_call',
         'evaluation_enabled',
         'evaluation_sample_rate',
@@ -150,6 +156,7 @@ class Agent extends Model
             'budget_spent_credits' => 'integer',
             'budget_period_started_at' => 'datetime',
             'budget_warned_at' => 'datetime',
+            'budget_saver_threshold_pct' => 'integer',
             'max_credits_per_call' => 'integer',
             'evaluation_enabled' => 'boolean',
             'evaluation_sample_rate' => 'float',
@@ -348,6 +355,48 @@ class Agent extends Model
         }
 
         return (int) $this->budget_spent_credits;
+    }
+
+    /**
+     * Percent of the budget cap at which the budget saver model takes over (default 80).
+     */
+    public function budgetSaverThresholdPct(): int
+    {
+        return $this->budget_saver_threshold_pct ?? 80;
+    }
+
+    /**
+     * True when the agent has a cap, a full saver provider/model pair, and has spent
+     * at least the saver threshold of its cap in the current budget period.
+     */
+    public function isBudgetSaverActive(): bool
+    {
+        if ($this->budget_cap_credits === null || $this->budget_cap_credits <= 0) {
+            return false;
+        }
+
+        if (empty($this->budget_saver_provider) || empty($this->budget_saver_model)) {
+            return false;
+        }
+
+        return $this->effectiveBudgetSpentCredits() * 100 >= $this->budget_cap_credits * $this->budgetSaverThresholdPct();
+    }
+
+    /**
+     * The saver provider/model pair, or null when either part is missing.
+     *
+     * @return array{provider: string, model: string}|null
+     */
+    public function budgetSaverPair(): ?array
+    {
+        if (empty($this->budget_saver_provider) || empty($this->budget_saver_model)) {
+            return null;
+        }
+
+        return [
+            'provider' => (string) $this->budget_saver_provider,
+            'model' => (string) $this->budget_saver_model,
+        ];
     }
 
     /**

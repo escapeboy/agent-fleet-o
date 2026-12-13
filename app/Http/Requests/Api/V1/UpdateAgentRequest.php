@@ -47,6 +47,10 @@ class UpdateAgentRequest extends FormRequest
             'config.callable_agent_ids.*' => ['uuid', Rule::exists('agents', 'id')->where('team_id', $teamId)],
             'constraints' => ['sometimes', 'array'],
             'budget_cap_credits' => ['sometimes', 'nullable', 'integer', 'min:0'],
+            // No 'sometimes' here: required_with must also fire when the other half of the pair is absent.
+            'budget_saver_provider' => ['nullable', 'string', 'max:50', 'required_with:budget_saver_model'],
+            'budget_saver_model' => ['nullable', 'string', 'max:100', 'required_with:budget_saver_provider'],
+            'budget_saver_threshold_pct' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:100'],
             'skill_ids' => ['sometimes', 'array'],
             'skill_ids.*' => ['uuid', Rule::exists('skills', 'id')->where('team_id', $teamId)],
             'tool_ids' => ['sometimes', 'array'],
