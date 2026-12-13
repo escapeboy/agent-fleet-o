@@ -86,6 +86,24 @@ class DashboardAiSetupCardTest extends TestCase
             ->assertDontSee(self::SETUP_HEADING);
     }
 
+    public function test_several_rejected_keys_use_plural_wording(): void
+    {
+        $first = $this->credential('openai', 'Main OpenAI key');
+        $second = $this->credential('anthropic', 'Backup Anthropic key');
+        TeamProviderCredential::whereKey([$first->id, $second->id])->update([
+            'rejected_at' => now(),
+            'rejected_reason' => null,
+        ]);
+
+        Livewire::test(DashboardPage::class)
+            ->assertSee('AI provider keys rejected')
+            ->assertSee('Main OpenAI key')
+            ->assertSee('Backup Anthropic key')
+            ->assertSee('The provider rejected this key.')
+            ->assertSee('these keys will fail until they are replaced')
+            ->assertSee('Replace keys');
+    }
+
     public function test_valid_key_hides_setup_and_rejected_cards(): void
     {
         $this->credential('openai', 'Main OpenAI key');

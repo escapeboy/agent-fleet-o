@@ -261,22 +261,22 @@
         <div class="mt-6 rounded-xl border border-red-200 bg-red-50 p-6">
             <div class="flex items-start gap-4">
                 <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-red-100">
-                    <i class="fa-solid fa-key text-lg text-red-600"></i>
+                    <i class="fa-solid fa-key text-lg text-red-600" aria-hidden="true"></i>
                 </div>
-                <div class="flex-1">
-                    <h3 class="text-base font-semibold text-red-900">AI provider key rejected</h3>
+                <div class="min-w-0 flex-1">
+                    <h3 class="text-base font-semibold text-red-900">AI provider {{ count($rejectedProviderKeys) > 1 ? 'keys' : 'key' }} rejected</h3>
                     <ul class="mt-2 space-y-1">
                         @foreach($rejectedProviderKeys as $rejectedKey)
-                            <li class="text-sm text-red-800">
+                            <li class="break-words text-sm text-red-800">
                                 <span class="font-semibold">{{ $rejectedKey['name'] }}</span>:
                                 {{ $rejectedKey['reason'] ?: 'The provider rejected this key.' }}
                             </li>
                         @endforeach
                     </ul>
-                    <p class="mt-2 text-sm text-red-800">Agent runs that use this key will fail until it is replaced.</p>
+                    <p class="mt-2 text-sm text-red-800">Agent runs that use {{ count($rejectedProviderKeys) > 1 ? 'these keys will fail until they are' : 'this key will fail until it is' }} replaced.</p>
                     <div class="mt-3">
                         <a href="{{ route('team.settings') }}" class="inline-flex items-center rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700">
-                            Replace key
+                            Replace {{ count($rejectedProviderKeys) > 1 ? 'keys' : 'key' }}
                         </a>
                     </div>
                 </div>
