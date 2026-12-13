@@ -81,6 +81,14 @@ class AgentDetailPage extends Component
     /** '' = lifetime cap, 'daily' or 'monthly' = cap resets at the UTC day/month start. */
     public string $editBudgetPeriod = '';
 
+    /** Cheaper provider/model used once spend reaches the saver threshold of the cap. */
+    public string $editBudgetSaverProvider = '';
+
+    public string $editBudgetSaverModel = '';
+
+    /** null = default (80%). */
+    public ?int $editBudgetSaverThresholdPct = null;
+
     public ?int $editMaxCreditsPerCall = null;
 
     /** '' = unassigned, otherwise the user id of a team member. Team-scope agents only. */
@@ -294,6 +302,9 @@ class AgentDetailPage extends Component
         $this->editModel = $this->agent->model;
         $this->editBudgetCap = $this->agent->budget_cap_credits;
         $this->editBudgetPeriod = $this->agent->budget_period ?? '';
+        $this->editBudgetSaverProvider = $this->agent->budget_saver_provider ?? '';
+        $this->editBudgetSaverModel = $this->agent->budget_saver_model ?? '';
+        $this->editBudgetSaverThresholdPct = $this->agent->budget_saver_threshold_pct;
         $this->editOwnerUserId = (string) ($this->agent->owner_user_id ?? '');
         $this->editMaxCreditsPerCall = Schema::hasColumn('agents', 'max_credits_per_call')
             ? $this->agent->max_credits_per_call
@@ -389,6 +400,9 @@ class AgentDetailPage extends Component
             'editUseToolSearch' => ['nullable', 'boolean'],
             'editToolSearchTopK' => ['nullable', 'integer', 'min:1', 'max:20'],
             'editBudgetPeriod' => 'nullable|in:daily,monthly',
+            'editBudgetSaverProvider' => 'nullable|string|max:50|required_with:editBudgetSaverModel',
+            'editBudgetSaverModel' => 'nullable|string|max:100|required_with:editBudgetSaverProvider',
+            'editBudgetSaverThresholdPct' => 'nullable|integer|min:1|max:100',
         ]);
 
         // Spending limits: only the team owner or an admin may change them.
@@ -528,6 +542,9 @@ class AgentDetailPage extends Component
             'model' => $this->editModel,
             'budget_cap_credits' => $this->editBudgetCap,
             'budget_period' => $this->editBudgetPeriod ?: null,
+            'budget_saver_provider' => $this->editBudgetSaverProvider ?: null,
+            'budget_saver_model' => $this->editBudgetSaverModel ?: null,
+            'budget_saver_threshold_pct' => $this->editBudgetSaverThresholdPct,
             'tool_profile' => $this->editToolProfile ?: null,
             // max_credits_per_call only applied when the cloud column exists.
         ];

@@ -465,6 +465,63 @@ class ProviderResolverTest extends TestCase
         $this->assertSame('claude-sonnet-5-5', $resolved['model']);
     }
 
+    public function test_resolve_returns_budget_saver_pair_past_threshold(): void
+    {
+        Config::set('local_llm.enabled', false);
+        Config::set('local_agents.enabled', false);
+        Config::set('services.platform_api_keys.anthropic', 'sk-ant-key');
+
+        $team = Team::factory()->create();
+        $agent = Agent::factory()->create([
+            'team_id' => $team->id,
+            'provider' => 'anthropic',
+            'model' => 'claude-sonnet-4-5',
+            'budget_cap_credits' => 100,
+            'budget_spent_credits' => 85,
+            'budget_period' => null,
+            'budget_saver_provider' => 'anthropic',
+            'budget_saver_model' => 'claude-haiku-4-5',
+        ]);
+
+        $this->assertSame(
+            ['provider' => 'anthropic', 'model' => 'claude-haiku-4-5'],
+            $this->resolver->resolve(agent: $agent, team: $team),
+        );
+
+        $withSource = $this->resolver->resolveWithSource(agent: $agent, team: $team);
+        $this->assertSame('anthropic', $withSource['provider']);
+        $this->assertSame('claude-haiku-4-5', $withSource['model']);
+        $this->assertSame('agent_budget_saver', $withSource['source']);
+    }
+
+    public function test_resolve_returns_agent_pair_below_budget_saver_threshold(): void
+    {
+        Config::set('local_llm.enabled', false);
+        Config::set('local_agents.enabled', false);
+        Config::set('services.platform_api_keys.anthropic', 'sk-ant-key');
+
+        $team = Team::factory()->create();
+        $agent = Agent::factory()->create([
+            'team_id' => $team->id,
+            'provider' => 'anthropic',
+            'model' => 'claude-sonnet-4-5',
+            'budget_cap_credits' => 100,
+            'budget_spent_credits' => 50,
+            'budget_period' => null,
+            'budget_saver_provider' => 'anthropic',
+            'budget_saver_model' => 'claude-haiku-4-5',
+        ]);
+
+        $this->assertSame(
+            ['provider' => 'anthropic', 'model' => 'claude-sonnet-4-5'],
+            $this->resolver->resolve(agent: $agent, team: $team),
+        );
+
+        $withSource = $this->resolver->resolveWithSource(agent: $agent, team: $team);
+        $this->assertSame('claude-sonnet-4-5', $withSource['model']);
+        $this->assertSame('agent', $withSource['source']);
+    }
+
     public function test_model_label_matches_model_id_for_dynamically_discovered_ollama_models(): void
     {
         Config::set('local_llm.enabled', true);

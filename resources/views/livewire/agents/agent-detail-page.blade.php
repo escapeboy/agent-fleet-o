@@ -106,6 +106,24 @@
                     @endif
                 </div>
 
+                {{-- Budget saver --}}
+                <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                    <x-form-select wire:model="editBudgetSaverProvider" label="Budget Saver Provider"
+                        :error="$errors->first('editBudgetSaverProvider')">
+                        <option value="">None</option>
+                        @foreach($providers as $key => $p)
+                            <option value="{{ $key }}">{{ $p['name'] }}</option>
+                        @endforeach
+                    </x-form-select>
+
+                    <x-form-input wire:model="editBudgetSaverModel" label="Budget Saver Model" type="text"
+                        :error="$errors->first('editBudgetSaverModel')" />
+
+                    <x-form-input wire:model.number="editBudgetSaverThresholdPct" label="Saver Threshold (%)" type="number" min="1" max="100"
+                        placeholder="80" :error="$errors->first('editBudgetSaverThresholdPct')" />
+                </div>
+                <p class="-mt-2 text-xs text-gray-500">The saver model is used once spend reaches the threshold of the budget cap in the current period. The hard cap still applies.</p>
+
                 @if(\Illuminate\Support\Facades\Schema::hasColumn('agents', 'max_credits_per_call'))
                 <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <x-form-input wire:model.number="editMaxCreditsPerCall" label="Max credits per call (override)" type="number" min="1"
