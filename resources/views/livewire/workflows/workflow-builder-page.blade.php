@@ -77,12 +77,7 @@
     @endif
 
     {{-- Flash Messages --}}
-    @if(session('success'))
-        <div class="mx-4 mt-2 rounded-lg bg-green-50 p-3 text-sm text-green-700">{{ session('success') }}</div>
-    @endif
-    @if(session('error'))
-        <div class="mx-4 mt-2 rounded-lg bg-red-50 p-3 text-sm text-red-700">{{ session('error') }}</div>
-    @endif
+    <x-flash class="mx-4 mt-2" />
 
     {{-- Execution Mode Banner --}}
     @if($executionMode)
