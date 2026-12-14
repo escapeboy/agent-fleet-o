@@ -1,9 +1,5 @@
 <div class="mx-auto max-w-3xl space-y-6 py-2">
-    @if (session('message'))
-        <div class="rounded-lg border border-primary-200 bg-primary-50 px-4 py-2 text-sm text-primary-700">
-            {{ session('message') }}
-        </div>
-    @endif
+    <x-flash />
 
     <div>
         <h1 class="text-lg font-semibold text-gray-900">Git Sync</h1>

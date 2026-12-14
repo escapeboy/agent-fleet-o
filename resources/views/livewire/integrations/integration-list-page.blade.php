@@ -1,11 +1,6 @@
 <div class="space-y-6">
     {{-- Flash Messages --}}
-    @if(session()->has('message'))
-        <div class="rounded-lg bg-green-50 p-3 text-sm text-green-700" x-data x-init="setTimeout(() => $el.remove(), 5000)">{{ session('message') }}</div>
-    @endif
-    @if(session()->has('error'))
-        <div class="rounded-lg bg-red-50 p-3 text-sm text-red-700" x-data x-init="setTimeout(() => $el.remove(), 5000)">{{ session('error') }}</div>
-    @endif
+    <x-flash />
 
     {{-- Page Header --}}
     <div>
