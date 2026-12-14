@@ -26,6 +26,8 @@ class ProfileConnectedAccountsToolTest extends TestCase
     {
         $response = app(ProfileConnectedAccountsTool::class)->handle(new Request([]));
 
+        $this->assertFalse($response->isError(), (string) $response->content());
+
         $rows = json_decode((string) $response->content(), true);
 
         return collect($rows)->keyBy('provider')->all();
@@ -76,5 +78,29 @@ class ProfileConnectedAccountsToolTest extends TestCase
 
         $this->assertTrue($rows['google']['connected']);
         $this->assertSame('Jane', $rows['google']['identity']);
+    }
+
+    public function test_accounts_linked_by_another_user_are_not_reported(): void
+    {
+        UserSocialAccount::create([
+            'user_id' => User::factory()->create()->id,
+            'provider' => 'google',
+            'provider_user_id' => 'g-other',
+            'email' => 'other@example.com',
+        ]);
+
+        $rows = $this->connectedRows();
+
+        $this->assertFalse($rows['google']['connected']);
+        $this->assertNull($rows['google']['identity']);
+    }
+
+    public function test_unauthenticated_request_is_rejected(): void
+    {
+        auth()->logout();
+
+        $response = app(ProfileConnectedAccountsTool::class)->handle(new Request([]));
+
+        $this->assertTrue($response->isError());
     }
 }
