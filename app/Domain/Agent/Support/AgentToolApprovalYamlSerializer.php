@@ -42,7 +42,7 @@ final class AgentToolApprovalYamlSerializer
 
     private const TRANSFORMS = ['length', 'lower', 'upper', 'abs', 'int', 'float'];
 
-    private const ACTIONS = ['block', 'require_approval', 'require_justification'];
+    private const ACTIONS = ['block', 'require_approval', 'require_justification', 'log_only'];
 
     private const TOP_LEVEL_KEYS = ['apiVersion', 'kind', 'metadata', 'tools'];
 

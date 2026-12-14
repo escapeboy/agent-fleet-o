@@ -24,6 +24,7 @@ use App\Domain\AgentChatProtocol\Actions\PublishAgentManifestAction;
 use App\Domain\AgentChatProtocol\Actions\RevokeAgentManifestAction;
 use App\Domain\AgentChatProtocol\Actions\RotateAgentChatSecretAction;
 use App\Domain\AgentChatProtocol\Enums\AgentChatVisibility;
+use App\Domain\Audit\Models\AuditEntry;
 use App\Domain\Bridge\Services\BridgeRouter;
 use App\Domain\Budget\Services\BudgetCapPermission;
 use App\Domain\Budget\Services\CostCalculator;
@@ -36,6 +37,7 @@ use App\Domain\Tool\Enums\ApprovalTimeoutAction;
 use App\Domain\Tool\Enums\ToolApprovalMode;
 use App\Domain\Tool\Models\Tool;
 use App\Domain\Tool\Models\ToolSearchLog;
+use App\Domain\Tool\Services\ToolApprovalGate;
 use App\Infrastructure\AI\Enums\ReasoningEffort;
 use App\Infrastructure\AI\Exceptions\BridgeNotConnectedException;
 use App\Infrastructure\AI\Services\ProviderResolver;
@@ -1231,6 +1233,26 @@ class AgentDetailPage extends Component
                 ->get()
             : collect();
 
+        // log_only rule matches in the last 7 days: [tool_id][rule_key] => count.
+        // Grouped in PHP so no JSON SQL is needed (Postgres and sqlite).
+        $logOnlyMatchCounts = [];
+        $observations = AuditEntry::withoutGlobalScopes()
+            ->where('team_id', $this->agent->team_id)
+            ->where('subject_type', Agent::class)
+            ->where('subject_id', $this->agent->id)
+            ->where('event', ToolApprovalGate::AUDIT_EVENT_OBSERVED)
+            ->where('created_at', '>=', now()->subDays(7))
+            ->limit(5000)
+            ->pluck('properties');
+        foreach ($observations as $properties) {
+            $properties = is_array($properties) ? $properties : [];
+            $toolId = $properties['tool_id'] ?? null;
+            $ruleKey = $properties['rule_key'] ?? null;
+            if (is_string($toolId) && is_string($ruleKey)) {
+                $logOnlyMatchCounts[$toolId][$ruleKey] = ($logOnlyMatchCounts[$toolId][$ruleKey] ?? 0) + 1;
+            }
+        }
+
         // The owner picker only exists in the edit form of team-scope agents.
         $agentTeam = $this->editing && $this->agent->getAttribute('scope') === AgentScope::Team
             ? Team::find($this->agent->team_id)
@@ -1253,6 +1275,7 @@ class AgentDetailPage extends Component
             'hooks' => $hooks,
             'recentToolSearches' => $recentToolSearches,
             'bridgeOffline' => $bridgeOffline,
+            'logOnlyMatchCounts' => $logOnlyMatchCounts,
             'bridgeDownloadUrl' => BridgeNotConnectedException::DOWNLOAD_URL,
             'teamMembers' => $agentTeam
                 ? $agentTeam->users()->orderBy('name')->get(['users.id', 'users.name'])

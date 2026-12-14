@@ -1109,6 +1109,28 @@
                                             Save
                                         </button>
                                     </div>
+                                    @php
+                                        $logOnlyRules = array_values(array_filter(
+                                            is_array($tool->pivot->approval_conditions) ? $tool->pivot->approval_conditions : [],
+                                            fn ($rule) => is_array($rule) && ($rule['action'] ?? null) === 'log_only',
+                                        ));
+                                    @endphp
+                                    @if($logOnlyRules !== [])
+                                        <div class="mt-3 space-y-1">
+                                            @foreach($logOnlyRules as $rule)
+                                                @php
+                                                    $ruleValue = $rule['value'] ?? null;
+                                                    $ruleValue = is_array($ruleValue) ? json_encode($ruleValue) : (is_bool($ruleValue) ? ($ruleValue ? 'true' : 'false') : (string) $ruleValue);
+                                                    $ruleMatches = $logOnlyMatchCounts[(string) $tool->id][\App\Domain\Agent\Services\ArgumentPredicateEvaluator::ruleKey($rule)] ?? 0;
+                                                @endphp
+                                                <p class="text-xs text-gray-600">
+                                                    <span class="font-medium">Log only: {{ $rule['arg'] ?? '' }} {{ $rule['op'] ?? '' }} {{ $ruleValue }}</span>
+                                                    <span class="text-gray-500">— would have matched {{ $ruleMatches }} times in the last 7 days</span>
+                                                </p>
+                                            @endforeach
+                                            <p class="text-xs text-gray-400">Rules are changed through YAML import or the MCP tool.</p>
+                                        </div>
+                                    @endif
                                 </td>
                             </tr>
                         @empty

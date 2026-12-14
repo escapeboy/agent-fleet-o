@@ -11,6 +11,7 @@ use App\Domain\Approval\Models\ActionProposal;
 use App\Domain\Shared\Models\Team;
 use App\Domain\Tool\Services\ToolApprovalGate;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Tests\TestCase;
 
 class ToolCallGovernorTest extends TestCase
@@ -194,7 +195,7 @@ class ToolCallGovernorTest extends TestCase
         // Agent-raised proposals carry the same 24h approval window as the
         // assistant / integration / git gates — without it they never expire.
         $this->assertNotNull($proposal->expires_at);
-        $this->assertTrue($proposal->expires_at->between(now()->addHours(23), now()->addHours(25)));
+        $this->assertTrue(Carbon::parse($proposal->expires_at)->between(now()->addHours(23), now()->addHours(25)));
     }
 
     public function test_arg_predicate_approval_records_tool_row_and_execution_context(): void
@@ -250,6 +251,17 @@ class ToolCallGovernorTest extends TestCase
         $reason = ToolApprovalGate::withBypass('run_sql', $this->agent->id, fn () => $this->governor()->assert($this->agent, 'run_sql', ['scan_gb' => 80]));
 
         $this->assertSame('Scan too large.', $reason);
+    }
+
+    public function test_log_only_hook_predicate_is_still_denied(): void
+    {
+        config(['agent.tool_governance.argument_predicates' => true]);
+        $this->argPredicateHook([
+            ['arg' => 'scan_gb', 'op' => 'gt', 'value' => 50, 'action' => 'log_only', 'reason' => 'Trial rule.'],
+        ]);
+
+        $this->assertSame('Trial rule.', $this->governor()->assert($this->agent, 'run_sql', ['scan_gb' => 80]));
+        $this->assertSame(0, ActionProposal::count());
     }
 
     public function test_arg_predicate_is_noop_when_subflag_disabled(): void
