@@ -5,6 +5,7 @@ namespace App\Livewire\Teams;
 use App\Domain\Bridge\Actions\TerminateBridgeConnection;
 use App\Domain\Bridge\Enums\BridgeConnectionStatus;
 use App\Domain\Bridge\Models\BridgeConnection;
+use App\Domain\Shared\Actions\TestProviderCredentialAction;
 use App\Domain\Shared\Models\TeamProviderCredential;
 use App\Domain\Shared\Services\SsrfGuard;
 use App\Domain\Shared\Services\TeamFeatures;
@@ -798,6 +799,21 @@ class TeamSettingsPage extends Component
         session()->flash('message', 'Provider credential removed.');
     }
 
+    public function testProviderCredential(string $id): void
+    {
+        $this->authorize('manage-team', auth()->user()->currentTeam);
+
+        $credential = TeamProviderCredential::where('team_id', auth()->user()->current_team_id)
+            ->whereIn('provider', static::BYOK_PROVIDERS)
+            ->findOrFail($id);
+
+        $result = app(TestProviderCredentialAction::class)->execute($credential);
+
+        $label = static::PROVIDER_LABELS[$credential->provider] ?? ucfirst($credential->provider);
+        $key = $result['status'] === ProviderKeyVerifier::STATUS_INVALID ? 'error' : 'message';
+        session()->flash($key, $label.' key test: '.$result['message']);
+    }
+
     public function createApiToken(): void
     {
         $this->authorize('update-self');
@@ -834,6 +850,30 @@ class TeamSettingsPage extends Component
         $user->sanctumTokens()->where('id', $tokenId)->delete();
 
         session()->flash('message', 'API token revoked.');
+    }
+
+    public function rotateApiToken(int $tokenId): void
+    {
+        $this->authorize('update-self');
+
+        $user = auth()->user();
+        $old = $user->sanctumTokens()->whereKey($tokenId)->first();
+
+        if ($old === null) {
+            session()->flash('error', 'API token not found.');
+
+            return;
+        }
+
+        if (! SanctumTokenIssuer::canRotate($user, $old)) {
+            session()->flash('error', 'Only team owners and admins can rotate this token.');
+
+            return;
+        }
+
+        $this->newToken = SanctumTokenIssuer::rotate($user, $old)->plainTextToken;
+
+        session()->flash('message', 'API token rotated. Copy it now — it won\'t be shown again.');
     }
 
     // GPU Compute provider credentials
