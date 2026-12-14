@@ -63,6 +63,19 @@ class GitSyncPageTest extends TestCase
         ]);
     }
 
+    public function test_save_flash_uses_shared_status_box(): void
+    {
+        $repo = $this->repo();
+
+        Livewire::test(GitSyncPage::class)
+            ->set('selectedRepoId', $repo->id)
+            ->set('branch', 'fleetq-context')
+            ->call('saveContextSync')
+            ->assertSeeHtml('role="status"')
+            ->assertSee('Context Git sync saved.')
+            ->assertDontSeeHtml('bg-primary-50 px-4 py-2');
+    }
+
     public function test_export_now_queues_a_push(): void
     {
         Queue::fake();
