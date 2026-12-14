@@ -36,7 +36,7 @@ class McpHttpClientSseErrorMessageTest extends TestCase
 
         $this->assertStringContainsString('SSE connect failed: HTTP 404', $message);
         $this->assertStringContainsString('http://h/mcp/sse', $message);
-        $this->assertStringContainsString('/sse', $message);
+        $this->assertStringContainsString("'/sse' was appended", $message);
         $this->assertStringContainsString('base URL', $message);
         $this->assertStringNotContainsString('SECRET123', $message);
     }
@@ -99,5 +99,35 @@ class McpHttpClientSseErrorMessageTest extends TestCase
         $this->assertStringContainsString('http://h/mcp/sse', $message);
         $this->assertStringNotContainsString('pw@', $message);
         $this->assertStringNotContainsString('SECRET123', $message);
+    }
+
+    public function test_token_like_session_path_segment_is_masked(): void
+    {
+        Http::fake(function (Request $request) {
+            if ($request->method() === 'GET') {
+                return Http::response("event: endpoint\ndata: /messages/3f2a9c1e7b4d4e0a9f1c\n\n");
+            }
+            if (str_starts_with((string) parse_url($request->url(), PHP_URL_PATH), '/messages/')) {
+                return Http::response('boom', 500);
+            }
+
+            return Http::response('nope', 404);
+        });
+
+        $message = $this->messageOf(fn () => (new McpHttpClient)->callTool('http://h/mcp/sk1ab2cd3ef4gh5ij6kl', 'x'));
+
+        $this->assertStringContainsString('http://h/messages/***', $message);
+        $this->assertStringNotContainsString('3f2a9c1e7b4d4e0a9f1c', $message);
+        $this->assertStringNotContainsString('sk1ab2cd3ef4gh5ij6kl', $message);
+    }
+
+    public function test_token_like_path_segment_in_server_url_is_masked_on_connect(): void
+    {
+        $this->fakeStatuses(404, 404);
+
+        $connect = $this->messageOf(fn () => (new McpHttpClient)->listTools('http://h/mcp/sk1ab2cd3ef4gh5ij6kl'));
+
+        $this->assertStringContainsString('http://h/mcp/***/sse', $connect);
+        $this->assertStringNotContainsString('sk1ab2cd3ef4gh5ij6kl', $connect);
     }
 }
