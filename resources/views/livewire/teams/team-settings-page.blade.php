@@ -60,13 +60,23 @@
                                 <p class="mt-0.5 text-xs text-red-600">{{ $cred->rejected_reason }}</p>
                             @endif
                         </div>
-                        <button
-                            wire:click="removeProviderCredential('{{ $cred->id }}')"
-                            wire:confirm="Remove this API key?"
-                            class="text-sm text-red-600 hover:text-red-800"
-                        >
-                            Remove
-                        </button>
+                        <div class="flex items-center gap-3">
+                            <button
+                                wire:click="testProviderCredential('{{ $cred->id }}')"
+                                wire:loading.attr="disabled"
+                                wire:target="testProviderCredential('{{ $cred->id }}')"
+                                class="text-sm text-primary-600 hover:text-primary-800 disabled:opacity-50"
+                            >
+                                Test key
+                            </button>
+                            <button
+                                wire:click="removeProviderCredential('{{ $cred->id }}')"
+                                wire:confirm="Remove this API key?"
+                                class="text-sm text-red-600 hover:text-red-800"
+                            >
+                                Remove
+                            </button>
+                        </div>
                     </div>
                 @endforeach
             </div>
