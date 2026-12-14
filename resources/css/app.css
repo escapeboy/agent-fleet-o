@@ -54,6 +54,13 @@
     --color-code-bg: var(--code-bg);
 }
 
+/* Livewire marks the element that started a request with data-loading. */
+[data-loading] {
+    opacity: .6;
+    cursor: wait;
+    pointer-events: none;
+}
+
 /* ─── Global Theme Overrides ───
  * Remap hardcoded Tailwind utilities inside the app content area
  * so that authenticated pages automatically inherit the active theme.
