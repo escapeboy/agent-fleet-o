@@ -26,7 +26,7 @@ final class PrometheusMetricsController extends Controller
 {
     public function __invoke(PrometheusRegistry $registry): Response
     {
-        if (! config('observability.prometheus.enabled')) {
+        if (! config('observability.prometheus.enabled', true)) {
             abort(404);
         }
 

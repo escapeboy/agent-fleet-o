@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Http;
 
 use App\Infrastructure\Observability\Prometheus\PrometheusRegistry;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Testing\TestResponse;
 use Prometheus\CollectorRegistry;
 use Prometheus\Storage\InMemory;
@@ -54,12 +55,19 @@ class PrometheusMetricsEndpointTest extends TestCase
     public function test_storage_failure_returns_200_with_storage_up_0_instead_of_500(): void
     {
         $this->bindFailingRegistry();
+        Log::spy();
 
         $response = $this->internalGet();
 
         $response->assertStatus(200);
         $this->assertStringStartsWith('text/plain', (string) $response->headers->get('Content-Type'));
         $this->assertStringContainsString('fleetq_metrics_storage_up 0', $response->getContent());
+        $this->assertStringNotContainsString('fleetq_metrics_storage_up 1', $response->getContent());
+        Log::shouldHaveReceived('warning')
+            ->once()
+            ->withArgs(fn (string $message, array $context): bool => $message === 'prometheus_metrics_storage_unavailable'
+                && $context['exception'] === RuntimeException::class
+                && $context['message'] === 'store unreachable');
     }
 
     public function test_disabled_prometheus_returns_404_and_does_not_touch_registry(): void
