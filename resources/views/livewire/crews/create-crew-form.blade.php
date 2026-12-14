@@ -210,8 +210,9 @@
             <a href="{{ route('crews.index') }}" class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
                 Cancel
             </a>
-            <button type="submit" class="rounded-lg bg-primary-600 px-6 py-2 text-sm font-medium text-white hover:bg-primary-700">
-                Create Crew
+            <button type="submit" class="rounded-lg bg-primary-600 px-6 py-2 text-sm font-medium text-white hover:bg-primary-700 disabled:opacity-60 disabled:cursor-wait">
+                <span wire:loading.remove wire:target="save">Create Crew</span>
+                <span wire:loading wire:target="save">Creating...</span>
             </button>
         </div>
     </form>
