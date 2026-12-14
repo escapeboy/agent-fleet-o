@@ -836,6 +836,30 @@ class TeamSettingsPage extends Component
         session()->flash('message', 'API token revoked.');
     }
 
+    public function rotateApiToken(int $tokenId): void
+    {
+        $this->authorize('update-self');
+
+        $user = auth()->user();
+        $old = $user->sanctumTokens()->whereKey($tokenId)->first();
+
+        if ($old === null) {
+            session()->flash('error', 'API token not found.');
+
+            return;
+        }
+
+        if (! SanctumTokenIssuer::canRotate($user, $old)) {
+            session()->flash('error', 'Only team owners and admins can rotate this token.');
+
+            return;
+        }
+
+        $this->newToken = SanctumTokenIssuer::rotate($user, $old)->plainTextToken;
+
+        session()->flash('message', 'API token rotated. Copy it now — it won\'t be shown again.');
+    }
+
     // GPU Compute provider credentials
     public string $runpodApiKey = '';
 

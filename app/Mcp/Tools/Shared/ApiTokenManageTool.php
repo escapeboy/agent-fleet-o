@@ -20,19 +20,19 @@ class ApiTokenManageTool extends Tool
 
     protected string $name = 'api_token_manage';
 
-    protected string $description = 'Manage Sanctum API tokens for the current user. List active tokens, create a new token (returned ONCE, never again), or revoke a token by ID.';
+    protected string $description = 'Manage Sanctum API tokens for the current user. List active tokens, create a new token (returned ONCE, never again), revoke a token by ID, or rotate a token by ID (issues a new token with the same name, abilities and lifetime, returned ONCE, and revokes the old one).';
 
     public function schema(JsonSchema $schema): array
     {
         return [
             'action' => $schema->string()
-                ->description('Action to perform: list, create, revoke')
-                ->enum(['list', 'create', 'revoke'])
+                ->description('Action to perform: list, create, revoke, rotate')
+                ->enum(['list', 'create', 'revoke', 'rotate'])
                 ->required(),
             'name' => $schema->string()
                 ->description('Token name/label (required for create action)'),
             'token_id' => $schema->integer()
-                ->description('Token ID to revoke (required for revoke action)'),
+                ->description('Token ID to revoke or rotate (required for revoke and rotate actions)'),
             'expires_in_days' => $schema->integer()
                 ->min(1)
                 ->description('Create action: days until the token expires (1-'.SanctumTokenIssuer::MAX_TTL_DAYS.'). Leave unset for the 90-day default.'),
@@ -55,6 +55,7 @@ class ApiTokenManageTool extends Tool
             'list' => $this->listTokens($user),
             'create' => $this->createToken($user, $request),
             'revoke' => $this->revokeToken($user, $request),
+            'rotate' => $this->rotateToken($user, $request),
             default => $this->invalidArgumentError("Unknown action: {$action}"),
         };
     }
@@ -109,6 +110,41 @@ class ApiTokenManageTool extends Tool
             'token' => $token->plainTextToken,
             'expires_at' => $expiresAt?->toIso8601String(),
             'never_expires' => $expiresAt === null,
+            'warning' => 'This token will not be shown again. Store it securely.',
+        ]));
+    }
+
+    private function rotateToken($user, Request $request): Response
+    {
+        $tokenId = $request->get('token_id');
+
+        if (! $tokenId) {
+            return $this->invalidArgumentError('token_id is required for rotate action. Use the list action to find token IDs.');
+        }
+
+        $old = $user->sanctumTokens()->whereKey($tokenId)->first();
+
+        if (! $old) {
+            return $this->notFoundError('token', (string) $tokenId);
+        }
+
+        if (! SanctumTokenIssuer::canRotate($user, $old)) {
+            return $this->permissionDeniedError('Only team owners and admins can rotate this token.');
+        }
+
+        $oldId = $old->getKey();
+        $token = SanctumTokenIssuer::rotate($user, $old);
+        $new = $token->accessToken;
+
+        // The plaintext token is returned only once and must not be logged
+        return Response::text(json_encode([
+            'success' => true,
+            'token_id' => $new->getKey(),
+            'name' => $new->name,
+            'token' => $token->plainTextToken,
+            'expires_at' => $new->expires_at?->toIso8601String(),
+            'never_expires' => $new->expires_at === null,
+            'revoked_token_id' => $oldId,
             'warning' => 'This token will not be shown again. Store it securely.',
         ]));
     }

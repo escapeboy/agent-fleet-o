@@ -235,4 +235,36 @@ class TeamController extends Controller
 
         return response()->json(['message' => 'Token revoked.']);
     }
+
+    /**
+     * Rotate one of your own tokens: issues a new token with the same name,
+     * abilities and lifetime, returns it once and revokes the old one.
+     *
+     * @response 201 {"data": {"id": 4, "token": "4|plaintext...", "name": "my-token", "abilities": ["team:uuid"], "expires_at": "2026-02-01T00:00:00.000000Z", "revoked_token_id": 3}}
+     * @response 403 {"message": "Only team owners and admins can rotate this token."}
+     * @response 404 {"message": "Not Found"}
+     */
+    public function rotateToken(Request $request, string $tokenId): JsonResponse
+    {
+        $user = $request->user();
+        $old = $user->sanctumTokens()->whereKey($tokenId)->first();
+
+        abort_if($old === null, 404);
+        abort_unless(SanctumTokenIssuer::canRotate($user, $old), 403, 'Only team owners and admins can rotate this token.');
+
+        $oldId = $old->getKey();
+        $token = SanctumTokenIssuer::rotate($user, $old);
+        $new = $token->accessToken;
+
+        return response()->json([
+            'data' => [
+                'id' => $new->getKey(),
+                'token' => $token->plainTextToken,
+                'name' => $new->name,
+                'abilities' => $new->abilities,
+                'expires_at' => $new->expires_at?->toISOString(),
+                'revoked_token_id' => $oldId,
+            ],
+        ], 201);
+    }
 }
