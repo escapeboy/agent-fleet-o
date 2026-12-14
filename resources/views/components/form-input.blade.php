@@ -6,9 +6,26 @@
     'compact' => false,
 ])
 
+@php
+    $id = $attributes->get('id');
+    if (! $id) {
+        $source = (string) ($attributes->whereStartsWith('wire:model')->first() ?? $attributes->get('name') ?? '');
+        $slug = trim((string) preg_replace('/[^A-Za-z0-9_-]+/', '-', $source), '-');
+        $id = $slug !== '' ? 'field-'.$slug : 'field-'.\Illuminate\Support\Str::random(8);
+    }
+    $hintId = $hint ? $id.'-hint' : null;
+    $errorId = $error ? $id.'-error' : null;
+    $describedBy = implode(' ', array_filter([$attributes->get('aria-describedby'), $hintId, $errorId]));
+    $attributes = $attributes->except('aria-describedby')->merge([
+        'id' => $id,
+        'aria-describedby' => $describedBy !== '' ? $describedBy : null,
+        'aria-invalid' => $error ? 'true' : null,
+    ]);
+@endphp
+
 <div>
     @if($label)
-        <label @if($attributes->get('id')) for="{{ $attributes->get('id') }}" @endif
+        <label for="{{ $id }}"
             class="mb-1 block text-sm font-medium text-(--color-on-surface)">{{ $label }}</label>
     @endif
 
@@ -32,10 +49,10 @@
     @endif
 
     @if($hint)
-        <p class="mt-1 text-xs text-(--color-on-surface-muted)">{{ $hint }}</p>
+        <p id="{{ $hintId }}" class="mt-1 text-xs text-(--color-on-surface-muted)">{{ $hint }}</p>
     @endif
 
     @if($error)
-        <p class="mt-1 text-xs text-red-600">{{ $error }}</p>
+        <p id="{{ $errorId }}" class="mt-1 text-xs text-red-600">{{ $error }}</p>
     @endif
 </div>
