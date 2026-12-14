@@ -26,9 +26,9 @@
             <div {!! $flash['attrs'] !!} wire:key="flash-{{ \Illuminate\Support\Str::random(12) }}"
                  x-data="{ open: true }" x-show="open"
                  class="flex items-start justify-between gap-3 rounded-lg border px-4 py-3 text-sm {{ $flash['box'] }}">
-                <span>{{ $flash['text'] }}</span>
+                <span class="min-w-0 break-words">{{ $flash['text'] }}</span>
                 <button type="button" aria-label="Dismiss" x-on:click="open = false"
-                        class="shrink-0 rounded focus:outline-none focus-visible:ring-2 {{ $flash['button'] }}">
+                        class="-m-1 shrink-0 rounded p-1 focus:outline-none focus-visible:ring-2 {{ $flash['button'] }}">
                     <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" aria-hidden="true">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" />
                     </svg>
