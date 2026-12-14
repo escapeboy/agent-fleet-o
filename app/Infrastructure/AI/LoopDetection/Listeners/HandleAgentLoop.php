@@ -10,6 +10,7 @@ use App\Domain\Experiment\Models\Experiment;
 use App\Domain\Shared\Services\NotificationService;
 use App\Infrastructure\AI\LoopDetection\Events\AgentLoopDetected;
 use App\Infrastructure\AI\LoopDetection\LoopSignal;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Sentry\Severity;
 
@@ -41,7 +42,7 @@ class HandleAgentLoop
             'on_trip' => $action,
         ]);
 
-        $this->captureSecurityEvent($signal);
+        $this->captureSecurityEvent($run, $signal);
 
         // No experiment to stop, or observe-only mode: alert and return.
         if ($action === 'alert' || ! $run->experiment_id) {
@@ -98,19 +99,43 @@ class HandleAgentLoop
         );
     }
 
-    private function captureSecurityEvent(LoopSignal $signal): void
+    private function captureSecurityEvent(AiRun $run, LoopSignal $signal): void
     {
         if (! app()->bound('sentry')) {
             return;
         }
 
         try {
-            \Sentry\captureMessage(
-                'agent_loop_detected: '.$signal->type->value.' — '.$signal->reason,
-                Severity::warning(),
-            );
+            $key = $this->sentryDedupeKey($run, $signal);
+
+            // Report once per loop context and signal type within the TTL window.
+            if ($key !== null && ! Cache::add($key, true, max(60, (int) config('loop_detection.ttl_seconds', 1800)))) {
+                return;
+            }
+
+            $this->sendToSentry('agent_loop_detected: '.$signal->type->value.' — '.$signal->reason);
         } catch (\Throwable) {
             // Best-effort telemetry; never let it break the trip handler.
         }
+    }
+
+    private function sentryDedupeKey(AiRun $run, LoopSignal $signal): ?string
+    {
+        if ($run->experiment_id) {
+            $context = 'exp:'.$run->experiment_id;
+        } elseif ($run->agent_id) {
+            $context = 'agent:'.$run->agent_id.':team:'.($run->team_id ?: 'none');
+        } elseif ($run->team_id) {
+            $context = 'team:'.$run->team_id;
+        } else {
+            return null;
+        }
+
+        return 'loop_detection:sentry:'.$context.':'.$signal->type->value;
+    }
+
+    protected function sendToSentry(string $message): void
+    {
+        \Sentry\captureMessage($message, Severity::warning());
     }
 }
