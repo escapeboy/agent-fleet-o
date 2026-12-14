@@ -321,7 +321,7 @@ class McpHttpClient
             ]);
 
         if (! $response->successful()) {
-            throw new \RuntimeException("MCP SSE tool call failed: HTTP {$response->status()}");
+            throw new \RuntimeException("MCP SSE tool call failed: HTTP {$response->status()}".$this->sseSessionFailureSuffix($response->status(), $sessionUrl));
         }
 
         $body = $response->json();
@@ -350,7 +350,7 @@ class McpHttpClient
             ]);
 
         if (! $response->successful()) {
-            throw new \RuntimeException("MCP SSE tools/list failed: HTTP {$response->status()}");
+            throw new \RuntimeException("MCP SSE tools/list failed: HTTP {$response->status()}".$this->sseSessionFailureSuffix($response->status(), $sessionUrl));
         }
 
         return $response->json('result.tools', []);
@@ -368,7 +368,12 @@ class McpHttpClient
             ->get($sseUrl);
 
         if (! $response->successful()) {
-            throw new \RuntimeException("MCP SSE connect failed: HTTP {$response->status()}");
+            $hint = $this->sseStatusHint($response->status());
+
+            throw new \RuntimeException(
+                "MCP SSE connect failed: HTTP {$response->status()} (GET {$this->redactUrl($sseUrl)})"
+                .($hint !== '' ? " Hint: {$hint}" : ''),
+            );
         }
 
         $sessionPath = null;
@@ -382,10 +387,43 @@ class McpHttpClient
         }
 
         if (! $sessionPath) {
-            throw new \RuntimeException('MCP SSE: no endpoint event received');
+            throw new \RuntimeException(
+                "MCP SSE: no endpoint event received (GET {$this->redactUrl($sseUrl)}). "
+                .'Hint: the server answered but sent no SSE endpoint event; it may use Streamable HTTP, so check the URL points at its MCP endpoint.',
+            );
         }
 
         return $this->resolveSessionUrl($serverUrl, $sseUrl, $sessionPath);
+    }
+
+    /** Scheme, host, port and path only: no user:password, query or fragment. */
+    private function redactUrl(string $url): string
+    {
+        $parts = parse_url($url);
+        if ($parts === false || ! isset($parts['host'])) {
+            return '[invalid url]';
+        }
+
+        return ($parts['scheme'] ?? 'http').'://'.$parts['host']
+            .(isset($parts['port']) ? ':'.$parts['port'] : '')
+            .($parts['path'] ?? '');
+    }
+
+    private function sseStatusHint(int $status): string
+    {
+        return match ($status) {
+            404 => "'/sse' was appended to the server URL; enter the base URL of an SSE MCP server (without /sse) or check that the server speaks MCP.",
+            401, 403 => 'the server rejected the credentials; check the API key or Authorization header.',
+            default => '',
+        };
+    }
+
+    /** Suffix for a failed POST to the SSE session URL. */
+    private function sseSessionFailureSuffix(int $status, string $sessionUrl): string
+    {
+        $hint = in_array($status, [401, 403], true) ? $this->sseStatusHint($status) : '';
+
+        return " (POST {$this->redactUrl($sessionUrl)})".($hint !== '' ? " Hint: {$hint}" : '');
     }
 
     /**
