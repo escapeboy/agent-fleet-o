@@ -5,6 +5,7 @@ namespace App\Livewire\Teams;
 use App\Domain\Bridge\Actions\TerminateBridgeConnection;
 use App\Domain\Bridge\Enums\BridgeConnectionStatus;
 use App\Domain\Bridge\Models\BridgeConnection;
+use App\Domain\Shared\Actions\TestProviderCredentialAction;
 use App\Domain\Shared\Models\TeamProviderCredential;
 use App\Domain\Shared\Services\SsrfGuard;
 use App\Domain\Shared\Services\TeamFeatures;
@@ -796,6 +797,21 @@ class TeamSettingsPage extends Component
             ->delete();
 
         session()->flash('message', 'Provider credential removed.');
+    }
+
+    public function testProviderCredential(string $id): void
+    {
+        $this->authorize('manage-team', auth()->user()->currentTeam);
+
+        $credential = TeamProviderCredential::where('team_id', auth()->user()->current_team_id)
+            ->whereIn('provider', static::BYOK_PROVIDERS)
+            ->findOrFail($id);
+
+        $result = app(TestProviderCredentialAction::class)->execute($credential);
+
+        $label = static::PROVIDER_LABELS[$credential->provider] ?? ucfirst($credential->provider);
+        $key = $result['status'] === ProviderKeyVerifier::STATUS_INVALID ? 'error' : 'message';
+        session()->flash($key, $label.' key test: '.$result['message']);
     }
 
     public function createApiToken(): void
