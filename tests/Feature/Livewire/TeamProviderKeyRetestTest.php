@@ -17,6 +17,10 @@ class TeamProviderKeyRetestTest extends TestCase
 {
     use RefreshDatabase;
 
+    private const MESSAGE_BOX = '<div class="rounded-lg bg-green-50 p-3 text-sm text-green-700">';
+
+    private const ERROR_BOX = '<div class="rounded-lg bg-red-50 p-3 text-sm text-red-700">';
+
     private Team $team;
 
     protected function setUp(): void
@@ -67,7 +71,8 @@ class TeamProviderKeyRetestTest extends TestCase
 
         Livewire::test($this->pageClass())
             ->call('testProviderCredential', $credential->id)
-            ->assertSee('accepted this key');
+            ->assertSeeHtmlInOrder([self::MESSAGE_BOX, 'OpenAI key test: OpenAI accepted this key.'])
+            ->assertDontSeeHtml(self::ERROR_BOX);
 
         $this->assertNull($credential->fresh()->rejected_at);
     }
@@ -79,7 +84,8 @@ class TeamProviderKeyRetestTest extends TestCase
 
         Livewire::test($this->pageClass())
             ->call('testProviderCredential', $credential->id)
-            ->assertSee('rejected this key');
+            ->assertSeeHtmlInOrder([self::ERROR_BOX, 'OpenAI key test: OpenAI rejected this key (401).'])
+            ->assertDontSeeHtml(self::MESSAGE_BOX);
 
         $this->assertNotNull($credential->fresh()->rejected_at);
     }
@@ -96,11 +102,10 @@ class TeamProviderKeyRetestTest extends TestCase
         ]);
         $credential = $this->credential($other, false);
 
-        try {
-            Livewire::test($this->pageClass())->call('testProviderCredential', $credential->id);
-        } catch (\Throwable) {
-            // not found is expected
-        }
+        // findOrFail's ModelNotFoundException is rendered as a 404 by the Livewire test harness.
+        Livewire::test($this->pageClass())
+            ->call('testProviderCredential', $credential->id)
+            ->assertStatus(404);
 
         Http::assertNothingSent();
         $this->assertNull(TeamProviderCredential::withoutGlobalScopes()->find($credential->id)->rejected_at);
