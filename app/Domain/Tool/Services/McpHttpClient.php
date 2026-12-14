@@ -321,7 +321,7 @@ class McpHttpClient
             ]);
 
         if (! $response->successful()) {
-            throw new \RuntimeException("MCP SSE tool call failed: HTTP {$response->status()}");
+            throw new \RuntimeException("MCP SSE tool call failed: HTTP {$response->status()}".$this->sseSessionFailureSuffix($response->status(), $sessionUrl));
         }
 
         $body = $response->json();
@@ -350,7 +350,7 @@ class McpHttpClient
             ]);
 
         if (! $response->successful()) {
-            throw new \RuntimeException("MCP SSE tools/list failed: HTTP {$response->status()}");
+            throw new \RuntimeException("MCP SSE tools/list failed: HTTP {$response->status()}".$this->sseSessionFailureSuffix($response->status(), $sessionUrl));
         }
 
         return $response->json('result.tools', []);
@@ -368,7 +368,10 @@ class McpHttpClient
             ->get($sseUrl);
 
         if (! $response->successful()) {
-            throw new \RuntimeException("MCP SSE connect failed: HTTP {$response->status()}");
+            throw new \RuntimeException(
+                "MCP SSE connect failed: HTTP {$response->status()}"
+                .$this->sseFailureContext('GET', $sseUrl, $this->sseStatusHint($response->status())),
+            );
         }
 
         $sessionPath = null;
@@ -382,10 +385,60 @@ class McpHttpClient
         }
 
         if (! $sessionPath) {
-            throw new \RuntimeException('MCP SSE: no endpoint event received');
+            throw new \RuntimeException(
+                'MCP SSE: no endpoint event received'.$this->sseFailureContext(
+                    'GET',
+                    $sseUrl,
+                    'the server answered but sent no SSE endpoint event; it may use Streamable HTTP, so check the URL points at its MCP endpoint.',
+                ),
+            );
         }
 
         return $this->resolveSessionUrl($serverUrl, $sseUrl, $sessionPath);
+    }
+
+    /**
+     * Scheme, host, port and path only: no user:password, query or fragment. Token-like path
+     * segments (16+ characters mixing letters and digits, e.g. an API key or session id) are masked.
+     */
+    private function redactUrl(string $url): string
+    {
+        $parts = parse_url($url);
+        if ($parts === false || ! isset($parts['host'])) {
+            return '[invalid url]';
+        }
+
+        $path = implode('/', array_map(
+            fn (string $segment): string => strlen($segment) >= 16 && preg_match('/\d/', $segment) && preg_match('/[a-z]/i', $segment)
+                ? '***'
+                : $segment,
+            explode('/', $parts['path'] ?? ''),
+        ));
+
+        return ($parts['scheme'] ?? 'http').'://'.$parts['host']
+            .(isset($parts['port']) ? ':'.$parts['port'] : '')
+            .$path;
+    }
+
+    /** " (METHOD redacted-url)" plus " Hint: ..." when there is a hint. */
+    private function sseFailureContext(string $method, string $url, string $hint = ''): string
+    {
+        return " ({$method} {$this->redactUrl($url)})".($hint !== '' ? " Hint: {$hint}" : '');
+    }
+
+    private function sseStatusHint(int $status): string
+    {
+        return match ($status) {
+            404 => "'/sse' was appended to the server URL; enter the base URL of an SSE MCP server (without /sse) or check that the server speaks MCP.",
+            401, 403 => 'the server rejected the credentials; check the API key or Authorization header.',
+            default => '',
+        };
+    }
+
+    /** Suffix for a failed POST to the SSE session URL; the 404 hint about '/sse' does not apply here. */
+    private function sseSessionFailureSuffix(int $status, string $sessionUrl): string
+    {
+        return $this->sseFailureContext('POST', $sessionUrl, $status === 404 ? '' : $this->sseStatusHint($status));
     }
 
     /**

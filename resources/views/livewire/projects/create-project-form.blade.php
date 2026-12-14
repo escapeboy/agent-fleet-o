@@ -291,8 +291,9 @@
             {{-- Submit --}}
             <div class="flex items-center justify-between border-t border-gray-200 pt-4">
                 <a href="{{ route('projects.index') }}" class="text-sm text-gray-500 hover:text-gray-700">Cancel</a>
-                <button wire:click="save" class="rounded-lg bg-primary-600 px-6 py-2 text-sm font-medium text-white hover:bg-primary-700">
-                    Create Project
+                <button wire:click="save" wire:loading.attr="disabled" wire:target="save" class="rounded-lg bg-primary-600 px-6 py-2 text-sm font-medium text-white hover:bg-primary-700 disabled:opacity-60 disabled:cursor-wait">
+                    <span wire:loading.remove wire:target="save">Create Project</span>
+                    <span wire:loading wire:target="save">Creating...</span>
                 </button>
             </div>
         </div>
