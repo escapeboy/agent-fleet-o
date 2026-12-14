@@ -139,8 +139,19 @@ class SearxngConnectorTest extends TestCase
         Http::assertNothingSent();
         $log->shouldHaveReceived('warning')->withArgs(
             fn ($message, $context = []) => str_contains((string) $message, 'match its scheme, host and port exactly')
-                && ($context['configured'] ?? null) === true,
+                && ($context['configured'] ?? null) === true
+                && ($context['url'] ?? null) === 'http://10.0.0.5:6379',
         )->once();
+    }
+
+    public function test_blank_global_setting_falls_back_to_env_url(): void
+    {
+        config(['services.searxng.url' => 'http://10.0.0.5:8080']);
+        GlobalSetting::set('searxng_url', '  ');
+
+        $signals = $this->pollUrl('http://10.0.0.5:8080');
+
+        $this->assertCount(2, $signals);
     }
 
     public function test_poll_http_failure_still_logs_generic_poll_failed(): void
