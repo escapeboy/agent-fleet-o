@@ -60,6 +60,12 @@ class AgentUpdateTool extends Tool
             'budget_period' => $schema->string()
                 ->description('When the budget cap resets: daily (UTC midnight) or monthly (UTC start of month). Pass empty string for a lifetime cap that never resets. Owner/admin only.')
                 ->enum(['', 'daily', 'monthly']),
+            'budget_saver_provider' => $schema->string()
+                ->description('Budget saver provider used once spend reaches budget_saver_threshold_pct of the cap (requires budget_saver_model). The hard cap still applies. Pass empty string to clear.'),
+            'budget_saver_model' => $schema->string()
+                ->description('Budget saver model (requires budget_saver_provider). Pass empty string to clear.'),
+            'budget_saver_threshold_pct' => $schema->integer()
+                ->description('Percent of the budget cap (1-100) at which the saver model takes over. Default 80.'),
             'data_classification' => $schema->string()
                 ->description('Data classification level: public, internal, confidential, restricted. Confidential and restricted agents are routed to local-only providers.')
                 ->enum(['public', 'internal', 'confidential', 'restricted']),
@@ -119,6 +125,9 @@ class AgentUpdateTool extends Tool
             'model' => 'nullable|string',
             'budget_cap_credits' => 'nullable|integer|min:0',
             'budget_period' => 'nullable|string|in:,daily,monthly',
+            'budget_saver_provider' => 'nullable|string|max:50',
+            'budget_saver_model' => 'nullable|string|max:100',
+            'budget_saver_threshold_pct' => 'nullable|integer|min:1|max:100',
             'data_classification' => 'nullable|string|in:public,internal,confidential,restricted',
             'tool_profile' => 'nullable|string',
             'environment' => 'nullable|string|in:,minimal,coding,browsing,restricted',
@@ -192,6 +201,23 @@ class AgentUpdateTool extends Tool
         // budget_period: empty string switches back to a lifetime cap
         if (array_key_exists('budget_period', $validated) && $validated['budget_period'] !== null) {
             $data['budget_period'] = $validated['budget_period'] === '' ? null : $validated['budget_period'];
+        }
+
+        // budget saver: empty string clears provider/model; the resulting pair must be complete or empty
+        foreach (['budget_saver_provider', 'budget_saver_model'] as $saverKey) {
+            if (array_key_exists($saverKey, $validated) && $validated[$saverKey] !== null) {
+                $data[$saverKey] = $validated[$saverKey] === '' ? null : $validated[$saverKey];
+            }
+        }
+        if (array_key_exists('budget_saver_threshold_pct', $validated) && $validated['budget_saver_threshold_pct'] !== null) {
+            $data['budget_saver_threshold_pct'] = (int) $validated['budget_saver_threshold_pct'];
+        }
+        if (array_key_exists('budget_saver_provider', $data) || array_key_exists('budget_saver_model', $data)) {
+            $saverProvider = array_key_exists('budget_saver_provider', $data) ? $data['budget_saver_provider'] : $agent->budget_saver_provider;
+            $saverModel = array_key_exists('budget_saver_model', $data) ? $data['budget_saver_model'] : $agent->budget_saver_model;
+            if (empty($saverProvider) !== empty($saverModel)) {
+                return $this->invalidArgumentError('budget_saver_provider and budget_saver_model must be set (or cleared) together.');
+            }
         }
 
         // sandbox_profile: parse JSON string; "null" string clears the profile
@@ -350,7 +376,7 @@ class AgentUpdateTool extends Tool
         }
 
         if (empty($data) && empty($ownerChange)) {
-            return $this->invalidArgumentError('No fields to update. Provide at least one of: name, role, goal, backstory, personality, provider, model, budget_cap_credits, budget_period, tool_profile, environment, execution_tier, reasoning_effort, use_tool_search, tool_search_top_k, sandbox_profile, thinking_budget, knowledge_base_id, evaluation_enabled, evaluation_sample_rate, heartbeat_definition, command_rules, owner_user_id.');
+            return $this->invalidArgumentError('No fields to update. Provide at least one of: name, role, goal, backstory, personality, provider, model, budget_cap_credits, budget_period, budget_saver_provider, budget_saver_model, budget_saver_threshold_pct, tool_profile, environment, execution_tier, reasoning_effort, use_tool_search, tool_search_top_k, sandbox_profile, thinking_budget, knowledge_base_id, evaluation_enabled, evaluation_sample_rate, heartbeat_definition, command_rules, owner_user_id.');
         }
 
         // Eval-gate (eve borrow): when enabled and an eval dataset is configured,

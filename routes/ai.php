@@ -6,6 +6,7 @@ use App\Http\Middleware\NegotiateMcpProtocol;
 use App\Http\Middleware\RequireMcpScopeForOAuthTokens;
 use App\Http\Middleware\ResolveMcpAgentEndpoint;
 use App\Http\Middleware\SentryMcpToolTagMiddleware;
+use App\Http\Middleware\ThrottleFailedTokenAuth;
 use App\Mcp\Servers\AgentFleetServer;
 use App\Mcp\Servers\CompactMcpServer;
 use App\Mcp\Servers\SingleAgentServer;
@@ -95,11 +96,11 @@ Route::post('oauth/revoke', OAuthRevokeController::class)
 // NegotiateMcpProtocol runs first so both the stateless 2026-07-28 format and
 // the legacy initialize/session format are served from the same endpoint.
 Mcp::web('/mcp', CompactMcpServer::class)
-    ->middleware([NegotiateMcpProtocol::class, 'auth:sanctum,passport', RequireMcpScopeForOAuthTokens::class, McpTeamBinding::class, SentryMcpToolTagMiddleware::class]);
+    ->middleware([ThrottleFailedTokenAuth::class, NegotiateMcpProtocol::class, 'auth:sanctum,passport', RequireMcpScopeForOAuthTokens::class, McpTeamBinding::class, SentryMcpToolTagMiddleware::class]);
 
 // Full MCP endpoint (HTTP/SSE) — all 670+ tools for power users and clients without tool limits
 Mcp::web('/mcp/full', AgentFleetServer::class)
-    ->middleware([NegotiateMcpProtocol::class, 'auth:sanctum,passport', RequireMcpScopeForOAuthTokens::class, McpTeamBinding::class, SentryMcpToolTagMiddleware::class]);
+    ->middleware([ThrottleFailedTokenAuth::class, NegotiateMcpProtocol::class, 'auth:sanctum,passport', RequireMcpScopeForOAuthTokens::class, McpTeamBinding::class, SentryMcpToolTagMiddleware::class]);
 
 // Per-agent MCP endpoint — one run_<agent-slug> tool for a single agent. Off by
 // default: ResolveMcpAgentEndpoint returns 404 unless the agent has
@@ -107,7 +108,7 @@ Mcp::web('/mcp/full', AgentFleetServer::class)
 // in that middleware: a whereUuid() constraint on this POST route would turn a
 // bad id into 405 (from the package's GET route) instead of 404.
 Mcp::web('/mcp/agents/{agent}', SingleAgentServer::class)
-    ->middleware([NegotiateMcpProtocol::class, 'auth:sanctum,passport', RequireMcpScopeForOAuthTokens::class, McpTeamBinding::class, ResolveMcpAgentEndpoint::class, SentryMcpToolTagMiddleware::class]);
+    ->middleware([ThrottleFailedTokenAuth::class, NegotiateMcpProtocol::class, 'auth:sanctum,passport', RequireMcpScopeForOAuthTokens::class, McpTeamBinding::class, ResolveMcpAgentEndpoint::class, SentryMcpToolTagMiddleware::class]);
 
 // Local MCP server (stdio) — for CLI agents like Codex, Claude Code (no tool limit)
 Mcp::local('agent-fleet', AgentFleetServer::class);

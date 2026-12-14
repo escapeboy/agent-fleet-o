@@ -148,4 +148,30 @@ class AgentToolApprovalConfigureToolTest extends TestCase
         $this->assertTrue($rejected, 'an unknown action is still rejected');
         $this->assertSame('require_justification', $this->storedConditions()[0]['action']);
     }
+
+    public function test_accepts_log_only_action(): void
+    {
+        $rules = [
+            ['arg' => 'amount', 'op' => 'gt', 'value' => 500, 'action' => 'log_only', 'reason' => 'Trial rule'],
+        ];
+
+        $response = $this->configure(['approval_conditions' => $rules]);
+
+        $this->assertFalse($response->isError(), (string) $response->content());
+        $stored = $this->storedConditions();
+        $this->assertIsArray($stored);
+        $this->assertSame('log_only', $stored[0]['action']);
+        $this->assertSame($stored, json_decode((string) $response->content(), true)['approval_conditions']);
+
+        $rejected = false;
+        try {
+            $rejected = $this->configure(['approval_conditions' => [
+                ['arg' => 'amount', 'op' => 'gt', 'value' => 1, 'action' => 'allow'],
+            ]])->isError();
+        } catch (ValidationException) {
+            $rejected = true;
+        }
+        $this->assertTrue($rejected, 'allow is still rejected');
+        $this->assertSame('log_only', $this->storedConditions()[0]['action']);
+    }
 }
