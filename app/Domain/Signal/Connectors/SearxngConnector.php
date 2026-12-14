@@ -69,8 +69,7 @@ class SearxngConnector implements InputConnectorInterface
             // Only the exact operator-configured instance (same scheme, host and port)
             // is exempt, and then the operator's own URL is used so a tenant cannot
             // steer the request to another path, query or fragment on that host.
-            $configured = $this->configuredInstanceUrl();
-            $operatorUrl = $this->operatorInstanceUrlFor($url, $configured);
+            $operatorUrl = $this->operatorInstanceUrlFor($url);
 
             if ($operatorUrl !== null) {
                 $url = $operatorUrl;
@@ -78,10 +77,11 @@ class SearxngConnector implements InputConnectorInterface
                 try {
                     $this->ssrfGuard->assertPublicUrl($url);
                 } catch (\InvalidArgumentException $e) {
-                    Log::warning('SearxngConnector: URL rejected by SSRF guard. If this is a self-hosted SearXNG instance on an internal address, set SEARXNG_URL (or the searxng_url platform setting) to that instance; the signal source URL must match its scheme, host and port exactly.', [
-                        'url' => $url,
+                    $configured = GlobalSetting::get('searxng_url') ?? config('services.searxng.url');
+
+                    Log::warning('SearxngConnector: URL rejected by SSRF guard. To use a self-hosted SearXNG instance on an internal address, set SEARXNG_URL (or the searxng_url platform setting) to that instance; the signal source URL must match its scheme, host and port exactly.', [
                         'host' => parse_url($url, PHP_URL_HOST),
-                        'configured' => $configured !== null,
+                        'configured' => is_string($configured) && trim($configured) !== '',
                         'error' => $e->getMessage(),
                     ]);
 
@@ -198,32 +198,20 @@ class SearxngConnector implements InputConnectorInterface
     }
 
     /**
-     * The operator-configured Searxng base URL without a trailing slash:
-     * GlobalSetting 'searxng_url', else services.searxng.url (a blank setting
-     * falls through to the env value). Null when neither is set.
+     * The operator-configured Searxng base URL (GlobalSetting 'searxng_url',
+     * else services.searxng.url) when $url points at that instance — same
+     * scheme, host and port — otherwise null. A missing port defaults to 80
+     * for http and 443 for https.
      */
-    private function configuredInstanceUrl(): ?string
+    private function operatorInstanceUrlFor(string $url): ?string
     {
-        foreach ([GlobalSetting::get('searxng_url'), config('services.searxng.url')] as $candidate) {
-            if (is_string($candidate) && trim($candidate) !== '') {
-                return rtrim(trim($candidate), '/');
-            }
-        }
+        $configured = GlobalSetting::get('searxng_url') ?? config('services.searxng.url');
 
-        return null;
-    }
-
-    /**
-     * The operator-configured Searxng base URL when $url points at that
-     * instance — same scheme, host and port — otherwise null. A missing port
-     * defaults to 80 for http and 443 for https.
-     */
-    private function operatorInstanceUrlFor(string $url, ?string $configured): ?string
-    {
-        if ($configured === null) {
+        if (! is_string($configured) || trim($configured) === '') {
             return null;
         }
 
+        $configured = rtrim(trim($configured), '/');
         $target = $this->normalizeOrigin($url);
         $operator = $this->normalizeOrigin($configured);
 
