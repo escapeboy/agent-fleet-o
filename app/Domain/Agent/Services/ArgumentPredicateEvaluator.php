@@ -23,11 +23,16 @@ namespace App\Domain\Agent\Services;
  * Used by ToolCallGovernor (hook arg_predicates) and by ToolApprovalGate
  * (agent_tool.approval_conditions).
  *
- * Actions: block, require_approval and require_justification; any other value
- * becomes block. ToolApprovalGate handles require_justification (the call runs
- * only with a written reason). ToolCallGovernor treats every action other than
- * require_approval as a block, so a require_justification hook predicate is
+ * Actions: block, require_approval, require_justification and log_only; any
+ * other value becomes block. ToolApprovalGate handles require_justification
+ * (the call runs only with a written reason) and log_only (the call runs and
+ * the match is recorded in the audit log); only ToolApprovalGate enforces
+ * log_only. ToolCallGovernor treats every action other than require_approval
+ * as a block, so require_justification and log_only hook predicates are
  * denied there (fail-closed by design).
+ *
+ * Each match carries a rule_key (see ruleKey()): a content hash of the rule's
+ * arg, op, value and transform, used to count a rule's audit rows.
  *
  * Deterministic and side-effect-free — the governor decides what to DO with a
  * match (block / raise an approval). Unknown transforms and invalid regexes
@@ -42,7 +47,7 @@ class ArgumentPredicateEvaluator
      *
      * @param  array<int, mixed>  $predicates
      * @param  array<string, mixed>  $args
-     * @return array{action: string, reason: string, arg: string, op: string}|null
+     * @return array{action: string, reason: string, arg: string, op: string, rule_key: string}|null
      */
     public function evaluate(array $predicates, array $args): ?array
     {
@@ -64,7 +69,7 @@ class ArgumentPredicateEvaluator
             }
 
             $action = $predicate['action'] ?? 'block';
-            if (! in_array($action, ['block', 'require_approval', 'require_justification'], true)) {
+            if (! in_array($action, ['block', 'require_approval', 'require_justification', 'log_only'], true)) {
                 $action = 'block';
             }
 
@@ -77,10 +82,27 @@ class ArgumentPredicateEvaluator
                     : "Argument '{$arg}' matched predicate '{$op}'.",
                 'arg' => $arg,
                 'op' => $op,
+                'rule_key' => self::ruleKey($predicate),
             ];
         }
 
         return null;
+    }
+
+    /**
+     * Stable key of a rule: equal arg, op, value and transform give the same
+     * key; action and reason do not count. Editing the value gives a new key.
+     *
+     * @param  array<mixed>  $predicate
+     */
+    public static function ruleKey(array $predicate): string
+    {
+        return sha1((string) json_encode([
+            $predicate['arg'] ?? null,
+            $predicate['op'] ?? null,
+            $predicate['value'] ?? null,
+            $predicate['transform'] ?? null,
+        ]));
     }
 
     private function matches(mixed $value, string $op, mixed $threshold): bool

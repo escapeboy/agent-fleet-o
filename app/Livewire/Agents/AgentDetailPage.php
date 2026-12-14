@@ -24,6 +24,7 @@ use App\Domain\AgentChatProtocol\Actions\PublishAgentManifestAction;
 use App\Domain\AgentChatProtocol\Actions\RevokeAgentManifestAction;
 use App\Domain\AgentChatProtocol\Actions\RotateAgentChatSecretAction;
 use App\Domain\AgentChatProtocol\Enums\AgentChatVisibility;
+use App\Domain\Audit\Models\AuditEntry;
 use App\Domain\Bridge\Services\BridgeRouter;
 use App\Domain\Budget\Services\BudgetCapPermission;
 use App\Domain\Budget\Services\CostCalculator;
@@ -36,6 +37,7 @@ use App\Domain\Tool\Enums\ApprovalTimeoutAction;
 use App\Domain\Tool\Enums\ToolApprovalMode;
 use App\Domain\Tool\Models\Tool;
 use App\Domain\Tool\Models\ToolSearchLog;
+use App\Domain\Tool\Services\ToolApprovalGate;
 use App\Infrastructure\AI\Enums\ReasoningEffort;
 use App\Infrastructure\AI\Exceptions\BridgeNotConnectedException;
 use App\Infrastructure\AI\Services\ProviderResolver;
@@ -80,6 +82,14 @@ class AgentDetailPage extends Component
 
     /** '' = lifetime cap, 'daily' or 'monthly' = cap resets at the UTC day/month start. */
     public string $editBudgetPeriod = '';
+
+    /** Cheaper provider/model used once spend reaches the saver threshold of the cap. */
+    public string $editBudgetSaverProvider = '';
+
+    public string $editBudgetSaverModel = '';
+
+    /** null = default (80%). */
+    public ?int $editBudgetSaverThresholdPct = null;
 
     public ?int $editMaxCreditsPerCall = null;
 
@@ -294,6 +304,9 @@ class AgentDetailPage extends Component
         $this->editModel = $this->agent->model;
         $this->editBudgetCap = $this->agent->budget_cap_credits;
         $this->editBudgetPeriod = $this->agent->budget_period ?? '';
+        $this->editBudgetSaverProvider = $this->agent->budget_saver_provider ?? '';
+        $this->editBudgetSaverModel = $this->agent->budget_saver_model ?? '';
+        $this->editBudgetSaverThresholdPct = $this->agent->budget_saver_threshold_pct;
         $this->editOwnerUserId = (string) ($this->agent->owner_user_id ?? '');
         $this->editMaxCreditsPerCall = Schema::hasColumn('agents', 'max_credits_per_call')
             ? $this->agent->max_credits_per_call
@@ -389,6 +402,9 @@ class AgentDetailPage extends Component
             'editUseToolSearch' => ['nullable', 'boolean'],
             'editToolSearchTopK' => ['nullable', 'integer', 'min:1', 'max:20'],
             'editBudgetPeriod' => 'nullable|in:daily,monthly',
+            'editBudgetSaverProvider' => 'nullable|string|max:50|required_with:editBudgetSaverModel',
+            'editBudgetSaverModel' => 'nullable|string|max:100|required_with:editBudgetSaverProvider',
+            'editBudgetSaverThresholdPct' => 'nullable|integer|min:1|max:100',
         ]);
 
         // Spending limits: only the team owner or an admin may change them.
@@ -528,6 +544,9 @@ class AgentDetailPage extends Component
             'model' => $this->editModel,
             'budget_cap_credits' => $this->editBudgetCap,
             'budget_period' => $this->editBudgetPeriod ?: null,
+            'budget_saver_provider' => $this->editBudgetSaverProvider ?: null,
+            'budget_saver_model' => $this->editBudgetSaverModel ?: null,
+            'budget_saver_threshold_pct' => $this->editBudgetSaverThresholdPct,
             'tool_profile' => $this->editToolProfile ?: null,
             // max_credits_per_call only applied when the cloud column exists.
         ];
@@ -1214,6 +1233,26 @@ class AgentDetailPage extends Component
                 ->get()
             : collect();
 
+        // log_only rule matches in the last 7 days: [tool_id][rule_key] => count.
+        // Grouped in PHP so no JSON SQL is needed (Postgres and sqlite).
+        $logOnlyMatchCounts = [];
+        $observations = AuditEntry::withoutGlobalScopes()
+            ->where('team_id', $this->agent->team_id)
+            ->where('subject_type', Agent::class)
+            ->where('subject_id', $this->agent->id)
+            ->where('event', ToolApprovalGate::AUDIT_EVENT_OBSERVED)
+            ->where('created_at', '>=', now()->subDays(7))
+            ->limit(5000)
+            ->pluck('properties');
+        foreach ($observations as $properties) {
+            $properties = is_array($properties) ? $properties : [];
+            $toolId = $properties['tool_id'] ?? null;
+            $ruleKey = $properties['rule_key'] ?? null;
+            if (is_string($toolId) && is_string($ruleKey)) {
+                $logOnlyMatchCounts[$toolId][$ruleKey] = ($logOnlyMatchCounts[$toolId][$ruleKey] ?? 0) + 1;
+            }
+        }
+
         // The owner picker only exists in the edit form of team-scope agents.
         $agentTeam = $this->editing && $this->agent->getAttribute('scope') === AgentScope::Team
             ? Team::find($this->agent->team_id)
@@ -1236,6 +1275,7 @@ class AgentDetailPage extends Component
             'hooks' => $hooks,
             'recentToolSearches' => $recentToolSearches,
             'bridgeOffline' => $bridgeOffline,
+            'logOnlyMatchCounts' => $logOnlyMatchCounts,
             'bridgeDownloadUrl' => BridgeNotConnectedException::DOWNLOAD_URL,
             'teamMembers' => $agentTeam
                 ? $agentTeam->users()->orderBy('name')->get(['users.id', 'users.name'])

@@ -63,6 +63,7 @@ use App\Http\Controllers\Api\V1\WebsiteController;
 use App\Http\Controllers\Api\V1\WebsitePageController;
 use App\Http\Controllers\Api\V1\WorkflowController;
 use App\Http\Controllers\Api\V1\WorkflowPluginNodesController;
+use App\Http\Middleware\ThrottleFailedTokenAuth;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -106,7 +107,7 @@ Route::prefix('agents')
     });
 
 // Authenticated routes
-Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
+Route::middleware([ThrottleFailedTokenAuth::class, 'auth:sanctum', 'throttle:api'])->group(function () {
 
     // Auth management (refresh has tighter rate limit to prevent token churn abuse)
     Route::post('/auth/refresh', [AuthController::class, 'refresh'])->middleware('throttle:10,1');

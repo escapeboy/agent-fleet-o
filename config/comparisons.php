@@ -764,6 +764,71 @@ return [
         ],
     ],
 
+    'ai-maestro' => [
+        'tool_name' => 'AI Maestro',
+        'meta_title' => 'FleetQ vs AI Maestro: an AI Maestro alternative',
+        'meta_description' => 'FleetQ vs AI Maestro: a self-hosted agent control plane with tool approval rules, budget caps, a hash-chained audit log and an MCP server.',
+        'keywords' => 'ai maestro alternative, ai maestro vs fleetq, fleetq vs ai maestro, claude code agents, agent governance, self-hosted ai agents',
+        'h1' => 'FleetQ vs AI Maestro: approvals, budgets and audit for your AI agents',
+        'intro' => [
+            'AI Maestro is a project for running AI agents. FleetQ is a self-hosted control plane for running AI agents in production: every run gets an approval inbox, a budget, an audit trail and access through an MCP server, and it works with any model provider you choose.',
+            'If you are looking for an AI Maestro alternative, this page explains what FleetQ covers. Read the AI Maestro docs for its current features, license and pricing, since they describe it best.',
+        ],
+        // Optional dated notice shown under the intro. Left empty on purpose:
+        // the owner sets a dated line here only after checking AI Maestro's
+        // own site on that date.
+        'notice' => null,
+        'short_answer' => [
+            'pick_tool' => 'Pick AI Maestro if its approach fits your team after you read its own docs, which describe what it includes today, how you run it and what it costs.',
+            'pick_fleetq' => 'Pick FleetQ if you need the operational layer around agents on your own servers: per-tool approval rules, an approval inbox with SLA escalation, budget caps, governed Claude Code runs, a hash-chained audit log and an MCP server, all under AGPL-3.0.',
+        ],
+        'table' => $table(),
+        'together' => null,
+        'sections' => [
+            [
+                'heading' => 'Approvals for each tool call',
+                'paragraphs' => [
+                    'Every tool an agent can reach has its own mode: Auto-approve, Require approval or Always deny. Approval rules can also look at the arguments of a single tool call, so a call whose arguments match a rule is held for a person or refused, while the same tool with harmless arguments goes ahead.',
+                    'Held calls wait in an approval inbox with SLA enforcement and escalation. FleetQ can post each new approval to your team\'s own Slack, Telegram or WhatsApp with Approve and Reject links that open a confirm page. Each approval has a configurable approval window, and each tool has a timeout action that decides what happens when nobody answers: deny, skip or allow.',
+                ],
+            ],
+            [
+                'heading' => 'Budgets at every level',
+                'paragraphs' => [
+                    'Each agent can carry its own budget cap, either for its whole lifetime or reset daily or monthly at UTC. Each team member can have a monthly spend cap, and a crew run can carry its own run budget that stops the run once it is exceeded.',
+                    'Spend is reserved and settled against a credit ledger with pessimistic locks, so a runaway loop pauses itself instead of draining your provider account, and projects can carry their own budget caps.',
+                ],
+            ],
+            [
+                'heading' => 'Governed Claude Code runs',
+                'paragraphs' => [
+                    'FleetQ can use Claude Code as a local agent. When FleetQ starts Claude Code directly on its own host, the run starts with --permission-mode dontAsk and a settings list of allowed and denied commands, so it only runs what you let it. Runs that go through the bridge follow the Claude Code settings on the bridge machine instead, so restrict tools there. On both paths, when a crew member has a tool_allowlist, only those tools are kept in the MCP config handed to the CLI.',
+                ],
+            ],
+            [
+                'heading' => 'Audit log and MCP server',
+                'paragraphs' => [
+                    'Every change is written to an activity log. Entries are linked into a SHA-256 hash chain per team, so a later edit or deletion of a chained row can be detected. You can export the log as CSV or JSONL. The built-in MCP server works over HTTP/SSE and stdio, so scripts, IDE assistants and other agents can start runs and read results.',
+                    'FleetQ\'s Community Edition is free to self-host under AGPL-3.0 with Docker Compose, and FleetQ Cloud is free to start with paid tiers. This page only lists what we could confirm for FleetQ, so check the AI Maestro docs for its current features, license and pricing.',
+                ],
+            ],
+        ],
+        'faqs' => [
+            [
+                'question' => 'Is FleetQ an AI Maestro alternative?',
+                'answer' => 'For teams that want to run and govern agents on their own servers, yes. FleetQ runs its own agents and crews plus local coding agents such as Claude Code, and gives every run approvals, budget caps, an audit log and an MCP server.',
+            ],
+            [
+                'question' => 'Can FleetQ hold a tool call based on its arguments?',
+                'answer' => 'Yes. Besides the per-tool modes Auto-approve, Require approval and Always deny, approval rules can match the arguments of a tool call and either hold it for a person or refuse it.',
+            ],
+            [
+                'question' => 'Can I self-host FleetQ?',
+                'answer' => 'Yes. The FleetQ Community Edition is AGPL-3.0 licensed and runs on your own servers with Docker Compose, free of charge.',
+            ],
+        ],
+    ],
+
     'ai-agent-control-planes' => [
         'tool_name' => 'Paperclip, Boomi and Speakeasy',
         'tools' => ['Paperclip', 'Boomi', 'Speakeasy'],

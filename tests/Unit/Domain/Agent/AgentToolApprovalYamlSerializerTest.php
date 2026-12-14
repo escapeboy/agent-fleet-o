@@ -150,6 +150,24 @@ class AgentToolApprovalYamlSerializerTest extends TestCase
         $this->assertParseFails(str_repeat('#', AgentToolApprovalYamlSerializer::MAX_BYTES + 1), 'too large');
     }
 
+    public function test_parse_accepts_log_only_action_and_round_trips(): void
+    {
+        $parsed = $this->serializer()->parse($this->doc(
+            "  - tool: mailer\n    conditions:\n      - { arg: to, op: domain_not_in, value: [example.com], action: log_only, reason: Trial }\n",
+        ));
+
+        $this->assertSame('log_only', $parsed[0]['approval_conditions'][0]['action']);
+
+        $agent = $this->makeAgent();
+        $tool = Tool::factory()->create(['team_id' => $agent->team_id, 'slug' => 'mailer']);
+        $agent->tools()->attach($tool->id, ['priority' => 0, 'approval_conditions' => $parsed[0]['approval_conditions']]);
+
+        $again = $this->serializer()->parse($this->serializer()->serialize($agent->fresh()));
+
+        $this->assertSame($parsed[0]['approval_conditions'], $again[0]['approval_conditions']);
+        $this->assertParseFails($this->doc("  - tool: a\n    conditions:\n      - { arg: x, op: gt, value: 1, action: allow }\n"), 'tools[0].conditions[0].action');
+    }
+
     public function test_parse_rejects_more_than_twenty_rules(): void
     {
         $rules = str_repeat("      - { arg: x, op: gt, value: 1 }\n", 21);

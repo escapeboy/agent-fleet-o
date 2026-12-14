@@ -283,7 +283,14 @@ class ProviderResolver
             }
         }
 
-        // 2. Agent-level override
+        // 2. Agent-level override (budget saver pair first, once past its threshold)
+        if ($agent && $agent->isBudgetSaverActive()) {
+            $saver = $agent->budgetSaverPair();
+            if ($saver !== null) {
+                return $saver;
+            }
+        }
+
         if ($agent && $agent->provider && $agent->model) {
             return [
                 'provider' => $agent->provider,
@@ -395,7 +402,14 @@ class ProviderResolver
             }
         }
 
-        // 2. Agent-level override
+        // 2. Agent-level override (budget saver pair first, once past its threshold)
+        if ($agent && $agent->isBudgetSaverActive()) {
+            $saver = $agent->budgetSaverPair();
+            if ($saver !== null) {
+                return $saver + ['source' => 'agent_budget_saver'];
+            }
+        }
+
         if ($agent && $agent->provider && $agent->model) {
             return [
                 'provider' => $agent->provider,

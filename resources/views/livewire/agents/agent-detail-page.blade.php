@@ -106,6 +106,24 @@
                     @endif
                 </div>
 
+                {{-- Budget saver --}}
+                <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                    <x-form-select wire:model="editBudgetSaverProvider" label="Budget Saver Provider"
+                        :error="$errors->first('editBudgetSaverProvider')">
+                        <option value="">None</option>
+                        @foreach($providers as $key => $p)
+                            <option value="{{ $key }}">{{ $p['name'] }}</option>
+                        @endforeach
+                    </x-form-select>
+
+                    <x-form-input wire:model="editBudgetSaverModel" label="Budget Saver Model" type="text"
+                        :error="$errors->first('editBudgetSaverModel')" />
+
+                    <x-form-input wire:model.number="editBudgetSaverThresholdPct" label="Saver Threshold (%)" type="number" min="1" max="100"
+                        placeholder="80" :error="$errors->first('editBudgetSaverThresholdPct')" />
+                </div>
+                <p class="-mt-2 text-xs text-gray-500">The saver model is used once spend reaches the threshold of the budget cap in the current period. The hard cap still applies.</p>
+
                 @if(\Illuminate\Support\Facades\Schema::hasColumn('agents', 'max_credits_per_call'))
                 <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <x-form-input wire:model.number="editMaxCreditsPerCall" label="Max credits per call (override)" type="number" min="1"
@@ -1091,6 +1109,28 @@
                                             Save
                                         </button>
                                     </div>
+                                    @php
+                                        $logOnlyRules = array_values(array_filter(
+                                            is_array($tool->pivot->approval_conditions) ? $tool->pivot->approval_conditions : [],
+                                            fn ($rule) => is_array($rule) && ($rule['action'] ?? null) === 'log_only',
+                                        ));
+                                    @endphp
+                                    @if($logOnlyRules !== [])
+                                        <div class="mt-3 space-y-1">
+                                            @foreach($logOnlyRules as $rule)
+                                                @php
+                                                    $ruleValue = $rule['value'] ?? null;
+                                                    $ruleValue = is_array($ruleValue) ? json_encode($ruleValue) : (is_bool($ruleValue) ? ($ruleValue ? 'true' : 'false') : (string) $ruleValue);
+                                                    $ruleMatches = $logOnlyMatchCounts[(string) $tool->id][\App\Domain\Agent\Services\ArgumentPredicateEvaluator::ruleKey($rule)] ?? 0;
+                                                @endphp
+                                                <p class="text-xs text-gray-600">
+                                                    <span class="font-medium">Log only: {{ $rule['arg'] ?? '' }} {{ $rule['op'] ?? '' }} {{ $ruleValue }}</span>
+                                                    <span class="text-gray-500">— would have matched {{ $ruleMatches }} times in the last 7 days</span>
+                                                </p>
+                                            @endforeach
+                                            <p class="text-xs text-gray-400">Rules are changed through YAML import or the MCP tool.</p>
+                                        </div>
+                                    @endif
                                 </td>
                             </tr>
                         @empty

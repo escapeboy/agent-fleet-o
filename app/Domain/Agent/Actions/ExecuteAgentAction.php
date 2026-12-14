@@ -545,6 +545,7 @@ class ExecuteAgentAction
             $model = ($agent->model !== null && $agent->model !== 'auto')
                 ? $agent->model
                 : ($tierConfig['model_preference'] ?? LlmDefaults::platformModel());
+            $model = $this->applyBudgetSaverModel($agent, $resolved, $model);
 
             $request = new AiRequestDTO(
                 provider: $resolved['provider'],
@@ -797,6 +798,7 @@ class ExecuteAgentAction
             $model = ($agent->model !== null && $agent->model !== 'auto')
                 ? $agent->model
                 : ($tierConfig['model_preference'] ?? LlmDefaults::platformModel());
+            $model = $this->applyBudgetSaverModel($agent, $resolved, $model);
 
             $request = new AiRequestDTO(
                 provider: $resolved['provider'],
@@ -1396,6 +1398,27 @@ class ExecuteAgentAction
             'execution' => $execution,
             'output' => ['awaiting_clarification' => true, 'question' => $question],
         ];
+    }
+
+    /**
+     * When the agent's budget saver is active, take the model from the resolved
+     * pair so provider and model come from the same (saver) pair.
+     *
+     * @param  array{provider: string, model: string}  $resolved
+     */
+    private function applyBudgetSaverModel(Agent $agent, array $resolved, string $model): string
+    {
+        if (! $agent->isBudgetSaverActive()) {
+            return $model;
+        }
+
+        Log::info('Agent budget saver active: using saver model', [
+            'agent_id' => $agent->id,
+            'provider' => $resolved['provider'],
+            'model' => $resolved['model'],
+        ]);
+
+        return $resolved['model'];
     }
 
     /**

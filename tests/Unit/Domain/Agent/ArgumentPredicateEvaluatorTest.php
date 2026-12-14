@@ -15,6 +15,36 @@ class ArgumentPredicateEvaluatorTest extends TestCase
         $this->evaluator = new ArgumentPredicateEvaluator;
     }
 
+    public function test_log_only_action_is_kept(): void
+    {
+        $match = $this->evaluator->evaluate([['arg' => 'n', 'op' => 'gt', 'value' => 5, 'action' => 'log_only']], ['n' => 9]);
+
+        $this->assertNotNull($match);
+        $this->assertSame('log_only', $match['action']);
+    }
+
+    public function test_match_includes_stable_rule_key(): void
+    {
+        $rule = ['arg' => 'n', 'op' => 'gt', 'value' => 5, 'transform' => 'abs', 'action' => 'log_only', 'reason' => 'a'];
+        $match = $this->evaluator->evaluate([$rule], ['n' => 9]);
+
+        $this->assertNotNull($match);
+        $this->assertSame(ArgumentPredicateEvaluator::ruleKey($rule), $match['rule_key']);
+        $this->assertSame(
+            ArgumentPredicateEvaluator::ruleKey($rule),
+            ArgumentPredicateEvaluator::ruleKey(['arg' => 'n', 'op' => 'gt', 'value' => 5, 'transform' => 'abs', 'action' => 'block', 'reason' => 'b']),
+        );
+        $this->assertNotSame(ArgumentPredicateEvaluator::ruleKey($rule), ArgumentPredicateEvaluator::ruleKey(['value' => 6] + $rule));
+    }
+
+    public function test_invalid_action_still_becomes_block(): void
+    {
+        $match = $this->evaluator->evaluate([['arg' => 'n', 'op' => 'gt', 'value' => 5, 'action' => 'allow']], ['n' => 9]);
+
+        $this->assertNotNull($match);
+        $this->assertSame('block', $match['action']);
+    }
+
     public function test_returns_null_when_no_predicates(): void
     {
         $this->assertNull($this->evaluator->evaluate([], ['sql' => 'select 1']));

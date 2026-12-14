@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\V1\OpenAiCompatibleController;
+use App\Http\Middleware\ThrottleFailedTokenAuth;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -16,7 +17,7 @@ use Illuminate\Support\Facades\Route;
 |
 */
 
-Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
+Route::middleware([ThrottleFailedTokenAuth::class, 'auth:sanctum', 'throttle:api'])->group(function () {
     Route::get('/models', [OpenAiCompatibleController::class, 'listModels'])
         ->name('openai.models.list');
 

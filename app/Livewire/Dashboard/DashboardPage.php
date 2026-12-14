@@ -7,6 +7,7 @@ use App\Domain\Agent\Models\AgentExecution;
 use App\Domain\Agent\Models\AiRun;
 use App\Domain\Approval\Enums\ApprovalStatus;
 use App\Domain\Approval\Models\ApprovalRequest;
+use App\Domain\Bridge\Models\BridgeConnection;
 use App\Domain\Budget\Models\CreditLedger;
 use App\Domain\Budget\Services\SpendForecaster;
 use App\Domain\Chatbot\Models\Chatbot;
@@ -20,6 +21,7 @@ use App\Domain\Project\Models\ProjectRun;
 use App\Domain\Shared\Models\TeamProviderCredential;
 use App\Domain\Skill\Models\Skill;
 use App\Domain\Skill\Models\SkillExecution;
+use App\Infrastructure\AI\Exceptions\ProviderKeyRejectedException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Component;
@@ -145,11 +147,32 @@ class DashboardPage extends Component
 
         $alerts = $this->gatherAlerts();
 
-        $hasProviderKeys = Cache::remember("dashboard.has_provider_keys:{$teamId}", 60, function () use ($teamId) {
-            return TeamProviderCredential::where('team_id', $teamId)
+        // Plain array only (no models) so it caches safely.
+        $aiSetup = Cache::remember("dashboard.ai_setup:{$teamId}", 60, function () use ($teamId) {
+            [$rejected, $valid] = TeamProviderCredential::where('team_id', $teamId)
                 ->where('is_active', true)
-                ->exists();
+                ->get(['name', 'provider', 'rejected_at', 'rejected_reason'])
+                ->partition(fn (TeamProviderCredential $c) => $c->isRejected());
+
+            return [
+                'rejected' => $rejected
+                    ->map(fn (TeamProviderCredential $c) => [
+                        'name' => $c->name ?: ProviderKeyRejectedException::label((string) $c->provider),
+                        'reason' => $c->rejected_reason,
+                    ])
+                    ->values()
+                    ->all(),
+                'hasValidKey' => $valid->isNotEmpty(),
+                'hasBridge' => BridgeConnection::where('team_id', $teamId)->active()->exists(),
+            ];
         });
+
+        $aiSetupStatus = match (true) {
+            $aiSetup['hasValidKey'] => 'ok',
+            $aiSetup['hasBridge'] => 'local',
+            count($aiSetup['rejected']) > 0 => 'rejected',
+            default => 'none',
+        };
 
         $team = auth()->user()->currentTeam;
         $chatbotEnabled = (bool) ($team->settings['chatbot_enabled'] ?? false);
@@ -192,7 +215,8 @@ class DashboardPage extends Component
         return view('livewire.dashboard.dashboard-page', array_merge($kpis, [
             'activeExperiments' => $activeExperiments,
             'alerts' => $alerts,
-            'hasProviderKeys' => $hasProviderKeys,
+            'aiSetupStatus' => $aiSetupStatus,
+            'rejectedProviderKeys' => $aiSetup['rejected'],
             'chatbotKpis' => $chatbotKpis,
             'chatbotEnabled' => $chatbotEnabled,
             'aiRoutingStats' => $aiRoutingStats,
