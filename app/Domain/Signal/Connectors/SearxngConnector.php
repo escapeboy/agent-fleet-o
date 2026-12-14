@@ -21,7 +21,8 @@ use Illuminate\Support\Facades\Log;
  *   url         — Searxng instance base URL, e.g. http://searxng:8888 (required).
  *                 May point at the operator's own internal instance (GlobalSetting
  *                 'searxng_url' or services.searxng.url, exact scheme/host/port match);
- *                 any other private address is rejected when SSRF validation is on.
+ *                 any other private address is rejected when SSRF validation is on,
+ *                 and a warning naming SEARXNG_URL / searxng_url is logged.
  *   query       — search query string (required for poll mode)
  *   categories  — array of Searxng categories (default: ['general'])
  *   engines     — comma-separated engine names to restrict search (default: '' = all active)
@@ -73,7 +74,19 @@ class SearxngConnector implements InputConnectorInterface
             if ($operatorUrl !== null) {
                 $url = $operatorUrl;
             } else {
-                $this->ssrfGuard->assertPublicUrl($url);
+                try {
+                    $this->ssrfGuard->assertPublicUrl($url);
+                } catch (\InvalidArgumentException $e) {
+                    $configured = GlobalSetting::get('searxng_url') ?? config('services.searxng.url');
+
+                    Log::warning('SearxngConnector: URL rejected by SSRF guard. To use a self-hosted SearXNG instance on an internal address, set SEARXNG_URL (or the searxng_url platform setting) to that instance; the signal source URL must match its scheme, host and port exactly.', [
+                        'host' => parse_url($url, PHP_URL_HOST),
+                        'configured' => is_string($configured) && trim($configured) !== '',
+                        'error' => $e->getMessage(),
+                    ]);
+
+                    return [];
+                }
             }
 
             $params = array_filter([
