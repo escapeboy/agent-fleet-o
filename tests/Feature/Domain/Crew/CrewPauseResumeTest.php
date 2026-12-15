@@ -84,6 +84,70 @@ class CrewPauseResumeTest extends TestCase
         $this->assertSame(CrewExecutionStatus::Paused, $execution->fresh()?->status);
     }
 
+    public function test_unblocked_dependent_is_not_dispatched_while_paused(): void
+    {
+        Bus::fake();
+
+        $execution = $this->makeExecution(CrewExecutionStatus::Paused, CrewProcessType::Sequential);
+        $first = $this->makeTask($execution, 1, CrewTaskStatus::Validated);
+        $second = $this->makeTask($execution, 2, CrewTaskStatus::Blocked, [$first->id]);
+
+        app(CrewOrchestrator::class)->onTaskValidated($execution, $first);
+
+        Bus::assertNotDispatched(ExecuteCrewTaskJob::class);
+        $this->assertSame(CrewTaskStatus::Pending, $second->fresh()?->status);
+    }
+
+    public function test_unblocked_dependent_is_dispatched_once_in_sequential_run(): void
+    {
+        Bus::fake();
+
+        $execution = $this->makeExecution(CrewExecutionStatus::Executing, CrewProcessType::Sequential);
+        $first = $this->makeTask($execution, 1, CrewTaskStatus::Validated);
+        $second = $this->makeTask($execution, 2, CrewTaskStatus::Blocked, [$first->id]);
+
+        app(CrewOrchestrator::class)->onTaskValidated($execution, $first);
+
+        Bus::assertDispatchedTimes(ExecuteCrewTaskJob::class, 1);
+        $this->assertSame(CrewTaskStatus::Assigned, $second->fresh()?->status);
+    }
+
+    public function test_sequential_run_dispatches_one_of_several_unblocked_dependents(): void
+    {
+        Bus::fake();
+
+        $execution = $this->makeExecution(CrewExecutionStatus::Executing, CrewProcessType::Sequential);
+        $first = $this->makeTask($execution, 1, CrewTaskStatus::Validated);
+        $second = $this->makeTask($execution, 2, CrewTaskStatus::Blocked, [$first->id]);
+        $third = $this->makeTask($execution, 3, CrewTaskStatus::Blocked, [$first->id]);
+
+        app(CrewOrchestrator::class)->onTaskValidated($execution, $first);
+
+        Bus::assertDispatchedTimes(ExecuteCrewTaskJob::class, 1);
+        Bus::assertDispatched(ExecuteCrewTaskJob::class, fn (ExecuteCrewTaskJob $job) => $job->taskExecutionId === $second->id);
+        $this->assertSame(CrewTaskStatus::Assigned, $second->fresh()?->status);
+        $this->assertSame(CrewTaskStatus::Pending, $third->fresh()?->status);
+    }
+
+    public function test_parallel_resume_after_unblock_while_paused_queues_task_once(): void
+    {
+        Bus::fake();
+
+        $execution = $this->makeExecution(CrewExecutionStatus::Paused, CrewProcessType::Parallel);
+        $first = $this->makeTask($execution, 1, CrewTaskStatus::Validated);
+        $second = $this->makeTask($execution, 2, CrewTaskStatus::Blocked, [$first->id]);
+
+        app(CrewOrchestrator::class)->onTaskValidated($execution, $first);
+
+        $execution->update(['status' => CrewExecutionStatus::Executing]);
+        app(CrewOrchestrator::class)->resume($execution->fresh() ?? $execution);
+
+        // No standalone job from the unblock; only the resume batch queues the task.
+        Bus::assertNotDispatched(ExecuteCrewTaskJob::class);
+        Bus::assertBatchCount(1);
+        $this->assertSame(CrewTaskStatus::Assigned, $second->fresh()?->status);
+    }
+
     public function test_dispatch_parallel_dispatches_no_batch_when_paused(): void
     {
         Bus::fake();
