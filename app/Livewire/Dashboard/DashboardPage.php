@@ -21,6 +21,7 @@ use App\Domain\Project\Models\ProjectRun;
 use App\Domain\Shared\Models\TeamProviderCredential;
 use App\Domain\Skill\Models\Skill;
 use App\Domain\Skill\Models\SkillExecution;
+use App\Domain\Tool\Enums\ToolApprovalMode;
 use App\Infrastructure\AI\Exceptions\ProviderKeyRejectedException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Gate;
@@ -212,6 +213,11 @@ class DashboardPage extends Component
             ? $this->computeCtoKpis($teamId)
             : null;
 
+        $nextSteps = $this->computeNextSteps($teamId);
+        if ($nextSteps !== null && collect($nextSteps['steps'])->every(fn (array $s) => $s['done'])) {
+            $nextSteps = null;
+        }
+
         return view('livewire.dashboard.dashboard-page', array_merge($kpis, [
             'activeExperiments' => $activeExperiments,
             'alerts' => $alerts,
@@ -222,7 +228,47 @@ class DashboardPage extends Component
             'aiRoutingStats' => $aiRoutingStats,
             'persona' => $this->persona,
             'ctoKpis' => $ctoKpis,
+            'nextSteps' => $nextSteps,
         ]))->layout('layouts.app', ['header' => 'Dashboard']);
+    }
+
+    /**
+     * "What next" checklist state. Plain values only (no models) so it caches safely.
+     *
+     * @return array{agentId: string, agentName: string, steps: array<int, array{key: string, label: string, done: bool}>}|null
+     */
+    private function computeNextSteps(string $teamId): ?array
+    {
+        return Cache::remember("dashboard.next_steps:{$teamId}", 30, function () use ($teamId) {
+            $agent = Agent::query()->where('team_id', $teamId)->oldest()->first(['id', 'name']);
+            if ($agent === null) {
+                return null;
+            }
+
+            return [
+                'agentId' => (string) $agent->id,
+                'agentName' => (string) $agent->name,
+                'steps' => [
+                    [
+                        'key' => 'run',
+                        'label' => 'Run your agent',
+                        'done' => AgentExecution::where('team_id', $teamId)->exists(),
+                    ],
+                    [
+                        'key' => 'budget',
+                        'label' => 'Set a budget',
+                        'done' => Agent::where('team_id', $teamId)->whereNotNull('budget_cap_credits')->exists(),
+                    ],
+                    [
+                        'key' => 'approval',
+                        'label' => 'Add an approval rule',
+                        'done' => Agent::where('team_id', $teamId)
+                            ->whereHas('tools', fn ($q) => $q->where('agent_tool.approval_mode', ToolApprovalMode::Ask->value))
+                            ->exists(),
+                    ],
+                ],
+            ];
+        });
     }
 
     /**
