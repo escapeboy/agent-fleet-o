@@ -272,13 +272,8 @@ class DashboardPage extends Component
                     [
                         'key' => 'approval',
                         'label' => 'Add an approval rule',
-                        // ask on every call, or auto with argument conditions that can ask/deny.
                         'done' => $teamAgents()
-                            ->whereHas('tools', fn ($q) => $q->where(fn ($q) => $q
-                                ->where('agent_tool.approval_mode', ToolApprovalMode::Ask->value)
-                                ->orWhere(fn ($q) => $q
-                                    ->where('agent_tool.approval_mode', ToolApprovalMode::Auto->value)
-                                    ->whereNotNull('agent_tool.approval_conditions'))))
+                            ->whereHas('tools', fn ($q) => $q->where('agent_tool.approval_mode', ToolApprovalMode::Ask->value))
                             ->exists(),
                     ],
                 ],

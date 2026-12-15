@@ -50,10 +50,10 @@ class DashboardNextStepsChecklistTest extends TestCase
         ]);
     }
 
-    private function attachTool(Agent $agent, string $mode, ?array $conditions = null): void
+    private function attachTool(Agent $agent, string $mode): void
     {
         $tool = Tool::factory()->create(['team_id' => $agent->team_id]);
-        $agent->tools()->attach($tool->id, ['approval_mode' => $mode, 'approval_conditions' => $conditions]);
+        $agent->tools()->attach($tool->id, ['approval_mode' => $mode]);
     }
 
     public function test_checklist_hidden_when_team_has_no_agents(): void
@@ -82,15 +82,6 @@ class DashboardNextStepsChecklistTest extends TestCase
             ->assertDontSee(route('agents.show', $personal->id))
             ->assertSeeHtml('data-step="run" data-step-done="0"')
             ->assertSeeHtml('data-step="budget" data-step-done="0"');
-    }
-
-    public function test_approval_step_done_when_auto_tool_has_approval_conditions(): void
-    {
-        $agent = Agent::factory()->create(['team_id' => $this->team->id, 'budget_cap_credits' => null]);
-        $this->attachTool($agent, 'auto', [['arg' => 'amount', 'op' => 'gt', 'value' => 1000, 'action' => 'require_approval']]);
-
-        Livewire::test(DashboardPage::class)
-            ->assertSeeHtml('data-step="approval" data-step-done="1"');
     }
 
     public function test_checklist_shown_with_all_steps_open_after_first_agent(): void
