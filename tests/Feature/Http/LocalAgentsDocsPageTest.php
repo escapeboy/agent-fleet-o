@@ -7,6 +7,7 @@ use App\Domain\Approval\Actions\CreatePermissionDenialProposalsAction;
 use App\Domain\Crew\Jobs\ExecuteCrewTaskJob;
 use App\Http\Controllers\DocsController;
 use App\Infrastructure\AI\Gateways\ClaudeCodeSettingsBuilder;
+use App\Infrastructure\AI\Services\ClaudeCodeUsageMeter;
 use Tests\TestCase;
 
 /**
@@ -87,9 +88,14 @@ class LocalAgentsDocsPageTest extends TestCase
         $response->assertSee('local_agent_usage_get');
         $response->assertSee('5-hour');
         $response->assertSee('Weekly');
-        $response->assertSee('zero credits');
+        // 'zero credits' is already in the intro, so check the section's own token sentence.
+        $response->assertSee('real input, output and cache token counts');
         $response->assertSee('hit its usage limit');
-        $response->assertSee('up to '.ExecuteCrewTaskJob::MAX_LIMIT_WAITS.' times');
+        $response->assertSee('up to '.ExecuteCrewTaskJob::MAX_LIMIT_WAITS.' times per attempt');
+        // The usage tool exists only on the full MCP server and is super-admin only on the cloud.
+        $response->assertSee('/mcp/full', false);
+        $response->assertSee('open to super-admins only');
+        $response->assertSee('for up to '.intdiv(ClaudeCodeUsageMeter::TTL_SECONDS, 86400).' days');
     }
 
     public function test_session_resume_section_renders(): void
@@ -108,7 +114,7 @@ class LocalAgentsDocsPageTest extends TestCase
 
         $response->assertOk();
         $response->assertSee('The hosted VPS runner, available to super-admins only, is also a');
-        $response->assertDontSee('run Claude Code safely on a VPS');
+        $response->assertSee('separate path and is not covered by this list');
     }
 
     public function test_page_is_registered_and_linked(): void
