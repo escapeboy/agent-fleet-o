@@ -4,6 +4,7 @@ namespace App\Livewire\Profile;
 
 use App\Domain\Shared\Services\NotificationPreferencesService;
 use Illuminate\Support\Facades\Gate;
+use Livewire\Attributes\On;
 use Livewire\Component;
 
 class NotificationPreferencesForm extends Component
@@ -85,9 +86,16 @@ class NotificationPreferencesForm extends Component
         session()->flash('notifications_saved', true);
     }
 
+    #[On('profile-updated')]
+    public function refreshAfterProfileUpdate(): void
+    {
+        // Re-render so the "email paused" notice reflects the new address.
+    }
+
     public function render()
     {
         return view('livewire.profile.notification-preferences-form', [
+            'emailUndeliverable' => (bool) auth()->user()?->hasUndeliverableEmail(),
             'availableChannels' => NotificationPreferencesService::availableChannels(),
             'typeLabels' => [
                 'experiment.stuck' => 'Experiment stuck / recovery failed',

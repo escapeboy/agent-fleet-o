@@ -27,11 +27,21 @@
                 :error="$errors->updateProfileInformation->first('name')"
             />
 
+            @if($emailUndeliverable)
+                <div id="email-undeliverable-notice" class="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-700">
+                    Emails to this address are being rejected by the mail server, so approval and budget alerts are only shown in-app and by push. Enter a working address below and save.
+                    @if($undeliverableReason)
+                        <p class="mt-1 text-xs">{{ $undeliverableReason }}</p>
+                    @endif
+                </div>
+            @endif
+
             <x-form-input
                 wire:model="email"
                 label="Email"
                 type="email"
                 id="email"
+                :aria-describedby="$emailUndeliverable ? 'email-undeliverable-notice' : null"
                 required
                 :error="$errors->updateProfileInformation->first('email')"
             />

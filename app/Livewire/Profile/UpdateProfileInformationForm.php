@@ -37,10 +37,20 @@ class UpdateProfileInformationForm extends Component
         $this->emailChanged = $user instanceof MustVerifyEmail && $this->email !== $oldEmail;
 
         session()->flash('profile_saved', true);
+
+        // Sibling components on the profile page (e.g. the notifications tab)
+        // derive state from the email address, such as the undeliverable notice.
+        $this->dispatch('profile-updated');
     }
 
     public function render()
     {
-        return view('livewire.profile.update-profile-information-form');
+        $user = auth()->user();
+        $undeliverable = (bool) $user?->hasUndeliverableEmail();
+
+        return view('livewire.profile.update-profile-information-form', [
+            'emailUndeliverable' => $undeliverable,
+            'undeliverableReason' => $undeliverable ? $user->email_undeliverable_reason : null,
+        ]);
     }
 }
