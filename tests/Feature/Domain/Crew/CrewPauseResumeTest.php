@@ -112,6 +112,23 @@ class CrewPauseResumeTest extends TestCase
         $this->assertSame(CrewTaskStatus::Assigned, $second->fresh()?->status);
     }
 
+    public function test_sequential_run_dispatches_one_of_several_unblocked_dependents(): void
+    {
+        Bus::fake();
+
+        $execution = $this->makeExecution(CrewExecutionStatus::Executing, CrewProcessType::Sequential);
+        $first = $this->makeTask($execution, 1, CrewTaskStatus::Validated);
+        $second = $this->makeTask($execution, 2, CrewTaskStatus::Blocked, [$first->id]);
+        $third = $this->makeTask($execution, 3, CrewTaskStatus::Blocked, [$first->id]);
+
+        app(CrewOrchestrator::class)->onTaskValidated($execution, $first);
+
+        Bus::assertDispatchedTimes(ExecuteCrewTaskJob::class, 1);
+        Bus::assertDispatched(ExecuteCrewTaskJob::class, fn (ExecuteCrewTaskJob $job) => $job->taskExecutionId === $second->id);
+        $this->assertSame(CrewTaskStatus::Assigned, $second->fresh()?->status);
+        $this->assertSame(CrewTaskStatus::Pending, $third->fresh()?->status);
+    }
+
     public function test_parallel_resume_after_unblock_while_paused_queues_task_once(): void
     {
         Bus::fake();

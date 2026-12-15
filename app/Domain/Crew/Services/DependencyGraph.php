@@ -3,6 +3,7 @@
 namespace App\Domain\Crew\Services;
 
 use App\Domain\Crew\Enums\CrewExecutionStatus;
+use App\Domain\Crew\Enums\CrewProcessType;
 use App\Domain\Crew\Enums\CrewTaskStatus;
 use App\Domain\Crew\Exceptions\CyclicDependencyException;
 use App\Domain\Crew\Jobs\ExecuteCrewTaskJob;
@@ -55,8 +56,9 @@ class DependencyGraph
      * in the same execution that list $completedTask->id in their depends_on array.
      * For each, checks whether ALL their dependencies are now terminal
      * (Validated or Skipped). If so, marks the task Assigned and dispatches
-     * ExecuteCrewTaskJob. While the run is paused it only marks the task Pending
-     * and dispatches nothing; resume() queues it later.
+     * ExecuteCrewTaskJob. While the run is paused, or in a Sequential run, it only
+     * marks the task Pending and dispatches nothing: resume() or dispatchSequential()
+     * queues it.
      */
     public function autoUnblock(
         CrewExecution $execution,
@@ -74,11 +76,20 @@ class DependencyGraph
             ->whereJsonContains('depends_on', $completedTask->id)
             ->get();
 
+        if ($dependents->isEmpty()) {
+            return;
+        }
+
         // Read from the database: the passed model may be stale.
-        $status = CrewExecution::withoutGlobalScopes()
+        $paused = CrewExecution::withoutGlobalScopes()
             ->whereKey($execution->id)
-            ->value('status');
-        $paused = ($status instanceof CrewExecutionStatus ? $status->value : $status) === CrewExecutionStatus::Paused->value;
+            ->value('status') === CrewExecutionStatus::Paused;
+
+        // Sequential runs dispatch the next task through dispatchSequential() right after
+        // this call, which applies skip conditions, dependency outputs and one-at-a-time order.
+        $snapshot = $execution->config_snapshot;
+        $leavePending = $paused
+            || (is_array($snapshot) && ($snapshot['process_type'] ?? null) === CrewProcessType::Sequential->value);
 
         foreach ($dependents as $dependent) {
             // Re-acquire the row with a pessimistic lock to prevent duplicate dispatch
@@ -110,8 +121,8 @@ class DependencyGraph
                 ->exists();
 
             if (! $hasPendingDep) {
-                if ($paused) {
-                    // resume() picks the task up again through resolveReady.
+                if ($leavePending) {
+                    // The orchestrator (or resume()) picks the task up through resolveReady.
                     $locked->update(['status' => CrewTaskStatus::Pending]);
 
                     continue;
