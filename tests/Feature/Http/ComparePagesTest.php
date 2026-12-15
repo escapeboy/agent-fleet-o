@@ -13,7 +13,7 @@ class ComparePagesTest extends TestCase
 {
     // No RefreshDatabase — every page under test is a pure render.
 
-    private const SLUGS = ['langgraph', 'crewai', 'n8n', 'dify', 'flowise', 'microsoft-agent-365', 'openhands', 'flightdeck', 'mission-control', 'crewform', 'opengeni', 'paperclip', 'ai-maestro', 'ai-agent-control-planes'];
+    private const SLUGS = ['langgraph', 'crewai', 'n8n', 'dify', 'flowise', 'microsoft-agent-365', 'openhands', 'flightdeck', 'mission-control', 'crewform', 'opengeni', 'paperclip', 'ai-maestro', 'hivelock', 'ai-agent-control-planes'];
 
     protected function setUp(): void
     {
@@ -41,6 +41,7 @@ class ComparePagesTest extends TestCase
             'opengeni' => ['opengeni'],
             'paperclip' => ['paperclip'],
             'ai-maestro' => ['ai-maestro'],
+            'hivelock' => ['hivelock'],
             'ai-agent-control-planes' => ['ai-agent-control-planes'],
         ];
     }
@@ -365,6 +366,50 @@ class ComparePagesTest extends TestCase
         $this->assertStringNotContainsStringIgnoringCase('kill switch', $text);
         $this->assertStringNotContainsStringIgnoringCase('one-click', $text);
         $this->assertStringNotContainsStringIgnoringCase('never expire', $text);
+    }
+
+    public function test_hivelock_page_renders_h1_table_and_states_no_competitor_facts(): void
+    {
+        $h1 = config('comparisons.hivelock.h1');
+        $this->assertIsString($h1);
+
+        $response = $this->get('/compare/hivelock');
+        $response->assertOk();
+        $html = $response->getContent();
+        $this->assertIsString($html);
+
+        $this->assertMatchesRegularExpression(
+            '#<h1[^>]*>\s*'.preg_quote(e($h1), '#').'\s*</h1>#',
+            $html,
+        );
+        $response->assertSee('When Hivelock is the better fit');
+        $this->assertSame(3, substr_count($html, '<th scope="col"'));
+
+        $table = config('comparisons.hivelock.table');
+        $this->assertIsArray($table);
+        $this->assertCount(8, $table);
+        foreach ($table as $row) {
+            $this->assertSame('See their docs', $row['tool']);
+        }
+        $this->assertNull(config('comparisons.hivelock.notice'));
+        $this->assertNull(config('comparisons.hivelock.together'));
+        $this->assertCount(3, config('comparisons.hivelock.faqs'));
+
+        $this->assertSame(1, preg_match('#<main[^>]*>(.*)</main>#s', $html, $m));
+        $text = html_entity_decode(strip_tags($m[1]), ENT_QUOTES | ENT_HTML5);
+        $this->assertDoesNotMatchRegularExpression('/[$€£]\s?\d/u', $text);
+        $this->assertDoesNotMatchRegularExpression('/\bper[\s-](user|seat|month)\b/iu', $text);
+        $this->assertStringNotContainsStringIgnoringCase('Hivelock Cloud', $text);
+        $this->assertStringContainsString('Hivelock docs', $text);
+        $this->assertStringContainsString('max_steps', $text);
+        $this->assertStringContainsString('tool_allowlist', $text);
+        $this->assertStringContainsString('hash', $text);
+        $this->assertStringContainsString('JSONL', $text);
+        $this->assertStringContainsString('dontAsk', $text);
+        $this->assertStringContainsString('WhatsApp', $text);
+        $this->assertStringContainsString('directly on its own host', $text);
+        $this->assertStringNotContainsStringIgnoringCase('tamper-proof', $text);
+        $this->assertStringNotContainsStringIgnoringCase('kill switch', $text);
     }
 
     public function test_flowise_page_links_to_flowise_migration_steps(): void
