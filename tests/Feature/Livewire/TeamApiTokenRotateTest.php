@@ -77,7 +77,13 @@ class TeamApiTokenRotateTest extends TestCase
     {
         SanctumTokenIssuer::create($this->owner, 'soon', ['team:'.$this->team->id], now()->addDays(3));
 
-        Livewire::test(TeamSettingsPage::class)
+        $component = Livewire::test($this->pageClass());
+
+        if (class_exists(CloudTeamSettingsPage::class)) {
+            $component->set('activeTab', 'tokens');
+        }
+
+        $component
             ->assertSeeHtml('rotateApiToken(')
             ->assertSee('Expires soon');
     }
