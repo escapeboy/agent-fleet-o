@@ -44,7 +44,8 @@ class EmailUndeliverableProfileTest extends TestCase
         Livewire::actingAs($this->user)
             ->test(UpdateProfileInformationForm::class)
             ->assertSee('rejected by the mail server')
-            ->assertSee('SMTP 550');
+            ->assertSee('SMTP 550')
+            ->assertSeeHtml('aria-describedby="email-undeliverable-notice"');
     }
 
     public function test_profile_form_hides_notice_for_healthy_user(): void

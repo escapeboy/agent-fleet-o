@@ -66,10 +66,12 @@
                 <h3 class="text-sm font-semibold text-gray-900">Notification Channels</h3>
                 <p class="mt-1 text-sm text-gray-500">Choose how you want to be notified for each event type.</p>
                 @if($emailUndeliverable)
-                    <div role="alert" class="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-700">
+                    <div class="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-700">
                         Email notifications are paused: the mail server rejected your address.
                         @if (Route::has('profile'))
-                            <a href="{{ route('profile') }}#profile" class="font-medium underline">Update email</a>
+                            <a href="{{ route('profile') }}#profile"
+                               x-on:click="if (typeof setTab === 'function') { $event.preventDefault(); setTab('#profile'); $nextTick(() => document.getElementById('email')?.focus()) }"
+                               class="font-medium underline">Update email</a>
                         @endif
                     </div>
                 @endif
