@@ -69,7 +69,7 @@
                     <div role="alert" class="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-700">
                         Email notifications are paused: the mail server rejected your address.
                         @if (Route::has('profile'))
-                            <a href="{{ route('profile') }}" class="font-medium underline">Update email</a>
+                            <a href="{{ route('profile') }}#profile" class="font-medium underline">Update email</a>
                         @endif
                     </div>
                 @endif

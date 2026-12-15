@@ -37,6 +37,10 @@ class UpdateProfileInformationForm extends Component
         $this->emailChanged = $user instanceof MustVerifyEmail && $this->email !== $oldEmail;
 
         session()->flash('profile_saved', true);
+
+        // Sibling components on the profile page (e.g. the notifications tab)
+        // derive state from the email address, such as the undeliverable notice.
+        $this->dispatch('profile-updated');
     }
 
     public function render()

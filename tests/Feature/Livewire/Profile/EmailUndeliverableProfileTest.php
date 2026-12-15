@@ -60,11 +60,27 @@ class EmailUndeliverableProfileTest extends TestCase
 
         Livewire::actingAs($this->user)
             ->test(UpdateProfileInformationForm::class)
+            ->assertSee('rejected by the mail server')
             ->set('email', 'new-address@example.com')
             ->call('save')
+            ->assertDispatched('profile-updated')
             ->assertDontSee('rejected by the mail server');
 
         $this->assertNull($this->user->fresh()->email_undeliverable_at);
+    }
+
+    public function test_notification_preferences_notice_clears_on_profile_updated_event(): void
+    {
+        $this->flag();
+
+        $component = Livewire::actingAs($this->user)
+            ->test(NotificationPreferencesForm::class)
+            ->assertSee('Email notifications are paused');
+
+        $this->user->update(['email' => 'new-address@example.com']);
+
+        $component->dispatch('profile-updated')
+            ->assertDontSee('Email notifications are paused');
     }
 
     public function test_notification_preferences_shows_email_paused_notice_for_flagged_user(): void
