@@ -69,6 +69,36 @@
         See <a href="{{ route('docs.show', 'approvals') }}" class="text-primary-600 hover:underline">Approvals &amp; Human Tasks</a>.
     </p>
 
+    {{-- Usage and limits --}}
+    <h2 class="mt-10 text-xl font-bold text-gray-900">Usage and limits</h2>
+    <p class="mt-2 text-sm text-gray-600">
+        Claude Code runs cost <strong>zero credits</strong>, but FleetQ records the real input, output and cache token counts that
+        Claude Code reports. Other local agents get estimated counts.
+    </p>
+    <p class="mt-2 text-sm text-gray-600">
+        FleetQ also keeps the last limit status Claude Code reported for each limit window: 5-hour, Weekly and others.
+        For each window it shows the status (<code class="text-xs">allowed</code>, <code class="text-xs">allowed_warning</code>,
+        <code class="text-xs">rejected</code> or <code class="text-xs">reset</code>), the utilization when Claude Code reports it
+        and the reset time. You can see it in <strong>Settings → Local Agents</strong> on self-hosted installs and through the
+        MCP tool <code class="rounded bg-gray-100 px-1 text-xs">local_agent_usage_get</code>
+        (see <a href="{{ route('docs.show', 'mcp-server') }}" class="text-primary-600 hover:underline">MCP Server</a>).
+        This status is held in the cache only, so it disappears when the cache is flushed.
+    </p>
+    <p class="mt-2 text-sm text-gray-600">
+        When the usage limit is reached, the run fails with
+        <code class="rounded bg-gray-100 px-1 text-xs">Local agent '...' hit its usage limit (...); resets at ...</code>.
+        Crew tasks instead wait for the reset and try again, up to {{ \App\Domain\Crew\Jobs\ExecuteCrewTaskJob::MAX_LIMIT_WAITS }} times, before they fail.
+    </p>
+
+    {{-- Session resume --}}
+    <h2 class="mt-10 text-xl font-bold text-gray-900">Session resume for crew tasks</h2>
+    <p class="mt-2 text-sm text-gray-600">
+        For Claude Code crew tasks that run directly on the FleetQ host, FleetQ saves the Claude Code session.
+        A retry resumes that session, and sends only the user prompt, only when the system prompt, working directory and model are unchanged.
+        Otherwise, or when the resume fails, FleetQ starts one fresh session.
+        See <a href="{{ route('docs.show', 'crews') }}" class="text-primary-600 hover:underline">Crews</a>.
+    </p>
+
     {{-- Command rules --}}
     <h2 class="mt-10 text-xl font-bold text-gray-900">Shell command rules (Allow / Ask / Block)</h2>
     <p class="mt-2 text-sm text-gray-600">

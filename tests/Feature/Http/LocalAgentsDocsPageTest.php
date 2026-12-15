@@ -4,6 +4,7 @@ namespace Tests\Feature\Http;
 
 use App\Domain\Agent\DTOs\CommandRule;
 use App\Domain\Approval\Actions\CreatePermissionDenialProposalsAction;
+use App\Domain\Crew\Jobs\ExecuteCrewTaskJob;
 use App\Http\Controllers\DocsController;
 use App\Infrastructure\AI\Gateways\ClaudeCodeSettingsBuilder;
 use Tests\TestCase;
@@ -75,6 +76,39 @@ class LocalAgentsDocsPageTest extends TestCase
         $response->assertSee('not yet enforced');
         // CommandRuleMatcher has no callers, so no run type enforces the rules.
         $response->assertDontSee('not yet enforced</strong> in Claude Code runs', false);
+    }
+
+    public function test_usage_and_limits_section_renders(): void
+    {
+        $response = $this->get('/docs/local-agents');
+
+        $response->assertOk();
+        $response->assertSee('Usage and limits');
+        $response->assertSee('local_agent_usage_get');
+        $response->assertSee('5-hour');
+        $response->assertSee('Weekly');
+        $response->assertSee('zero credits');
+        $response->assertSee('hit its usage limit');
+        $response->assertSee('up to '.ExecuteCrewTaskJob::MAX_LIMIT_WAITS.' times');
+    }
+
+    public function test_session_resume_section_renders(): void
+    {
+        $response = $this->get('/docs/local-agents');
+
+        $response->assertOk();
+        $response->assertSee('Session resume for crew tasks');
+        $response->assertSee('only when the system prompt, working directory and model are unchanged');
+        $response->assertSee('starts one fresh session');
+    }
+
+    public function test_vps_runner_is_not_described_as_permission_controlled(): void
+    {
+        $response = $this->get('/docs/local-agents');
+
+        $response->assertOk();
+        $response->assertSee('The hosted VPS runner, available to super-admins only, is also a');
+        $response->assertDontSee('run Claude Code safely on a VPS');
     }
 
     public function test_page_is_registered_and_linked(): void
