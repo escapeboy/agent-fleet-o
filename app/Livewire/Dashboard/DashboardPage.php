@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Dashboard;
 
+use App\Domain\Agent\Enums\AgentScope;
 use App\Domain\Agent\Models\Agent;
 use App\Domain\Agent\Models\AgentExecution;
 use App\Domain\Agent\Models\AiRun;
@@ -235,12 +236,19 @@ class DashboardPage extends Component
     /**
      * "What next" checklist state. Plain values only (no models) so it caches safely.
      *
+     * Personal assistants are auto-provisioned at sign-up (ProvisionPersonalAgentListener),
+     * so they neither trigger the checklist nor count towards its steps.
+     *
      * @return array{agentId: string, agentName: string, steps: array<int, array{key: string, label: string, done: bool}>}|null
      */
     private function computeNextSteps(string $teamId): ?array
     {
         return Cache::remember("dashboard.next_steps:{$teamId}", 30, function () use ($teamId) {
-            $agent = Agent::query()->where('team_id', $teamId)->oldest()->first(['id', 'name']);
+            $teamAgents = fn () => Agent::query()
+                ->where('team_id', $teamId)
+                ->where('scope', '!=', AgentScope::Personal->value);
+
+            $agent = $teamAgents()->oldest()->first(['id', 'name']);
             if ($agent === null) {
                 return null;
             }
@@ -252,18 +260,25 @@ class DashboardPage extends Component
                     [
                         'key' => 'run',
                         'label' => 'Run your agent',
-                        'done' => AgentExecution::where('team_id', $teamId)->exists(),
+                        'done' => AgentExecution::where('team_id', $teamId)
+                            ->whereIn('agent_id', $teamAgents()->select('id'))
+                            ->exists(),
                     ],
                     [
                         'key' => 'budget',
                         'label' => 'Set a budget',
-                        'done' => Agent::where('team_id', $teamId)->whereNotNull('budget_cap_credits')->exists(),
+                        'done' => $teamAgents()->whereNotNull('budget_cap_credits')->exists(),
                     ],
                     [
                         'key' => 'approval',
                         'label' => 'Add an approval rule',
-                        'done' => Agent::where('team_id', $teamId)
-                            ->whereHas('tools', fn ($q) => $q->where('agent_tool.approval_mode', ToolApprovalMode::Ask->value))
+                        // ask on every call, or auto with argument conditions that can ask/deny.
+                        'done' => $teamAgents()
+                            ->whereHas('tools', fn ($q) => $q->where(fn ($q) => $q
+                                ->where('agent_tool.approval_mode', ToolApprovalMode::Ask->value)
+                                ->orWhere(fn ($q) => $q
+                                    ->where('agent_tool.approval_mode', ToolApprovalMode::Auto->value)
+                                    ->whereNotNull('agent_tool.approval_conditions'))))
                             ->exists(),
                     ],
                 ],

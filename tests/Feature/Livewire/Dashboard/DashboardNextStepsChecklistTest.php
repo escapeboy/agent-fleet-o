@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Livewire\Dashboard;
 
+use App\Domain\Agent\Enums\AgentScope;
 use App\Domain\Agent\Models\Agent;
 use App\Domain\Agent\Models\AgentExecution;
 use App\Domain\Shared\Enums\TeamRole;
@@ -49,15 +50,47 @@ class DashboardNextStepsChecklistTest extends TestCase
         ]);
     }
 
-    private function attachTool(Agent $agent, string $mode): void
+    private function attachTool(Agent $agent, string $mode, ?array $conditions = null): void
     {
         $tool = Tool::factory()->create(['team_id' => $agent->team_id]);
-        $agent->tools()->attach($tool->id, ['approval_mode' => $mode]);
+        $agent->tools()->attach($tool->id, ['approval_mode' => $mode, 'approval_conditions' => $conditions]);
     }
 
     public function test_checklist_hidden_when_team_has_no_agents(): void
     {
         Livewire::test(DashboardPage::class)->assertDontSee('What next');
+    }
+
+    public function test_auto_provisioned_personal_agent_does_not_trigger_or_complete_checklist(): void
+    {
+        $personal = Agent::factory()->create([
+            'team_id' => $this->team->id,
+            'scope' => AgentScope::Personal->value,
+            'owner_user_id' => auth()->id(),
+            'budget_cap_credits' => 500,
+        ]);
+        $this->execution($personal);
+
+        Livewire::test(DashboardPage::class)->assertDontSee('What next');
+
+        Cache::flush();
+        $agent = Agent::factory()->create(['team_id' => $this->team->id, 'budget_cap_credits' => null]);
+
+        Livewire::test(DashboardPage::class)
+            ->assertSee('What next')
+            ->assertSee(route('agents.show', $agent->id))
+            ->assertDontSee(route('agents.show', $personal->id))
+            ->assertSeeHtml('data-step="run" data-step-done="0"')
+            ->assertSeeHtml('data-step="budget" data-step-done="0"');
+    }
+
+    public function test_approval_step_done_when_auto_tool_has_approval_conditions(): void
+    {
+        $agent = Agent::factory()->create(['team_id' => $this->team->id, 'budget_cap_credits' => null]);
+        $this->attachTool($agent, 'auto', [['arg' => 'amount', 'op' => 'gt', 'value' => 1000, 'action' => 'require_approval']]);
+
+        Livewire::test(DashboardPage::class)
+            ->assertSeeHtml('data-step="approval" data-step-done="1"');
     }
 
     public function test_checklist_shown_with_all_steps_open_after_first_agent(): void
