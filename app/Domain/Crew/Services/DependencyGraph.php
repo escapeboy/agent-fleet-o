@@ -2,6 +2,7 @@
 
 namespace App\Domain\Crew\Services;
 
+use App\Domain\Crew\Enums\CrewExecutionStatus;
 use App\Domain\Crew\Enums\CrewTaskStatus;
 use App\Domain\Crew\Exceptions\CyclicDependencyException;
 use App\Domain\Crew\Jobs\ExecuteCrewTaskJob;
@@ -53,8 +54,9 @@ class DependencyGraph
      * Must be called inside an existing DB::transaction. Finds all Blocked tasks
      * in the same execution that list $completedTask->id in their depends_on array.
      * For each, checks whether ALL their dependencies are now terminal
-     * (Validated or Skipped). If so, transitions the task to Pending and
-     * dispatches ExecuteCrewTaskJob.
+     * (Validated or Skipped). If so, marks the task Assigned and dispatches
+     * ExecuteCrewTaskJob. While the run is paused it only marks the task Pending
+     * and dispatches nothing; resume() queues it later.
      */
     public function autoUnblock(
         CrewExecution $execution,
@@ -71,6 +73,12 @@ class DependencyGraph
             ->where('status', CrewTaskStatus::Blocked)
             ->whereJsonContains('depends_on', $completedTask->id)
             ->get();
+
+        // Read from the database: the passed model may be stale.
+        $status = CrewExecution::withoutGlobalScopes()
+            ->whereKey($execution->id)
+            ->value('status');
+        $paused = ($status instanceof CrewExecutionStatus ? $status->value : $status) === CrewExecutionStatus::Paused->value;
 
         foreach ($dependents as $dependent) {
             // Re-acquire the row with a pessimistic lock to prevent duplicate dispatch
@@ -102,7 +110,15 @@ class DependencyGraph
                 ->exists();
 
             if (! $hasPendingDep) {
-                $locked->update(['status' => CrewTaskStatus::Pending]);
+                if ($paused) {
+                    // resume() picks the task up again through resolveReady.
+                    $locked->update(['status' => CrewTaskStatus::Pending]);
+
+                    continue;
+                }
+
+                // Assigned marks the task as queued so it is not dispatched a second time.
+                $locked->update(['status' => CrewTaskStatus::Assigned]);
 
                 ExecuteCrewTaskJob::dispatch(
                     crewExecutionId: $execution->id,
