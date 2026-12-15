@@ -332,17 +332,17 @@
     @if($nextSteps)
         <div class="mt-6 rounded-xl border border-gray-200 bg-white p-6">
             <h3 class="text-base font-semibold text-gray-900">What next</h3>
-            <p class="mt-1 text-sm text-gray-500">
+            <p class="mt-1 break-words text-sm text-gray-500">
                 Finish setting up {{ $nextSteps['agentName'] }}.
             </p>
             <ul class="mt-3 space-y-2">
                 @foreach($nextSteps['steps'] as $step)
                     <li data-step="{{ $step['key'] }}" data-step-done="{{ $step['done'] ? '1' : '0' }}" class="flex items-center gap-2 text-sm">
                         @if($step['done'])
-                            <i class="fa-solid fa-circle-check text-green-600"></i>
-                            <span class="text-gray-400 line-through">{{ $step['label'] }}</span>
+                            <i class="fa-solid fa-circle-check text-green-600" aria-hidden="true"></i>
+                            <span class="text-gray-500 line-through">{{ $step['label'] }}<span class="sr-only"> (done)</span></span>
                         @else
-                            <i class="fa-regular fa-circle text-gray-400"></i>
+                            <i class="fa-regular fa-circle text-gray-400" aria-hidden="true"></i>
                             <a href="{{ route('agents.show', $nextSteps['agentId']) }}" wire:navigate class="font-medium text-primary-600 hover:text-primary-800">{{ $step['label'] }}</a>
                         @endif
                     </li>
