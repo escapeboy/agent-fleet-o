@@ -88,6 +88,7 @@ class NotificationPreferencesForm extends Component
     public function render()
     {
         return view('livewire.profile.notification-preferences-form', [
+            'emailUndeliverable' => (bool) auth()->user()?->hasUndeliverableEmail(),
             'availableChannels' => NotificationPreferencesService::availableChannels(),
             'typeLabels' => [
                 'experiment.stuck' => 'Experiment stuck / recovery failed',

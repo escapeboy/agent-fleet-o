@@ -41,6 +41,12 @@ class UpdateProfileInformationForm extends Component
 
     public function render()
     {
-        return view('livewire.profile.update-profile-information-form');
+        $user = auth()->user();
+        $undeliverable = (bool) $user?->hasUndeliverableEmail();
+
+        return view('livewire.profile.update-profile-information-form', [
+            'emailUndeliverable' => $undeliverable,
+            'undeliverableReason' => $undeliverable ? $user->email_undeliverable_reason : null,
+        ]);
     }
 }
