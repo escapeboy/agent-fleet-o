@@ -88,7 +88,8 @@ class LocalAgentsDocsPageTest extends TestCase
         $response->assertSee('local_agent_usage_get');
         $response->assertSee('5-hour');
         $response->assertSee('Weekly');
-        // 'zero credits' is already in the intro, so check the section's own token sentence.
+        $response->assertSee('zero credits');
+        // 'zero credits' is already in the intro, so also check the section's own token sentence.
         $response->assertSee('real input, output and cache token counts');
         $response->assertSee('hit its usage limit');
         $response->assertSee('up to '.ExecuteCrewTaskJob::MAX_LIMIT_WAITS.' times per attempt');
@@ -115,6 +116,8 @@ class LocalAgentsDocsPageTest extends TestCase
         $response->assertOk();
         $response->assertSee('The hosted VPS runner, available to super-admins only, is also a');
         $response->assertSee('separate path and is not covered by this list');
+        // The VPS runner skips permissions, so the page must not call it safe.
+        $response->assertDontSee('run Claude Code safely on a VPS');
     }
 
     public function test_page_is_registered_and_linked(): void
