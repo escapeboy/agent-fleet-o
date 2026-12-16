@@ -58,6 +58,7 @@ class AgentExecution extends Model
         'error_message',
         'extracted_skill_id',
         'workspace_contract',
+        'workdir_changes',
         'triggered_by_user_id',
     ];
 
@@ -118,6 +119,7 @@ class AgentExecution extends Model
             'quality_score' => 'float',
             'quality_details' => 'array',
             'workspace_contract' => 'array',
+            'workdir_changes' => 'array',
         ];
     }
 

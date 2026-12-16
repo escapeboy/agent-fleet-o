@@ -167,6 +167,7 @@ use App\Infrastructure\AI\Middleware\UsageTracking;
 use App\Infrastructure\AI\Services\AgentToolAllowlistContext;
 use App\Infrastructure\AI\Services\ClaudeSessionContext;
 use App\Infrastructure\AI\Services\EmbeddingService;
+use App\Infrastructure\AI\Services\LocalRunWorkdirChanges;
 use App\Infrastructure\Auth\CompatibleSanctumGuard;
 use App\Infrastructure\Auth\ScopedPersonalAccessToken;
 use App\Infrastructure\Bridge\HandleBridgeRelayResponse;
@@ -318,6 +319,7 @@ class AppServiceProvider extends ServiceProvider
 
         // Crew task Claude Code session (resume on retry) — scoped so it is flushed between queue jobs/requests
         $this->app->scoped(ClaudeSessionContext::class);
+        $this->app->scoped(LocalRunWorkdirChanges::class);
 
         // OpenTelemetry tracer provider — no-op tracer when OTEL_ENABLED=false (zero overhead)
         $this->app->singleton(FleetTracerProvider::class);
