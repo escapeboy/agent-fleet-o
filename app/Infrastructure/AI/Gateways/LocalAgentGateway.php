@@ -21,6 +21,7 @@ use App\Infrastructure\AI\Services\ClaudeCodeVpsConcurrencyCap;
 use App\Infrastructure\AI\Services\ClaudeCodeVpsGate;
 use App\Infrastructure\AI\Services\ClaudeSessionContext;
 use App\Infrastructure\AI\Services\LocalAgentDiscovery;
+use App\Infrastructure\AI\Services\LocalRunWorkdirChanges;
 use App\Infrastructure\AI\Services\RunSecretVault;
 use App\Infrastructure\AI\Services\SecretProxyInjector;
 use App\Infrastructure\AI\Services\TranscriptIngestor;
@@ -89,7 +90,21 @@ class LocalAgentGateway implements AiGatewayInterface
 
         // Everything except the Claude Code assistant runs as a shell command.
         if ($agentKey !== 'claude-code' || ! $isAssistant) {
-            return $this->completeShellCommand($agentKey, $config, $request, $binaryPath, $workdir, $timeout, $mcpConfig, $permissionSettings);
+            $changesAgentId = $request->agentId;
+            $gitBefore = ($changesAgentId !== null && $workdir !== base_path())
+                ? $this->takeGitSnapshot($workdir)
+                : null;
+
+            try {
+                return $this->completeShellCommand($agentKey, $config, $request, $binaryPath, $workdir, $timeout, $mcpConfig, $permissionSettings);
+            } finally {
+                if ($gitBefore !== null) {
+                    app(LocalRunWorkdirChanges::class)->record(
+                        $changesAgentId,
+                        $this->diffGitSnapshot($gitBefore, $workdir),
+                    );
+                }
+            }
         }
 
         // Claude Code assistant: use array-based Process for proper system prompt
@@ -757,7 +772,7 @@ class LocalAgentGateway implements AiGatewayInterface
         try {
             return app(GitWorkdirSnapshot::class)->take($dir);
         } catch (\Throwable $e) {
-            Log::warning('LocalAgentGateway: git snapshot before VPS run failed', [
+            Log::warning('LocalAgentGateway: git snapshot before run failed', [
                 'error' => $e->getMessage(),
             ]);
 
@@ -774,7 +789,7 @@ class LocalAgentGateway implements AiGatewayInterface
         try {
             return app(GitWorkdirSnapshot::class)->diff($before, $dir);
         } catch (\Throwable $e) {
-            Log::warning('LocalAgentGateway: git snapshot diff after VPS run failed', [
+            Log::warning('LocalAgentGateway: git snapshot diff after run failed', [
                 'error' => $e->getMessage(),
             ]);
 

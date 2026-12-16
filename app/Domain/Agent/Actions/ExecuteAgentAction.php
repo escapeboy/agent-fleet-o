@@ -58,6 +58,7 @@ use App\Infrastructure\AI\DTOs\AiRequestDTO;
 use App\Infrastructure\AI\Enums\ReasoningEffort;
 use App\Infrastructure\AI\Exceptions\BridgeNotConnectedException;
 use App\Infrastructure\AI\Models\LlmRequestLog;
+use App\Infrastructure\AI\Services\LocalRunWorkdirChanges;
 use App\Infrastructure\AI\Services\PhoenixTraceContext;
 use App\Infrastructure\AI\Services\ProviderResolver;
 use App\Support\LlmDefaults;
@@ -817,6 +818,9 @@ class ExecuteAgentAction
                 workingDirectory: $agent->config['working_directory'] ?? null,
             );
 
+            // Drop stale git changes left by an earlier run of this agent.
+            app(LocalRunWorkdirChanges::class)->pull($agent->id);
+
             // Use streaming when we have a step ID (enables real-time output in UI)
             if ($stepId) {
                 $broadcaster = app(StepOutputBroadcaster::class);
@@ -885,6 +889,8 @@ class ExecuteAgentAction
                 }
             }
 
+            $workdirChanges = app(LocalRunWorkdirChanges::class)->pull($agent->id);
+
             $agent->recordBudgetSpend($costCredits);
 
             $qualityDetails = ['tier' => $tierConfig['tier']->value];
@@ -908,6 +914,7 @@ class ExecuteAgentAction
                 'cost_credits' => $costCredits,
                 'quality_details' => $qualityDetails,
                 'workspace_contract' => $this->currentWorkspaceContract?->toArray(),
+                'workdir_changes' => $workdirChanges,
                 'triggered_by_user_id' => $this->currentTriggeredByUserId,
             ]);
 

@@ -1260,6 +1260,24 @@
                                     @else
                                         {{ count($exec->skills_executed ?? []) }} skills
                                     @endif
+                                    @php $workdirChanges = $exec->workdir_changes; @endphp
+                                    @if(! empty($workdirChanges['changed_files']))
+                                        @php $changedCount = count($workdirChanges['changed_files']); $commitCount = count($workdirChanges['new_commits'] ?? []); @endphp
+                                        <details class="mt-1">
+                                            <summary class="cursor-pointer text-xs text-gray-600">{{ $changedCount }} {{ $changedCount === 1 ? 'file' : 'files' }} changed{{ $commitCount > 0 ? ' · '.$commitCount.($commitCount === 1 ? ' commit' : ' commits') : '' }}</summary>
+                                            <ul class="mt-1 space-y-0.5 text-xs">
+                                                @foreach($workdirChanges['changed_files'] as $file)
+                                                    <li><span class="font-mono">{{ $file['path'] }}</span> <span class="rounded bg-gray-100 px-1 text-gray-500">{{ $file['source'] }}</span></li>
+                                                @endforeach
+                                                @foreach($workdirChanges['new_commits'] ?? [] as $sha)
+                                                    <li class="font-mono text-gray-500">{{ substr($sha, 0, 7) }}</li>
+                                                @endforeach
+                                                @if(! empty($workdirChanges['changed_files_truncated']) || ! empty($workdirChanges['new_commits_truncated']))
+                                                    <li class="text-gray-400">(list truncated)</li>
+                                                @endif
+                                            </ul>
+                                        </details>
+                                    @endif
                                 </td>
                                 <td class="px-6 py-4 text-sm text-gray-500">{{ $exec->duration_ms ? number_format($exec->duration_ms) . 'ms' : '-' }}</td>
                                 <td class="px-6 py-4 text-sm text-gray-500">{{ $exec->cost_credits }} credits</td>
