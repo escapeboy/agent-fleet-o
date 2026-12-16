@@ -84,17 +84,29 @@ class HandleAgentLoop
 
         $verb = $paused ? 'stopped' : 'flagged';
 
+        $hint = $signal->type->hint();
+        $body = sprintf('A runaway agent loop (%s) was %s: %s', $signal->type->value, $verb, $signal->reason);
+        if ($hint !== '') {
+            $body .= '. How to fix: '.$hint;
+        }
+
+        $actionUrl = $run->experiment_id
+            ? '/experiments/'.$run->experiment_id
+            : ($run->agent_id ? '/agents/'.$run->agent_id : null);
+
         $this->notifications->notifyTeam(
             teamId: $run->team_id,
             type: 'loop.detected',
             title: 'Agent Loop Detected',
-            body: sprintf('A runaway agent loop (%s) was %s: %s', $signal->type->value, $verb, $signal->reason),
-            actionUrl: $run->experiment_id ? '/experiments/'.$run->experiment_id : null,
+            body: $body,
+            actionUrl: $actionUrl,
             data: [
                 'ai_run_id' => $run->id,
                 'experiment_id' => $run->experiment_id,
+                'agent_id' => $run->agent_id,
                 'signal_type' => $signal->type->value,
                 'reason' => $signal->reason,
+                'hint' => $hint,
             ],
         );
     }
