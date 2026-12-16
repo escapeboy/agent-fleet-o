@@ -6,6 +6,7 @@ use App\Domain\Agent\Models\Agent;
 use App\Domain\Agent\Models\AiRun;
 use App\Domain\Experiment\Actions\KillExperimentAction;
 use App\Domain\Experiment\Actions\PauseExperimentAction;
+use App\Domain\Experiment\Models\Experiment;
 use App\Domain\Shared\Models\Team;
 use App\Domain\Shared\Services\NotificationService;
 use App\Infrastructure\AI\LoopDetection\Enums\LoopSignalType;
@@ -37,16 +38,43 @@ class HandleAgentLoopHintTest extends TestCase
             ->once()
             ->withArgs(function ($teamId, $type, $title, $body, $actionUrl, $data) use ($hint, $agent) {
                 return ($data['hint'] ?? null) === $hint
+                    && ($data['agent_id'] ?? null) === $agent->id
                     && str_contains($body, $hint)
                     && $actionUrl === '/agents/'.$agent->id;
             });
 
-        $listener = new HandleAgentLoop(
+        $this->listener($notifications)
+            ->handle(new AgentLoopDetected($run, new LoopSignal(LoopSignalType::SemanticLoop, 'same prompt')));
+    }
+
+    public function test_experiment_link_takes_precedence_over_agent_link(): void
+    {
+        config(['loop_detection.on_trip' => 'alert']);
+
+        $team = Team::factory()->create();
+        $agent = Agent::factory()->create(['team_id' => $team->id]);
+        $experiment = Experiment::factory()->create(['team_id' => $team->id]);
+        $run = AiRun::factory()->create(['team_id' => $team->id, 'experiment_id' => $experiment->id, 'agent_id' => $agent->id]);
+
+        /** @var NotificationService&MockInterface $notifications */
+        $notifications = Mockery::mock(NotificationService::class);
+        $notifications->shouldReceive('notifyTeam')
+            ->once()
+            ->withArgs(function ($teamId, $type, $title, $body, $actionUrl, $data) use ($experiment) {
+                return $actionUrl === '/experiments/'.$experiment->id
+                    && str_contains($body, 'How to fix: '.LoopSignalType::Stall->hint());
+            });
+
+        $this->listener($notifications)
+            ->handle(new AgentLoopDetected($run, new LoopSignal(LoopSignalType::Stall, 'identical output repeated 3 times')));
+    }
+
+    private function listener(NotificationService $notifications): HandleAgentLoop
+    {
+        return new HandleAgentLoop(
             app(PauseExperimentAction::class),
             app(KillExperimentAction::class),
             $notifications,
         );
-
-        $listener->handle(new AgentLoopDetected($run, new LoopSignal(LoopSignalType::SemanticLoop, 'same prompt')));
     }
 }

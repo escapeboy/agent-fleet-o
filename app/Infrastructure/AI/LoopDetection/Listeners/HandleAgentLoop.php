@@ -103,6 +103,7 @@ class HandleAgentLoop
             data: [
                 'ai_run_id' => $run->id,
                 'experiment_id' => $run->experiment_id,
+                'agent_id' => $run->agent_id,
                 'signal_type' => $signal->type->value,
                 'reason' => $signal->reason,
                 'hint' => $hint,
