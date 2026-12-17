@@ -76,6 +76,8 @@ class TeamSettingsPage extends Component
     // Approval settings
     public int $approvalTimeoutHours = 48;
 
+    public bool $approvalChatLinks = false;
+
     // Billing & limits
     public string $maxCreditsPerCall = '';
 
@@ -196,6 +198,7 @@ class TeamSettingsPage extends Component
         $this->mediaAnalysisEnabled = (bool) ($settings['media_analysis_enabled'] ?? GlobalSetting::get('media_analysis_enabled', false));
         $this->approvalTimeoutHours = (int) ($settings['approval_timeout_hours'] ?? GlobalSetting::get('approval_timeout_hours', 48));
         $this->chatbotEnabled = (bool) ($settings['chatbot_enabled'] ?? false);
+        $this->approvalChatLinks = ($settings['approval_chat_links'] ?? false) === true;
         $this->formatGuide = (string) ($settings['format_guide'] ?? '');
         $this->piiRedactionEnabled = (bool) ($settings['pii_redaction_enabled'] ?? config('ai_safety.pii_redaction.default', false));
         $this->toolInputScanMode = (string) ($settings['tool_input_scan_mode'] ?? 'annotate');
@@ -485,6 +488,19 @@ class TeamSettingsPage extends Component
         $team->update(['settings' => $settings]);
 
         session()->flash('message', 'Chatbot settings saved.');
+    }
+
+    public function saveApprovalChatLinks(): void
+    {
+        $team = auth()->user()->currentTeam;
+        $this->authorize('manage-team', $team);
+        abort_unless(auth()->user()->teamRole($team)?->canEdit() === true, 403);
+
+        $settings = $team->settings ?? [];
+        $settings['approval_chat_links'] = $this->approvalChatLinks;
+        $team->update(['settings' => $settings]);
+
+        session()->flash('message', 'Chat approval settings saved.');
     }
 
     public function savePrivacySettings(): void

@@ -10,6 +10,7 @@ use App\Domain\Approval\Enums\ActionProposalStatus;
 use App\Domain\Approval\Enums\ApprovalStatus;
 use App\Domain\Approval\Models\ActionProposal;
 use App\Domain\Approval\Models\ApprovalRequest;
+use App\Domain\Approval\Services\PasskeyStepUp;
 use App\Domain\Tool\Services\ToolApprovalGate;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Attributes\Url;
@@ -125,6 +126,9 @@ class ApprovalInboxPage extends Component
         Gate::authorize('edit-content');
 
         $proposal = ActionProposal::findOrFail($proposalId);
+        if ($this->needsPasskeyStepUp($proposal, false)) {
+            return;
+        }
         try {
             app(ApproveActionProposalAction::class)->execute($proposal, auth()->user());
         } catch (RuntimeException $e) {
@@ -170,6 +174,9 @@ class ApprovalInboxPage extends Component
         }
 
         $proposal = $this->editableProposal($this->editingArgumentsProposalId);
+        if ($this->needsPasskeyStepUp($proposal, true)) {
+            return;
+        }
         try {
             app(ApproveActionProposalAction::class)->execute($proposal, auth()->user(), 'Approved with edited arguments', $decoded);
         } catch (RuntimeException $e) {
@@ -181,6 +188,24 @@ class ApprovalInboxPage extends Component
         $this->cancelArgumentEdit();
         $this->expandedProposalId = null;
         session()->flash('message', 'Proposal approved with edited arguments.');
+    }
+
+    /**
+     * True (and asks the browser for a passkey check) when a high-risk proposal
+     * has no fresh passkey confirmation yet; a valid one is consumed here.
+     */
+    private function needsPasskeyStepUp(ActionProposal $proposal, bool $withEdits): bool
+    {
+        $stepUp = app(PasskeyStepUp::class);
+        $user = auth()->user();
+
+        if (! $stepUp->requiresFor($user, $proposal) || $stepUp->consume($user, $proposal)) {
+            return false;
+        }
+
+        $this->dispatch('passkey-step-up-required', proposalId: (string) $proposal->id, withEdits: $withEdits);
+
+        return true;
     }
 
     /**

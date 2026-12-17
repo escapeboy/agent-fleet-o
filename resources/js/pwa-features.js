@@ -359,6 +359,61 @@ document.addEventListener('alpine:init', () => {
         },
     }));
 
+    // ─── Passkey step-up before approving a high-risk action proposal ──────
+    Alpine.data('passkeyStepUp', () => ({
+        loading: false,
+        error: null,
+
+        async start(detail) {
+            if (this.loading) return;
+            this.error = null;
+            if (!window.PublicKeyCredential) {
+                this.error = 'This approval needs your passkey; use a browser that supports passkeys.';
+                return;
+            }
+            this.loading = true;
+            try {
+                const csrfToken = document.querySelector('meta[name=csrf-token]')?.content ?? '';
+                const headers = {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': csrfToken,
+                    'X-Requested-With': 'XMLHttpRequest',
+                };
+                const id = encodeURIComponent(detail.proposalId);
+                const optionsUrl = this.$el.dataset.optionsUrl.replace('__ID__', id);
+                const confirmUrl = this.$el.dataset.confirmUrl.replace('__ID__', id);
+
+                const optRes = await fetch(optionsUrl, { method: 'POST', headers, body: '{}' });
+                if (!optRes.ok) throw new Error('Could not start the passkey check.');
+                const json = await optRes.json();
+                const options = decodeRequestOptions(json.publicKey ?? json);
+
+                const credential = await navigator.credentials.get({ publicKey: options });
+                if (!credential) throw new Error('Passkey check cancelled.');
+
+                const confirmRes = await fetch(confirmUrl, {
+                    method: 'POST',
+                    headers,
+                    body: JSON.stringify(encodeCredential(credential)),
+                });
+                if (!confirmRes.ok) throw new Error('Passkey check failed.');
+
+                if (detail.withEdits) {
+                    await this.$wire.approveProposalWithEdits();
+                } else {
+                    await this.$wire.approveProposal(detail.proposalId);
+                }
+            } catch (err) {
+                this.error = err.name === 'NotAllowedError'
+                    ? 'Passkey check cancelled or timed out.'
+                    : (err.message || 'Passkey check failed.');
+            } finally {
+                this.loading = false;
+            }
+        },
+    }));
+
     // ─── Passkey Registration Component ────────────────────────────────────
     Alpine.data('passkeyRegister', () => ({
         supported: !!window.PublicKeyCredential,

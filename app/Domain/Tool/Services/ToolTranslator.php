@@ -3,6 +3,7 @@
 namespace App\Domain\Tool\Services;
 
 use App\Domain\Agent\Models\Agent;
+use App\Domain\Agent\Services\AgentEgressPolicy;
 use App\Domain\Agent\Services\DockerSandboxExecutor;
 use App\Domain\Agent\Services\SandboxedWorkspace;
 use App\Domain\Agent\Services\ToolCallGovernor;
@@ -54,7 +55,7 @@ class ToolTranslator
         }
 
         if ($tool->isMcp()) {
-            return $this->translateMcpTool($tool, $overrides);
+            return $this->translateMcpTool($tool, $overrides, $agent);
         }
 
         return [];
@@ -64,8 +65,10 @@ class ToolTranslator
      * Build PrismPHP Tools from stored tool_definitions (for MCP tools).
      * Each definition has: name, description, input_schema.
      */
-    private function translateMcpTool(Tool $tool, array $overrides): array
+    private function translateMcpTool(Tool $tool, array $overrides, ?Agent $agent = null): array
     {
+        $egress = AgentEgressPolicy::forAgent($agent);
+
         // Cache MCP tool definitions using content hash (not updated_at) to avoid
         // false invalidation when only health_status or other non-definition fields change.
         $rawDefs = $tool->tool_definitions ?? [];
@@ -147,7 +150,7 @@ class ToolTranslator
                 });
             }
 
-            $prismTool->using(function (...$namedArgs) use ($isBridge, $isStdio, $serverUrl, $defName, $toolModel, $mcpHeaders, $resultAsAnswer, $usesOAuth): string {
+            $prismTool->using(function (...$namedArgs) use ($isBridge, $isStdio, $serverUrl, $defName, $toolModel, $mcpHeaders, $resultAsAnswer, $usesOAuth, $egress, $agent): string {
                 // PrismPHP passes arguments as named parameters (PHP 8 spread of associative array).
                 // Capture via variadic ...$namedArgs — the array is already keyed by param name.
                 // Filter out nulls to avoid sending empty optional params to MCP server.
@@ -170,6 +173,18 @@ class ToolTranslator
                         ARRAY_FILTER_USE_KEY,
                     );
                     $mcpHeaders['Authorization'] = "Bearer {$accessToken}";
+                }
+
+                // Opt-in per-agent egress allowlist (HTTP MCP only).
+                if ($egress !== null && ! $isBridge && ! $isStdio && $serverUrl && ! AgentEgressPolicy::allowsUrl($egress, $serverUrl)) {
+                    $blockedHost = (string) (parse_url($serverUrl, PHP_URL_HOST) ?: 'unknown');
+                    Log::warning('ToolTranslator: MCP call blocked by agent egress policy', [
+                        'agent_id' => $agent?->id,
+                        'tool' => $toolModel->name,
+                        'host' => $blockedHost,
+                    ]);
+
+                    return AgentEgressPolicy::denialMessage($blockedHost);
                 }
 
                 try {
@@ -220,11 +235,11 @@ class ToolTranslator
             BuiltInToolKind::ProgrammaticToolCalling => $this->buildToolProgramTools($workspace, $programContext, $agent),
             BuiltInToolKind::Bash => $this->buildBashTools($tool, $overrides, $orgPolicy, $workspace, $agent),
             BuiltInToolKind::Filesystem => $this->buildFilesystemTools($tool, $overrides, $workspace, $agent),
-            BuiltInToolKind::Browser => $this->buildBrowserTools($tool),
+            BuiltInToolKind::Browser => $this->buildBrowserTools($tool, $agent),
             BuiltInToolKind::Ssh => $this->buildSshTools($tool, $overrides, $agent),
             BuiltInToolKind::BrowserRelay => $this->buildBrowserRelayTools($tool),
             BuiltInToolKind::ComputerUse => $this->buildComputerUseTools($tool),
-            BuiltInToolKind::BrowserUseCloud => $this->buildBrowserUseCloudTools($tool),
+            BuiltInToolKind::BrowserUseCloud => $this->buildBrowserUseCloudTools($tool, $agent),
             BuiltInToolKind::ExecuteCode => $this->buildExecuteCodeTools($tool, $workspace),
             BuiltInToolKind::Plan => $this->buildPlanTools($workspace, $agent),
             default => [],
@@ -648,7 +663,7 @@ class ToolTranslator
         return implode("\n", $lines)."\n";
     }
 
-    private function buildBrowserTools(Tool $tool): array
+    private function buildBrowserTools(Tool $tool, ?Agent $agent = null): array
     {
         $mode = config('agent.browser_sandbox_mode', 'disabled');
 
@@ -674,12 +689,17 @@ class ToolTranslator
                 ->withStringParameter('start_url', 'Optional starting URL to begin from', required: false)
                 ->withParameter(new RawSchema('max_steps', ['type' => ['integer', 'string'], 'description' => 'Maximum number of browser steps (default: 10, plan-capped)']), required: false)
                 ->withStringParameter('headless', 'Run browser in headless mode. Pass "true" (default) or "false". Use "false" for sites with anti-bot detection (Reddit, Cloudflare challenges) — uses a real visible Chrome in a virtual display.', required: false)
-                ->using(function (string $task, ?string $start_url = null, int|string|null $max_steps = null, ?string $headless = null) use ($mode, $toolModel): string {
+                ->using(function (string $task, ?string $start_url = null, int|string|null $max_steps = null, ?string $headless = null) use ($mode, $toolModel, $agent): string {
                     if ($denial = $this->browserPlanDenial($toolModel)) {
                         return $denial;
                     }
 
                     $options = $this->browserTaskOptions($toolModel, $mode, $start_url, self::normaliseMaxSteps($max_steps), $headless);
+
+                    $options = $this->applyAgentEgress($options, $agent);
+                    if (is_string($options)) {
+                        return $options;
+                    }
 
                     return $this->executeBrowserTask($toolModel, $mode, $task, $options);
                 }),
@@ -795,6 +815,74 @@ class ToolTranslator
     }
 
     /**
+     * Apply the agent's opt-in egress allowlist to browser run options.
+     * Returns the options (with allowed_domains narrowed) or a denial string.
+     *
+     * @param  array<string, mixed>  $options
+     * @return array<string, mixed>|string
+     */
+    private function applyAgentEgress(array $options, ?Agent $agent): array|string
+    {
+        $egress = AgentEgressPolicy::forAgent($agent);
+        if ($egress === null) {
+            return $options;
+        }
+
+        if (! empty($options['start_url']) && ! AgentEgressPolicy::allowsUrl($egress, (string) $options['start_url'])) {
+            $host = (string) (parse_url((string) $options['start_url'], PHP_URL_HOST) ?: 'unknown');
+            Log::warning('ToolTranslator: browser start_url blocked by agent egress policy', [
+                'agent_id' => $agent?->id,
+                'host' => $host,
+            ]);
+
+            return AgentEgressPolicy::denialMessage($host);
+        }
+
+        $noneAllowed = 'Error: blocked by egress policy — none of this tool\'s allowed domains are permitted for this agent.';
+
+        if ($egress === []) {
+            return $noneAllowed;
+        }
+
+        if (empty($options['allowed_domains'])) {
+            $options['allowed_domains'] = $egress;
+
+            return $options;
+        }
+
+        $kept = [];
+        foreach ($options['allowed_domains'] as $entry) {
+            $entry = (string) $entry;
+            if (str_starts_with($entry, '*.')) {
+                $permitted = in_array(strtolower($entry), $egress, true);
+                if (! $permitted) {
+                    $base = strtolower(substr($entry, 2));
+                    foreach ($egress as $allowed) {
+                        if (str_starts_with($allowed, '*.') && str_ends_with($base, substr($allowed, 1))) {
+                            $permitted = true;
+                            break;
+                        }
+                    }
+                }
+            } else {
+                $permitted = AgentEgressPolicy::allowsHost($egress, $entry);
+            }
+
+            if ($permitted) {
+                $kept[] = $entry;
+            }
+        }
+
+        if ($kept === []) {
+            return $noneAllowed;
+        }
+
+        $options['allowed_domains'] = $kept;
+
+        return $options;
+    }
+
+    /**
      * Run a browser task via the configured backend (cloud/sidecar), capture any
      * screenshots as artifacts, audit in production, and return truncated output.
      *
@@ -883,7 +971,7 @@ class ToolTranslator
      *
      * @see https://docs.browser-use.com/cloud/api-reference
      */
-    private function buildBrowserUseCloudTools(Tool $tool): array
+    private function buildBrowserUseCloudTools(Tool $tool, ?Agent $agent = null): array
     {
         $toolModel = $tool;
 
@@ -893,7 +981,7 @@ class ToolTranslator
                 ->withStringParameter('task', 'Natural language description of the browsing task to perform')
                 ->withStringParameter('start_url', 'Optional starting URL to begin from', required: false)
                 ->withParameter(new RawSchema('max_steps', ['type' => ['integer', 'string'], 'description' => 'Maximum number of browser steps (default: 10)']), required: false)
-                ->using(function (string $task, ?string $start_url = null, int|string|null $max_steps = null) use ($toolModel): string {
+                ->using(function (string $task, ?string $start_url = null, int|string|null $max_steps = null) use ($toolModel, $agent): string {
                     // Execution-time plan gate — cloud registers 'browser.plan_gate' as a callable.
                     if ($toolModel->team_id && app()->bound('browser.plan_gate')) {
                         $gate = app('browser.plan_gate');
@@ -934,6 +1022,11 @@ class ToolTranslator
                             $allowedDomains,
                             fn ($d) => is_string($d) && $d !== '',
                         ));
+                    }
+
+                    $options = $this->applyAgentEgress($options, $agent);
+                    if (is_string($options)) {
+                        return $options;
                     }
 
                     // API key resolution order:
