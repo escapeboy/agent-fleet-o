@@ -1168,7 +1168,7 @@
         <div class="flex items-center gap-4">
             <x-form-checkbox wire:model="approvalChatLinks" label="Send approvals to your chat connectors with Approve and Reject buttons" />
         </div>
-        <button wire:click="saveApprovalChatLinks" class="mt-4 rounded-lg bg-primary-600 px-4 py-2 text-sm font-medium text-white hover:bg-primary-700">
+        <button wire:click="saveApprovalChatLinks" wire:loading.attr="disabled" wire:target="saveApprovalChatLinks" class="mt-4 rounded-lg bg-primary-600 px-4 py-2 text-sm font-medium text-white hover:bg-primary-700 disabled:opacity-50">
             Save
         </button>
     </div>
