@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Domain\Approval\Enums\ActionProposalStatus;
 use App\Domain\Approval\Models\ActionProposal;
 use App\Domain\Approval\Services\PasskeyStepUp;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Event;
@@ -21,6 +22,11 @@ use Throwable;
  */
 class ApprovalPasskeyConfirmController extends Controller
 {
+    /** @var \WeakReference<object>|null */
+    private static ?\WeakReference $listeningOn = null;
+
+    private static ?Model $verifiedKey = null;
+
     public function options(Request $request, string $proposal, PrepareAssertionData $prepare): JsonResponse
     {
         $user = $request->user();
@@ -63,19 +69,27 @@ class ApprovalPasskeyConfirmController extends Controller
         $credentials = array_merge($request->all(), $credentials);
         $credentials['response'] = array_merge((array) $request->input('response', []), $credentials['response']);
 
-        $captured = null;
-        Event::listen(WebauthnAuthenticate::class, function ($event) use (&$captured): void {
-            $captured = $event->credential ?? $event->webauthnKey ?? null;
-        });
+        // One listener per process (no pile-up under long-running workers); it
+        // records the key the validator verified for the current request.
+        $dispatcher = app('events');
+        if (self::$listeningOn?->get() !== $dispatcher) {
+            self::$listeningOn = \WeakReference::create($dispatcher);
+            Event::listen(WebauthnAuthenticate::class, function (WebauthnAuthenticate $event): void {
+                self::$verifiedKey = $event->webauthnKey;
+            });
+        }
+        self::$verifiedKey = null;
 
-        $valid = false;
         try {
             $valid = (bool) app(CredentialAssertionValidator::class)($user, $credentials);
         } catch (Throwable) {
             $valid = false;
         }
 
-        if ($valid && $captured !== null && (string) ($captured->user_id ?? '') !== (string) $user->id) {
+        $verifiedKey = self::takeVerifiedKey();
+
+        // The verified key must belong to the signed-in user.
+        if ($verifiedKey === null || (string) $verifiedKey->getAttribute('user_id') !== (string) $user->id) {
             $valid = false;
         }
 
@@ -88,6 +102,14 @@ class ApprovalPasskeyConfirmController extends Controller
         app(PasskeyStepUp::class)->markConfirmed($user, $model);
 
         return response()->json(['confirmed' => true]);
+    }
+
+    private static function takeVerifiedKey(): ?Model
+    {
+        $key = self::$verifiedKey;
+        self::$verifiedKey = null;
+
+        return $key;
     }
 
     private function findProposal(Request $request, string $proposal): ActionProposal

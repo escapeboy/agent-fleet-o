@@ -8,7 +8,8 @@ use App\Domain\Approval\Services\PasskeyStepUp;
 use App\Domain\Shared\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use LaravelWebauthn\Actions\PrepareAssertionData;
+use LaravelWebauthn\Events\WebauthnAuthenticate;
+use LaravelWebauthn\Models\WebauthnKey;
 use LaravelWebauthn\Services\Webauthn\CredentialAssertionValidator;
 use Mockery;
 use Tests\TestCase;
@@ -64,6 +65,24 @@ class ApprovalPasskeyConfirmControllerTest extends TestCase
         ];
     }
 
+    /**
+     * A validator that accepts the assertion and, like the library's own
+     * validator, dispatches WebauthnAuthenticate with the verified key.
+     */
+    private function acceptingValidatorFor(string $keyOwnerId): void
+    {
+        $key = new WebauthnKey;
+        $key->forceFill(['user_id' => $keyOwnerId]);
+
+        $validator = Mockery::mock(CredentialAssertionValidator::class);
+        $validator->shouldReceive('__invoke')->once()->andReturnUsing(function () use ($key): bool {
+            WebauthnAuthenticate::dispatch($key);
+
+            return true;
+        });
+        $this->app->instance(CredentialAssertionValidator::class, $validator);
+    }
+
     public function test_guests_cannot_reach_the_endpoints(): void
     {
         $proposal = $this->proposal();
@@ -75,16 +94,20 @@ class ApprovalPasskeyConfirmControllerTest extends TestCase
     public function test_options_returns_public_key_for_pending_proposal(): void
     {
         $proposal = $this->proposal();
-        // The options object is final and needs the real library stack, so only
-        // check that a valid request reaches the assertion-options builder.
-        $prepare = Mockery::mock(PrepareAssertionData::class);
-        $prepare->shouldReceive('__invoke')->once()->andThrow(new \RuntimeException('options requested'));
-        $this->app->instance(PrepareAssertionData::class, $prepare);
-        $this->withoutExceptionHandling();
-        $this->expectExceptionMessage('options requested');
 
-        $this->actingAs($this->user)
-            ->postJson(route('approvals.passkey.options', $proposal->id));
+        // Building the library's algorithm manager raises an E_USER_WARNING about
+        // the legacy RS1 algorithm (the library's own /webauthn/auth/options route
+        // hits the same warning in tests); keep it from becoming an exception so
+        // the real PrepareAssertionData output and its JSON encoding are exercised.
+        $previous = error_reporting(E_ALL & ~E_USER_WARNING);
+        try {
+            $this->actingAs($this->user)
+                ->postJson(route('approvals.passkey.options', $proposal->id))
+                ->assertOk()
+                ->assertJsonStructure(['publicKey' => ['challenge']]);
+        } finally {
+            error_reporting($previous);
+        }
     }
 
     public function test_options_is_404_for_a_proposal_of_another_team(): void
@@ -103,12 +126,10 @@ class ApprovalPasskeyConfirmControllerTest extends TestCase
             ->assertNotFound();
     }
 
-    public function test_confirm_with_accepted_assertion_marks_the_proposal_confirmed(): void
+    public function test_confirm_with_own_verified_key_marks_the_proposal_confirmed(): void
     {
         $proposal = $this->proposal();
-        $validator = Mockery::mock(CredentialAssertionValidator::class);
-        $validator->shouldReceive('__invoke')->once()->andReturn(true);
-        $this->app->instance(CredentialAssertionValidator::class, $validator);
+        $this->acceptingValidatorFor((string) $this->user->id);
 
         $this->actingAs($this->user)
             ->postJson(route('approvals.passkey.confirm', $proposal->id), $this->assertion())
@@ -116,6 +137,19 @@ class ApprovalPasskeyConfirmControllerTest extends TestCase
             ->assertJson(['confirmed' => true]);
 
         $this->assertTrue(app(PasskeyStepUp::class)->isConfirmed($this->user, $proposal));
+    }
+
+    public function test_confirm_with_another_users_key_returns_422_and_does_not_confirm(): void
+    {
+        $proposal = $this->proposal();
+        $other = User::factory()->create();
+        $this->acceptingValidatorFor((string) $other->id);
+
+        $this->actingAs($this->user)
+            ->postJson(route('approvals.passkey.confirm', $proposal->id), $this->assertion())
+            ->assertStatus(422);
+
+        $this->assertFalse(app(PasskeyStepUp::class)->isConfirmed($this->user, $proposal));
     }
 
     public function test_confirm_with_rejected_assertion_returns_422_and_does_not_confirm(): void

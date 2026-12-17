@@ -7,6 +7,7 @@ use App\Domain\Approval\Enums\ActionProposalStatus;
 use App\Domain\Approval\Models\ActionProposal;
 use App\Domain\Approval\Services\PasskeyStepUp;
 use App\Domain\Shared\Models\Team;
+use App\Domain\Tool\Services\ToolApprovalGate;
 use App\Livewire\Approvals\ApprovalInboxPage;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -124,6 +125,37 @@ class PasskeyStepUpApprovalTest extends TestCase
             ->assertNotDispatched('passkey-step-up-required');
 
         $this->assertSame(ActionProposalStatus::Approved, $proposal->fresh()->status);
+    }
+
+    public function test_approve_with_edits_is_held_until_passkey_confirmed(): void
+    {
+        $this->passkeyUser(true);
+        $proposal = app(CreateActionProposalAction::class)->execute(
+            teamId: $this->team->id,
+            targetType: ToolApprovalGate::TARGET_TYPE,
+            targetId: null,
+            summary: 'Risky tool call',
+            payload: ['tool' => 'noop', 'arguments' => ['x' => 1]],
+            userId: $this->user->id,
+            riskLevel: 'high',
+        );
+
+        $component = Livewire::test(ApprovalInboxPage::class)
+            ->call('openArgumentEdit', $proposal->id)
+            ->set('editedArgumentsJson', '{"x": 2}')
+            ->call('approveProposalWithEdits')
+            ->assertDispatched('passkey-step-up-required', proposalId: $proposal->id, withEdits: true)
+            ->assertSet('editingArgumentsProposalId', $proposal->id)
+            ->assertSet('editedArgumentsJson', '{"x": 2}');
+
+        $this->assertSame(ActionProposalStatus::Pending, $proposal->fresh()->status);
+
+        app(PasskeyStepUp::class)->markConfirmed($this->user, $proposal);
+        $component->call('approveProposalWithEdits');
+
+        $fresh = $proposal->fresh();
+        $this->assertSame(ActionProposalStatus::Approved, $fresh->status);
+        $this->assertSame(['x' => 2], (array) $fresh->payload['edited_arguments']);
     }
 
     public function test_expired_confirmation_is_rejected(): void
