@@ -6,6 +6,7 @@ use App\Http\Controllers\AgentTemplatesPageController;
 use App\Http\Controllers\Api\V1\AgentManifestController;
 use App\Http\Controllers\ApiCatalogController;
 use App\Http\Controllers\ApprovalChatLinkController;
+use App\Http\Controllers\ApprovalPasskeyConfirmController;
 use App\Http\Controllers\ArtifactPreviewController;
 use App\Http\Controllers\AuditLogExportController;
 use App\Http\Controllers\AuthMdController;
@@ -559,6 +560,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/metrics/time-horizon', TimeHorizonPage::class)->name('metrics.time-horizon');
 
     Route::get('/approvals', ApprovalInboxPage::class)->name('approvals.index');
+    // Fresh passkey check before a high-risk action proposal can be approved in the inbox.
+    Route::post('/approvals/proposals/{proposal}/passkey/options', [ApprovalPasskeyConfirmController::class, 'options'])
+        ->name('approvals.passkey.options');
+    Route::post('/approvals/proposals/{proposal}/passkey/confirm', [ApprovalPasskeyConfirmController::class, 'confirm'])
+        ->name('approvals.passkey.confirm');
     // Signed Approve / Reject links posted to the team's Slack / Telegram channel.
     Route::get('/approvals/{approval}/chat/{decision}', [ApprovalChatLinkController::class, 'show'])
         ->middleware(['signed', 'throttle:30,1'])

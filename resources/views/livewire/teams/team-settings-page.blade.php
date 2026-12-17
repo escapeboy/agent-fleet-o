@@ -1152,6 +1152,27 @@
         </button>
     </div>
 
+    {{-- Chat approvals --}}
+    <div class="rounded-lg border border-gray-200 bg-white p-6">
+        <h2 class="mb-1 text-lg font-semibold text-gray-900">Chat approvals</h2>
+        <p class="mb-4 text-sm text-gray-500">
+            Messages go to every one of your team's own active outbound connectors
+            (<a href="{{ route('outbound.slack') }}" class="text-primary-600 hover:underline">Slack</a>,
+            <a href="{{ route('outbound.telegram') }}" class="text-primary-600 hover:underline">Telegram</a>,
+            <a href="{{ route('outbound.discord') }}" class="text-primary-600 hover:underline">Discord</a>,
+            <a href="{{ route('outbound.teams') }}" class="text-primary-600 hover:underline">Microsoft Teams</a>,
+            <a href="{{ route('outbound.google_chat') }}" class="text-primary-600 hover:underline">Google Chat</a>,
+            <a href="{{ route('outbound.whatsapp') }}" class="text-primary-600 hover:underline">WhatsApp</a>).
+            The links expire with the approval, and each button opens a confirmation page that needs a signed-in team member who can edit (not a viewer).
+        </p>
+        <div class="flex items-center gap-4">
+            <x-form-checkbox wire:model="approvalChatLinks" label="Send approvals to your chat connectors with Approve and Reject buttons" />
+        </div>
+        <button wire:click="saveApprovalChatLinks" wire:loading.attr="disabled" wire:target="saveApprovalChatLinks" class="mt-4 rounded-lg bg-primary-600 px-4 py-2 text-sm font-medium text-white hover:bg-primary-700 disabled:opacity-50">
+            Save
+        </button>
+    </div>
+
     {{-- AI Features --}}
     <div class="rounded-lg border border-gray-200 bg-white p-6">
         <h2 class="mb-1 text-lg font-semibold text-gray-900">AI Features</h2>

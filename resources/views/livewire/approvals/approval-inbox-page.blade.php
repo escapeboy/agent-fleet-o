@@ -1,4 +1,15 @@
 <div>
+    {{-- Passkey step-up for high-risk action proposals --}}
+    <div x-data="passkeyStepUp"
+        data-options-url="{{ route('approvals.passkey.options', ['proposal' => '__ID__']) }}"
+        data-confirm-url="{{ route('approvals.passkey.confirm', ['proposal' => '__ID__']) }}"
+        @passkey-step-up-required.window="start($event.detail)">
+        <div x-show="loading" x-cloak class="mb-4 rounded-lg bg-indigo-50 p-3 text-sm text-indigo-700">
+            <i class="fa-solid fa-fingerprint mr-1"></i> Confirm with your passkey to approve this action.
+        </div>
+        <div x-show="error" x-cloak x-text="error" class="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-700"></div>
+    </div>
+
     {{-- Flash message --}}
     @if(session()->has('message'))
         <div class="mb-4 rounded-lg bg-green-50 p-3 text-sm text-green-700">
