@@ -79,7 +79,7 @@ class TeamByokCredentialManageTool extends Tool
     private function setCredential(string $teamId, Request $request): Response
     {
         $provider = $request->get('provider');
-        $apiKey = $request->get('api_key');
+        $apiKey = is_string($request->get('api_key')) ? trim($request->get('api_key')) : null;
         $backupInput = $request->get('backup_api_keys');
 
         if (! $provider) {

@@ -67,8 +67,29 @@ class PrismAiGatewayKeyPoolTest extends TestCase
     /** Fake: only $goodKey is accepted; other keys get $failStatus. */
     private function fakeOnlyAccepting(string $goodKey, int $failStatus): void
     {
-        Http::fake(function (Request $req) use ($goodKey, $failStatus) {
-            if (str_contains($req->header('Authorization')[0] ?? '', $goodKey)) {
+        $this->fakeByKey([$goodKey => 200], $failStatus);
+    }
+
+    /**
+     * Fake: status per key (matched on the Authorization header), $default otherwise.
+     *
+     * @param  array<string, int>  $statusByKey
+     */
+    private function fakeByKey(array $statusByKey, int $default, bool $stream = false): void
+    {
+        Http::fake(function (Request $req) use ($statusByKey, $default, $stream) {
+            $status = $default;
+            foreach ($statusByKey as $key => $keyStatus) {
+                if (str_ends_with($req->header('Authorization')[0] ?? '', ' '.$key)) {
+                    $status = $keyStatus;
+                }
+            }
+
+            if ($status === 200 && $stream) {
+                return Http::response($this->sse(), 200, ['Content-Type' => 'text/event-stream']);
+            }
+
+            if ($status === 200) {
                 return Http::response([
                     'id' => 'resp_1', 'object' => 'response', 'model' => 'gpt-4o-mini', 'status' => 'completed',
                     'output' => [[
@@ -79,8 +100,89 @@ class PrismAiGatewayKeyPoolTest extends TestCase
                 ], 200);
             }
 
-            return Http::response(['error' => ['message' => 'nope', 'type' => 'x']], $failStatus);
+            return Http::response(['error' => ['message' => 'nope', 'type' => 'x']], $status);
         });
+    }
+
+    private function sse(): string
+    {
+        $events = [
+            ['type' => 'response.created', 'response' => ['id' => 'resp_1', 'model' => 'gpt-4o-mini', 'status' => 'in_progress']],
+            ['type' => 'response.output_text.delta', 'item_id' => 'msg_1', 'output_index' => 0, 'content_index' => 0, 'delta' => 'hello'],
+            ['type' => 'response.output_text.done', 'item_id' => 'msg_1', 'output_index' => 0, 'content_index' => 0, 'text' => 'hello'],
+            ['type' => 'response.completed', 'response' => [
+                'id' => 'resp_1', 'model' => 'gpt-4o-mini', 'status' => 'completed',
+                'usage' => ['input_tokens' => 1, 'output_tokens' => 1, 'total_tokens' => 2],
+            ]],
+        ];
+
+        $sse = '';
+        foreach ($events as $data) {
+            $sse .= "event: {$data['type']}\ndata: ".json_encode($data)."\n\n";
+        }
+
+        return $sse."data: [DONE]\n\n";
+    }
+
+    private function completeAndCatch(): \Throwable
+    {
+        try {
+            $this->gateway()->complete($this->request());
+        } catch (\Throwable $e) {
+            return $e;
+        }
+
+        $this->fail('Expected the gateway call to throw.');
+    }
+
+    public function test_429_on_promoted_key_does_not_mark_credential_rejected(): void
+    {
+        $credential = $this->credential(['api_key' => 'sk-primary', 'backup_api_keys' => ['sk-backup']]);
+        $this->fakeByKey(['sk-primary' => 401, 'sk-backup' => 429], 500);
+
+        $e = $this->completeAndCatch();
+
+        $this->assertNotInstanceOf(ProviderKeyRejectedException::class, $e);
+        $credential->refresh();
+        $this->assertSame('sk-backup', $credential->credentialData()['api_key']);
+        $this->assertNull($credential->rejected_at);
+        Notification::assertNothingSent();
+    }
+
+    public function test_401_on_backup_after_429_removes_backup_and_keeps_main_key_usable(): void
+    {
+        $credential = $this->credential(['api_key' => 'sk-primary', 'backup_api_keys' => ['sk-backup']]);
+        $this->fakeByKey(['sk-primary' => 429, 'sk-backup' => 401], 500);
+
+        $e = $this->completeAndCatch();
+
+        $this->assertNotInstanceOf(ProviderKeyRejectedException::class, $e);
+        $credential->refresh();
+        $this->assertSame(['sk-primary'], $credential->apiKeyPool());
+        $this->assertNull($credential->rejected_at);
+        Notification::assertNothingSent();
+    }
+
+    public function test_401_on_backup_moves_on_to_next_backup(): void
+    {
+        $credential = $this->credential(['api_key' => 'sk-primary', 'backup_api_keys' => ['sk-bad', 'sk-good']]);
+        $this->fakeByKey(['sk-primary' => 429, 'sk-bad' => 401, 'sk-good' => 200], 500);
+
+        $response = $this->gateway()->complete($this->request());
+
+        $this->assertSame('hello', $response->content);
+        $this->assertSame(['sk-primary', 'sk-good'], $credential->fresh()->apiKeyPool());
+    }
+
+    public function test_stream_401_promotes_backup_and_retries(): void
+    {
+        $credential = $this->credential(['api_key' => 'sk-primary', 'backup_api_keys' => ['sk-backup']]);
+        $this->fakeByKey(['sk-backup' => 200], 401, stream: true);
+
+        $response = $this->gateway()->stream($this->request());
+
+        $this->assertSame('hello', $response->content);
+        $this->assertSame(['sk-backup'], $credential->fresh()->apiKeyPool());
     }
 
     private function gateway(): PrismAiGateway

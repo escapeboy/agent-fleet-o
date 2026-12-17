@@ -216,9 +216,10 @@ class PrismAiGateway implements AiGatewayInterface
      * Wrap the inner handler so a 429/401 on the team's own key switches to a
      * backup key from the credential's pool instead of failing the call.
      * 429: retry with the next untried key, nothing is saved.
-     * 401: promote the first backup to main key (dropping the rejected one) and retry.
-     * Without a usable backup the original error is rethrown, so translateRejectedKey
-     * keeps its mark-and-alert behaviour.
+     * 401 on the main key: promote the first backup to main key (dropping the rejected one) and retry.
+     * 401 on a backup key: remove that backup and try the next key.
+     * The 401 reaches translateRejectedKey (mark-and-alert) only when the main key
+     * itself was rejected and no backup is left; otherwise the first 429 is rethrown.
      */
     private function withKeyPool(Closure $handler): Closure
     {
@@ -232,9 +233,11 @@ class PrismAiGateway implements AiGatewayInterface
                 }
 
                 $error = $first;
+                $firstRateLimit = null;
                 $tried = [];
 
-                for ($attempt = 0; $attempt < 6; $attempt++) {
+                // Each retry uses a key not tried yet, so the calls are capped at pool size (max 6).
+                for ($attempt = 1; ; $attempt++) {
                     $credential = TeamProviderCredential::find($credentialId);
                     $pool = $credential?->apiKeyPool() ?? [];
                     if ($credential === null || $pool === []) {
@@ -242,27 +245,36 @@ class PrismAiGateway implements AiGatewayInterface
                     }
 
                     $failedKey = $this->keyOverride ?? $pool[0];
+                    $failedIsMain = $failedKey === $pool[0];
+                    $unauthorized = $this->isUnauthorized($error);
                     $tried[] = $failedKey;
 
-                    if ($this->isUnauthorized($error)) {
-                        if ($failedKey === $pool[0]) {
-                            // Main key rejected: promote a backup (saved), retry with the new main key.
-                            $next = $this->promoteBackupKey($credentialId, $failedKey);
-                            if ($next !== null && in_array($next, $tried, true)) {
-                                $next = null;
-                            }
-                            $this->keyOverride = null;
-                        } else {
-                            $next = $this->nextUntriedKey($pool, $tried);
-                            $this->keyOverride = $next;
+                    if (! $unauthorized) {
+                        // 429: try the next key, save nothing.
+                        $firstRateLimit ??= $error;
+                        $next = $this->nextUntriedKey($pool, $tried);
+                        $this->keyOverride = $next;
+                    } elseif ($failedIsMain) {
+                        // Main key rejected: promote a backup (saved), retry with the new main key.
+                        $next = $this->promoteBackupKey($credentialId, $failedKey);
+                        if ($next !== null && in_array($next, $tried, true)) {
+                            $next = null;
                         }
+                        $this->keyOverride = null;
                     } else {
+                        // A backup key rejected: drop it from the pool, try the next key.
+                        $this->dropBackupKey($credentialId, $failedKey);
                         $next = $this->nextUntriedKey($pool, $tried);
                         $this->keyOverride = $next;
                     }
 
-                    if ($next === null) {
-                        throw $this->isUnauthorized($error) ? $error : $first;
+                    if ($next === null || $attempt >= 6) {
+                        // Only a 401 on the current main key with no backup left may reach
+                        // translateRejectedKey's mark-and-alert path. Otherwise the main key
+                        // may still work (only rate-limited), so rethrow the first 429.
+                        throw ($unauthorized && $failedIsMain && $next === null) || $firstRateLimit === null
+                            ? $error
+                            : $firstRateLimit;
                     }
 
                     Log::info('PrismAiGateway: switching to backup provider key', [
@@ -279,10 +291,33 @@ class PrismAiGateway implements AiGatewayInterface
                         $error = $e;
                     }
                 }
-
-                throw $error;
             }
         };
+    }
+
+    /** Remove a backup key the provider rejected (never the main key). */
+    private function dropBackupKey(string $credentialId, string $failedKey): void
+    {
+        DB::transaction(function () use ($credentialId, $failedKey): void {
+            $credential = TeamProviderCredential::whereKey($credentialId)->lockForUpdate()->first();
+            if ($credential === null) {
+                return;
+            }
+
+            $pool = $credential->apiKeyPool();
+            if ($pool === [] || $pool[0] === $failedKey || ! in_array($failedKey, $pool, true)) {
+                return;
+            }
+
+            $credentials = $credential->credentialData();
+            $credentials['backup_api_keys'] = array_values(array_diff(array_slice($pool, 1), [$failedKey]));
+            $credential->setAttribute('credentials', $credentials);
+            $credential->save();
+        });
+
+        Log::info('PrismAiGateway: removed rejected backup provider key', [
+            'credential_id' => $credentialId,
+        ]);
     }
 
     /** Credential id when this error may be handled by switching keys, else null. */
