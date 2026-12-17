@@ -2,6 +2,93 @@
 
 All notable changes to Agent Fleet Community Edition are documented here.
 
+## [1.30.0] - 2026-12-17
+
+Ten days of work (44 commits) since 1.29.0: AI provider key checks and
+handling of rejected keys, OAuth for remote MCP servers, a `fleetq` command
+line with task queues, Claude 5 models, more approval and spend controls,
+session export and resuming interrupted runs, and accessibility and form UX
+work.
+
+### Added — AI providers and models
+
+- **Claude 5 models** — `claude-opus-5-5`, `claude-sonnet-5-5` and
+  `claude-haiku-5-5`.
+- **Provider key verification** before saving, in onboarding and Team
+  Settings, plus a **Test key** button in Team Settings.
+- **Rejected key handling** — when a saved OpenAI, Anthropic or Google key is
+  rejected, the team is told, the app stops calling the provider with it, and
+  the dashboard AI setup card reflects it.
+- **Budget saver model** — an optional cheaper provider and model per agent.
+- **Memory compression** uses the executing agent's provider and skips local
+  and CLI agents.
+
+### Added — MCP and integrations
+
+- **Connect with OAuth** sign-in for remote MCP servers.
+- **Bridge MCP calls** fail fast with a clear message when the relay bridge is
+  offline, and prefer a connected bridge.
+- **Actionable MCP SSE connection errors** that show the endpoint tried and
+  what to fix.
+- **Self-hosted SearXNG** — a host the operator configures is allowed through
+  the SSRF guard.
+- **Outbound webhook events** `approval.pending` and `budget.warning`.
+
+### Added — Agents, crews and runs
+
+- **`fleetq` command line** with task queues that agents pick up themselves.
+- **Resume an interrupted run** from its last saved state.
+- **Full session export**, including tool calls and guard records.
+- **Crew pause and resume** that works — paused runs dispatch no new tasks and
+  resuming continues the existing ones.
+- **Loop-guard detections** on the agent run page, and a hint when a run is
+  stopped for a semantic loop.
+- **Shell-made file changes recorded** for Claude Code runs on a VPS repo
+  build, using a git snapshot before and after the run.
+
+### Added — Approvals and spend
+
+- **Tool approval rules as a YAML file**, with import and export.
+- **Log only** action for tool argument conditions, to try a rule on real
+  traffic.
+- **Approve risky actions from Telegram or Slack** with buttons.
+- **Per-member spend cap warning** sent to the member and to team owners and
+  admins.
+- **AI usage cost export** in the FinOps FOCUS format for owners and admins.
+
+### Added — Team, onboarding and docs
+
+- **API token expiry warnings** and a one-click **Rotate** in the UI, REST and
+  MCP.
+- **"What next" checklist** on `/dashboard` after the first agent is created.
+- **Rejected email recipients** — email to addresses the mail server
+  permanently rejects is stopped, and the "recipient rejected" state is shown
+  in Team members and notification settings.
+- **Comparison pages** `/compare/ai-maestro` and `/compare/hivelock`.
+- **Docs guide** on running Claude Code agents safely on a VPS.
+
+### Changed
+
+- Form fields get generated ids, so labels are linked, errors are announced
+  and selects are labelled.
+- One shared flash message component with a live region; errors stay until
+  dismissed.
+- Create and Save buttons show a busy state to block double submits.
+- Legal pages and docs now name the company KarlovoTech Ltd.
+
+### Security
+
+- Dependency updates fix 13 vulnerable packages flagged CRITICAL.
+- A per-IP throttle on failed API bearer-token attempts.
+
+### Fixed
+
+- Malformed IDs return 404 instead of 500.
+- `GET /metrics` returns 401/403 or an empty body instead of a 5xx error when
+  the metrics backend or token is missing.
+- `Undefined array key "google"` no longer occurs when a team has no Google
+  provider config.
+
 ## [1.29.0] - 2026-12-07
 
 A week of work (52 commits) since 1.28.0: tighter spend and approval controls
