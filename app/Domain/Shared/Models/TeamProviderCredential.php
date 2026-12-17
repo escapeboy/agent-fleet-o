@@ -57,6 +57,49 @@ class TeamProviderCredential extends Model
     }
 
     /**
+     * The main key followed by the backup keys: non-empty, unique strings only.
+     *
+     * @return list<string>
+     */
+    public function apiKeyPool(): array
+    {
+        $credentials = $this->credentialData();
+        $main = $credentials['api_key'] ?? null;
+
+        if (! is_string($main) || $main === '') {
+            return [];
+        }
+
+        $backups = $credentials['backup_api_keys'] ?? [];
+        $pool = [$main];
+
+        foreach (is_array($backups) ? $backups : [] as $key) {
+            if (is_string($key) && $key !== '' && ! in_array($key, $pool, true)) {
+                $pool[] = $key;
+            }
+        }
+
+        return $pool;
+    }
+
+    /**
+     * The decrypted credentials JSON as an array (empty when missing).
+     *
+     * @return array<string, mixed>
+     */
+    public function credentialData(): array
+    {
+        $raw = $this->getAttribute('credentials');
+
+        return is_array($raw) ? $raw : [];
+    }
+
+    public function backupKeyCount(): int
+    {
+        return max(0, count($this->apiKeyPool()) - 1);
+    }
+
+    /**
      * Scope to only custom AI endpoints (provider='custom_endpoint').
      */
     public function scopeCustomEndpoints($query)

@@ -23,12 +23,14 @@ use App\Infrastructure\Telemetry\TracerProvider as FleetTracerProvider;
 use Closure;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
 use Prism\Prism\Enums\Provider;
 use Prism\Prism\Enums\ToolChoice;
 use Prism\Prism\Exceptions\PrismException;
+use Prism\Prism\Exceptions\PrismRateLimitedException;
 use Prism\Prism\Facades\Prism;
 use Prism\Prism\Streaming\Events\StreamEndEvent;
 use Prism\Prism\Streaming\Events\TextDeltaEvent;
@@ -41,6 +43,9 @@ class PrismAiGateway implements AiGatewayInterface
 {
     /** @var list<AiMiddlewareInterface> */
     private array $middleware = [];
+
+    /** Team key to use on the current call (set while rotating through the key pool). */
+    private ?string $keyOverride = null;
 
     public function __construct(
         private readonly CostCalculator $costCalculator,
@@ -83,7 +88,8 @@ class PrismAiGateway implements AiGatewayInterface
             ->startSpan();
         $scope = $span->activate();
 
-        $pipeline = $this->buildPipeline(fn (AiRequestDTO $req) => $this->executeRequest($req));
+        $this->keyOverride = null;
+        $pipeline = $this->buildPipeline($this->withKeyPool(fn (AiRequestDTO $req) => $this->executeRequest($req)));
 
         try {
             $response = $pipeline($request);
@@ -103,6 +109,7 @@ class PrismAiGateway implements AiGatewayInterface
         } finally {
             $scope->detach();
             $span->end();
+            $this->keyOverride = null;
 
             // Clear per-call context bindings so stale values don't leak across
             // Horizon jobs that share the same worker process/container instance.
@@ -136,14 +143,16 @@ class PrismAiGateway implements AiGatewayInterface
             ->startSpan();
         $scope = $span->activate();
 
+        $this->keyOverride = null;
+
         try {
             // Tool calling: run tool loop via complete(), then stream the final text.
             // This gives progressive visibility into tool calls while streaming the answer.
             if ($request->hasTools()) {
-                $pipeline = $this->buildPipeline(fn (AiRequestDTO $req) => $this->executeToolThenStreamRequest($req, $onChunk));
+                $pipeline = $this->buildPipeline($this->withKeyPool(fn (AiRequestDTO $req) => $this->executeToolThenStreamRequest($req, $onChunk)));
                 $response = $pipeline($request);
             } else {
-                $pipeline = $this->buildPipeline(fn (AiRequestDTO $req) => $this->executeStreamRequest($req, $onChunk));
+                $pipeline = $this->buildPipeline($this->withKeyPool(fn (AiRequestDTO $req) => $this->executeStreamRequest($req, $onChunk)));
                 $response = $pipeline($request);
             }
 
@@ -162,6 +171,7 @@ class PrismAiGateway implements AiGatewayInterface
         } finally {
             $scope->detach();
             $span->end();
+            $this->keyOverride = null;
         }
     }
 
@@ -200,6 +210,165 @@ class PrismAiGateway implements AiGatewayInterface
         }
 
         return new ProviderKeyRejectedException($request->provider, $e);
+    }
+
+    /**
+     * Wrap the inner handler so a 429/401 on the team's own key switches to a
+     * backup key from the credential's pool instead of failing the call.
+     * 429: retry with the next untried key, nothing is saved.
+     * 401: promote the first backup to main key (dropping the rejected one) and retry.
+     * Without a usable backup the original error is rethrown, so translateRejectedKey
+     * keeps its mark-and-alert behaviour.
+     */
+    private function withKeyPool(Closure $handler): Closure
+    {
+        return function (AiRequestDTO $req) use ($handler) {
+            try {
+                return $handler($req);
+            } catch (\Throwable $first) {
+                $credentialId = $this->poolCredentialId($req, $first);
+                if ($credentialId === null) {
+                    throw $first;
+                }
+
+                $error = $first;
+                $tried = [];
+
+                for ($attempt = 0; $attempt < 6; $attempt++) {
+                    $credential = TeamProviderCredential::find($credentialId);
+                    $pool = $credential?->apiKeyPool() ?? [];
+                    if ($credential === null || $pool === []) {
+                        throw $error;
+                    }
+
+                    $failedKey = $this->keyOverride ?? $pool[0];
+                    $tried[] = $failedKey;
+
+                    if ($this->isUnauthorized($error)) {
+                        if ($failedKey === $pool[0]) {
+                            // Main key rejected: promote a backup (saved), retry with the new main key.
+                            $next = $this->promoteBackupKey($credentialId, $failedKey);
+                            if ($next !== null && in_array($next, $tried, true)) {
+                                $next = null;
+                            }
+                            $this->keyOverride = null;
+                        } else {
+                            $next = $this->nextUntriedKey($pool, $tried);
+                            $this->keyOverride = $next;
+                        }
+                    } else {
+                        $next = $this->nextUntriedKey($pool, $tried);
+                        $this->keyOverride = $next;
+                    }
+
+                    if ($next === null) {
+                        throw $this->isUnauthorized($error) ? $error : $first;
+                    }
+
+                    Log::info('PrismAiGateway: switching to backup provider key', [
+                        'credential_id' => $credentialId,
+                        'provider' => $req->provider,
+                    ]);
+
+                    try {
+                        return $handler($req);
+                    } catch (\Throwable $e) {
+                        if ($this->poolCredentialId($req, $e) === null) {
+                            throw $e;
+                        }
+                        $error = $e;
+                    }
+                }
+
+                throw $error;
+            }
+        };
+    }
+
+    /** Credential id when this error may be handled by switching keys, else null. */
+    private function poolCredentialId(AiRequestDTO $request, \Throwable $e): ?string
+    {
+        $source = app()->bound('ai.byok_source') ? app('ai.byok_source') : null;
+        $credentialId = app()->bound('ai.byok_credential_id') ? app('ai.byok_credential_id') : null;
+
+        if ($source !== 'team'
+            || ! is_string($credentialId) || $credentialId === ''
+            || ! in_array($request->provider, ['anthropic', 'openai', 'google'], true)
+            || ! ($this->isUnauthorized($e) || $this->isRateLimited($e))) {
+            return null;
+        }
+
+        return $credentialId;
+    }
+
+    /**
+     * @param  list<string>  $pool
+     * @param  list<string>  $tried
+     */
+    private function nextUntriedKey(array $pool, array $tried): ?string
+    {
+        foreach ($pool as $key) {
+            if (! in_array($key, $tried, true)) {
+                return $key;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Make the first backup the main key and drop the rejected one. Returns the
+     * key to retry with, or null when there is no backup. If another worker already
+     * rotated the key, the fresh main key is returned and nothing is saved.
+     */
+    private function promoteBackupKey(string $credentialId, string $failedKey): ?string
+    {
+        return DB::transaction(function () use ($credentialId, $failedKey): ?string {
+            $credential = TeamProviderCredential::whereKey($credentialId)->lockForUpdate()->first();
+            if ($credential === null) {
+                return null;
+            }
+
+            $pool = $credential->apiKeyPool();
+            if ($pool === []) {
+                return null;
+            }
+
+            if ($pool[0] !== $failedKey) {
+                return $pool[0];
+            }
+
+            $backups = array_slice($pool, 1);
+            if ($backups === []) {
+                return null;
+            }
+
+            $credentials = $credential->credentialData();
+            $credentials['api_key'] = array_shift($backups);
+            $credentials['backup_api_keys'] = $backups;
+            $credential->setAttribute('credentials', $credentials);
+            $credential->save();
+
+            return $credentials['api_key'];
+        });
+    }
+
+    private function isRateLimited(\Throwable $e): bool
+    {
+        for ($current = $e; $current !== null; $current = $current->getPrevious()) {
+            $status = match (true) {
+                $current instanceof PrismRateLimitedException => 429,
+                $current instanceof RequestException => $current->response->status(),
+                $current instanceof PrismException => $current->getCode(),
+                default => 0,
+            };
+
+            if ($status === 429) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function isUnauthorized(\Throwable $e): bool
@@ -803,7 +972,12 @@ class PrismAiGateway implements AiGatewayInterface
                 extra: ['provider' => $request->provider, 'model' => $request->model],
             );
 
-            config([$configKey => $credential->credentials['api_key']]);
+            $teamKey = $credential->credentials['api_key'];
+            if ($this->keyOverride !== null && in_array($this->keyOverride, $credential->apiKeyPool(), true)) {
+                $teamKey = $this->keyOverride;
+            }
+
+            config([$configKey => $teamKey]);
             app()->instance('ai.byok_source', 'team');
             app()->instance('ai.byok_credential_id', $credential->id);
 
