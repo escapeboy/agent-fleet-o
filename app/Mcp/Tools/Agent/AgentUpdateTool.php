@@ -8,6 +8,7 @@ use App\Domain\Agent\DTOs\CommandRule;
 use App\Domain\Agent\Enums\AgentScope;
 use App\Domain\Agent\Enums\ExecutionTier;
 use App\Domain\Agent\Models\Agent;
+use App\Domain\Agent\Services\AgentEgressPolicy;
 use App\Domain\Budget\Services\BudgetCapPermission;
 use App\Domain\Evaluation\Models\EvaluationDataset;
 use App\Domain\Knowledge\Models\KnowledgeBase;
@@ -106,6 +107,9 @@ class AgentUpdateTool extends Tool
                     'action' => $schema->string()->enum(['allow', 'ask', 'block'])->required(),
                 ]))
                 ->description('Shell command rules for coding agents (max 100). The longest matching word prefix wins; chained commands are checked part by part; Block beats Ask beats Allow. Pass null to reset to the defaults (git push=ask, rm -rf=ask, sudo=block); [] means no rules. Not yet enforced in Claude Code runs.'),
+            'egress_allowlist' => $schema->array()
+                ->items($schema->string())
+                ->description('Hostnames or "*.domain" wildcards this agent\'s HTTP MCP and browser tools may reach (max 100). [] blocks all; null clears it (no limit). Does not cover stdio MCP, bash or Claude Code runs.'),
             'owner_user_id' => $schema->string()
                 ->description('UUID of a team member responsible for this agent; empty string clears; team-scope agents only'),
         ];
@@ -146,6 +150,8 @@ class AgentUpdateTool extends Tool
             'command_rules' => 'nullable|array|max:100',
             'command_rules.*.prefix' => 'required|string|max:200',
             'command_rules.*.action' => 'required|string|in:allow,ask,block',
+            'egress_allowlist' => 'nullable|array|max:100',
+            'egress_allowlist.*' => 'string|max:255',
             'owner_user_id' => 'nullable|string',
         ]);
 
@@ -347,6 +353,21 @@ class AgentUpdateTool extends Tool
             $data['config'] = $currentConfig;
         }
 
+        // egress_allowlist: stored in agent.config JSONB; null removes the key (no limit), [] denies all
+        if (array_key_exists('egress_allowlist', $validated)) {
+            $currentConfig = $data['config'] ?? $agent->config ?? [];
+            if ($validated['egress_allowlist'] === null) {
+                unset($currentConfig[AgentEgressPolicy::CONFIG_KEY]);
+            } else {
+                try {
+                    $currentConfig[AgentEgressPolicy::CONFIG_KEY] = AgentEgressPolicy::normalize($validated['egress_allowlist']);
+                } catch (InvalidArgumentException $e) {
+                    return $this->invalidArgumentError('egress_allowlist: '.$e->getMessage());
+                }
+            }
+            $data['config'] = $currentConfig;
+        }
+
         // owner_user_id: team-scope agents only; must be a member of the agent's team; empty string clears.
         // Kept out of $data so an owner-only change does not trigger the eval gate.
         $ownerChange = [];
@@ -376,7 +397,7 @@ class AgentUpdateTool extends Tool
         }
 
         if (empty($data) && empty($ownerChange)) {
-            return $this->invalidArgumentError('No fields to update. Provide at least one of: name, role, goal, backstory, personality, provider, model, budget_cap_credits, budget_period, budget_saver_provider, budget_saver_model, budget_saver_threshold_pct, tool_profile, environment, execution_tier, reasoning_effort, use_tool_search, tool_search_top_k, sandbox_profile, thinking_budget, knowledge_base_id, evaluation_enabled, evaluation_sample_rate, heartbeat_definition, command_rules, owner_user_id.');
+            return $this->invalidArgumentError('No fields to update. Provide at least one of: name, role, goal, backstory, personality, provider, model, budget_cap_credits, budget_period, budget_saver_provider, budget_saver_model, budget_saver_threshold_pct, tool_profile, environment, execution_tier, reasoning_effort, use_tool_search, tool_search_top_k, sandbox_profile, thinking_budget, knowledge_base_id, evaluation_enabled, evaluation_sample_rate, heartbeat_definition, command_rules, egress_allowlist, owner_user_id.');
         }
 
         // Eval-gate (eve borrow): when enabled and an eval dataset is configured,
