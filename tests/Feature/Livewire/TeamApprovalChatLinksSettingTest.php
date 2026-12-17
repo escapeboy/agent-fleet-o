@@ -53,7 +53,7 @@ class TeamApprovalChatLinksSettingTest extends TestCase
         $this->loggedIn();
 
         Livewire::test($this->pageClass())
-            ->assertSee('Send approvals to Slack / Telegram with Approve and Reject buttons')
+            ->assertSee('Send approvals to your chat connectors with Approve and Reject buttons')
             ->assertSet('approvalChatLinks', false);
     }
 
