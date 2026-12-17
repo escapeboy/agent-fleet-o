@@ -174,6 +174,40 @@ class PrismAiGatewayKeyPoolTest extends TestCase
         $this->assertSame(['sk-primary', 'sk-good'], $credential->fresh()->apiKeyPool());
     }
 
+    public function test_401_after_another_worker_rotated_keeps_its_backups(): void
+    {
+        $credential = $this->credential(['api_key' => 'sk-primary', 'backup_api_keys' => ['sk-b1', 'sk-b2']]);
+        $credentialId = $credential->id;
+
+        // While this call sends sk-primary, another worker already promoted sk-b1.
+        Http::fake(function (Request $req) use ($credentialId) {
+            if (str_ends_with($req->header('Authorization')[0] ?? '', ' sk-primary')) {
+                $row = TeamProviderCredential::findOrFail($credentialId);
+                if ($row->apiKeyPool()[0] === 'sk-primary') {
+                    $row->setAttribute('credentials', ['api_key' => 'sk-b1', 'backup_api_keys' => ['sk-b2']]);
+                    $row->save();
+                }
+
+                return Http::response(['error' => ['message' => 'nope', 'type' => 'x']], 401);
+            }
+
+            return Http::response([
+                'id' => 'resp_1', 'object' => 'response', 'model' => 'gpt-4o-mini', 'status' => 'completed',
+                'output' => [[
+                    'type' => 'message', 'id' => 'msg_1', 'status' => 'completed', 'role' => 'assistant',
+                    'content' => [['type' => 'output_text', 'text' => 'hello', 'annotations' => []]],
+                ]],
+                'usage' => ['input_tokens' => 1, 'output_tokens' => 1, 'total_tokens' => 2],
+            ], 200);
+        });
+
+        $response = $this->gateway()->complete($this->request());
+
+        $this->assertSame('hello', $response->content);
+        $this->assertSame(['sk-b1', 'sk-b2'], $credential->fresh()->apiKeyPool());
+        $this->assertNull($credential->fresh()->rejected_at);
+    }
+
     public function test_stream_401_promotes_backup_and_retries(): void
     {
         $credential = $this->credential(['api_key' => 'sk-primary', 'backup_api_keys' => ['sk-backup']]);

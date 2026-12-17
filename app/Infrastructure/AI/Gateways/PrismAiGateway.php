@@ -47,6 +47,9 @@ class PrismAiGateway implements AiGatewayInterface
     /** Team key to use on the current call (set while rotating through the key pool). */
     private ?string $keyOverride = null;
 
+    /** Team key actually sent on the latest attempt (set by applyTeamCredentials). */
+    private ?string $lastAppliedKey = null;
+
     public function __construct(
         private readonly CostCalculator $costCalculator,
     ) {}
@@ -244,7 +247,9 @@ class PrismAiGateway implements AiGatewayInterface
                         throw $error;
                     }
 
-                    $failedKey = $this->keyOverride ?? $pool[0];
+                    // The key actually sent, not the freshly read main key: another
+                    // worker may have rotated the credential since this call started.
+                    $failedKey = $this->lastAppliedKey ?? $this->keyOverride ?? $pool[0];
                     $failedIsMain = $failedKey === $pool[0];
                     $unauthorized = $this->isUnauthorized($error);
                     $tried[] = $failedKey;
@@ -951,6 +956,7 @@ class PrismAiGateway implements AiGatewayInterface
         // Only the team-key branch below sets a credential id; reset it so an id
         // bound by an earlier Horizon job never leaks into this call.
         app()->instance('ai.byok_credential_id', null);
+        $this->lastAppliedKey = null;
 
         if (in_array($request->provider, ['ollama', 'openai_compatible', 'litellm_proxy', 'custom_endpoint'], true)) {
             app()->instance('ai.byok_source', null);
@@ -1013,6 +1019,7 @@ class PrismAiGateway implements AiGatewayInterface
             }
 
             config([$configKey => $teamKey]);
+            $this->lastAppliedKey = is_string($teamKey) ? $teamKey : null;
             app()->instance('ai.byok_source', 'team');
             app()->instance('ai.byok_credential_id', $credential->id);
 
