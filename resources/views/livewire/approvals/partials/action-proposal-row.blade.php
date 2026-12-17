@@ -161,6 +161,12 @@
                         <i class="fa-solid fa-check mr-1"></i>
                         Approve
                     </button>
+                    @if(app(\App\Domain\Approval\Services\PasskeyStepUp::class)->requiresFor(auth()->user(), $p))
+                        <span class="inline-flex items-center gap-1 text-xs text-gray-500">
+                            <i class="fa-solid fa-fingerprint"></i>
+                            Passkey required
+                        </span>
+                    @endif
                     @if($p->target_type === \App\Domain\Tool\Services\ToolApprovalGate::TARGET_TYPE)
                         <button wire:click="openArgumentEdit('{{ $p->id }}')" wire:loading.attr="disabled"
                             class="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50">
