@@ -57,6 +57,9 @@ class AdminBillingRefundTool extends Tool
         $params = [
             'payment_intent' => $request->get('payment_intent_id'),
             'reason' => $request->get('reason', 'requested_by_customer'),
+            // Names the acting administrator on the refund, so whatever records it later (the shop order audit
+            // of the Cloud edition) can say who did it.
+            'metadata' => ['admin_user_id' => (string) auth()->id()],
         ];
 
         $amountCents = (int) $request->get('amount_cents', 0);
