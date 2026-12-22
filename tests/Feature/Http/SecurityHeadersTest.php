@@ -62,6 +62,20 @@ class SecurityHeadersTest extends TestCase
         $this->assertStringContainsString("form-action 'self'", $csp);
     }
 
+    public function test_a_framing_only_policy_is_added_to_the_app_wide_one(): void
+    {
+        $handle = fn (string $own): string => (string) (new SecurityHeaders)
+            ->handle(Request::create('/oauth/authorize'), fn () => response('ok')->header('Content-Security-Policy', $own))
+            ->headers->get('Content-Security-Policy');
+
+        $csp = $handle("frame-ancestors 'none'");
+        $this->assertStringContainsString("default-src 'self'", $csp);
+        $this->assertStringEndsWith("; frame-ancestors 'none'", $csp);
+
+        $strict = "script-src 'none'; frame-ancestors 'none'";
+        $this->assertSame($strict, $handle($strict));
+    }
+
     public function test_oauth_authorize_page_does_not_restrict_form_action(): void
     {
         $csp = (string) $this->get('/oauth/authorize')->headers->get('Content-Security-Policy');

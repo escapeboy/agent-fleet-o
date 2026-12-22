@@ -29,8 +29,12 @@ class SecurityHeaders
 
         // A controller that serves untrusted content (artifact / website previews) sets its own, stricter
         // policy. Never replace it with the app-wide one, which allows inline scripts.
-        if (! $response->headers->has('Content-Security-Policy')) {
+        $own = (string) $response->headers->get('Content-Security-Policy');
+        if ($own === '') {
             $response->headers->set('Content-Security-Policy', $this->contentSecurityPolicy($request));
+        } elseif (preg_match('/^frame-ancestors [^;]+$/', $own) === 1) {
+            // laravel/mcp >= 1.2 sends only this directive on the OAuth pages: it adds to the app-wide policy.
+            $response->headers->set('Content-Security-Policy', $this->contentSecurityPolicy($request).'; '.$own);
         }
 
         return $response;

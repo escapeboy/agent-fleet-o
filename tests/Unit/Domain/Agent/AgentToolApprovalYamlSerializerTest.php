@@ -36,12 +36,17 @@ class AgentToolApprovalYamlSerializerTest extends TestCase
 
     private function assertParseFails(string $yaml, string $fragment): void
     {
+        $this->assertParseFailsMatching($yaml, '/'.preg_quote($fragment, '/').'/');
+    }
+
+    private function assertParseFailsMatching(string $yaml, string $pattern): void
+    {
         try {
             $this->serializer()->parse($yaml);
             $this->fail('Expected a ValidationException for: '.$yaml);
         } catch (ValidationException $e) {
             $message = (string) ($e->errors()['toolApprovalYamlImport'][0] ?? '');
-            $this->assertStringContainsString($fragment, $message);
+            $this->assertMatchesRegularExpression($pattern, $message);
         }
     }
 
@@ -184,9 +189,10 @@ class AgentToolApprovalYamlSerializerTest extends TestCase
             $levels .= "          l{$level}: &l{$level} [".implode(', ', array_fill(0, 10, $ref))."]\n";
         }
 
-        $this->assertParseFails(
+        $this->assertParseFailsMatching(
             $this->doc("  - tool: a\n    conditions:\n      - arg: x\n        op: eq\n        value:\n".$levels),
-            'too many values',
+            // Newer symfony/yaml refuses the document itself, before our own node budget.
+            '/too many values|nodes expanded by collection aliases/',
         );
     }
 }
