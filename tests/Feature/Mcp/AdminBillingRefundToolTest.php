@@ -22,6 +22,12 @@ class AdminBillingRefundToolTest extends TestCase
 
     protected function setUp(): void
     {
+        // stripe-php comes with Cashier, which only the Cloud edition installs. Skip before the base test case has
+        // opened its database transaction.
+        if (! class_exists(ApiRequestor::class)) {
+            $this->markTestSkipped('stripe/stripe-php is not installed in this edition.');
+        }
+
         parent::setUp();
 
         config(['cashier.secret' => 'sk_test_fake']);
@@ -43,7 +49,9 @@ class AdminBillingRefundToolTest extends TestCase
 
     protected function tearDown(): void
     {
-        ApiRequestor::setHttpClient(CurlClient::instance());
+        if (class_exists(ApiRequestor::class)) {
+            ApiRequestor::setHttpClient(CurlClient::instance());
+        }
 
         parent::tearDown();
     }
