@@ -5,7 +5,7 @@
     <x-landing.nav />
 
     <section class="bg-gradient-to-b from-gray-50 to-white py-12 sm:py-16">
-        <div class="mx-auto max-w-7xl px-6 lg:px-8">
+        <x-page-container>
             {{-- Breadcrumbs --}}
             <nav class="mb-6 text-sm text-gray-500" aria-label="Breadcrumb">
                 <ol class="flex items-center gap-2">
@@ -112,7 +112,7 @@
                     </div>
                 </div>
             </div>
-        </div>
+        </x-page-container>
     </section>
 
     <x-landing.footer />

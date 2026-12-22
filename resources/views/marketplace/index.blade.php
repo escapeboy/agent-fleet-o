@@ -18,7 +18,7 @@
     <x-landing.nav />
 
     <section class="bg-gradient-to-b from-gray-50 to-white py-12 sm:py-16">
-        <div class="mx-auto max-w-7xl px-6 lg:px-8">
+        <x-page-container>
             {{-- Header --}}
             <div class="text-center">
                 <h1 class="text-3xl font-extrabold tracking-tight text-gray-900 sm:text-4xl">
@@ -148,7 +148,7 @@
                     Sign Up to Publish
                 </a>
             </div>
-        </div>
+        </x-page-container>
     </section>
 
     <x-landing.footer />

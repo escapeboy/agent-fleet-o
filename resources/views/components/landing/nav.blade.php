@@ -4,7 +4,7 @@
      :class="scrolled ? 'bg-white/95 shadow-sm backdrop-blur-md' : 'bg-transparent'"
      class="fixed inset-x-0 top-0 z-50 transition-all duration-300"
      aria-label="Main navigation">
-    <div class="mx-auto flex max-w-7xl items-center justify-between px-6 py-4 lg:px-8">
+    <x-page-container class="flex items-center justify-between py-4">
         {{-- Logo --}}
         <a href="{{ url('/') }}" class="flex items-center gap-2.5">
             <div class="flex h-8 w-8 items-center justify-center rounded-lg bg-primary-600">
@@ -42,7 +42,7 @@
             <i x-show="!open" class="fa-solid fa-bars text-xl text-gray-700" aria-hidden="true"></i>
             <i x-show="open" x-cloak class="fa-solid fa-xmark text-xl text-gray-700" aria-hidden="true"></i>
         </button>
-    </div>
+    </x-page-container>
 
     {{-- Mobile menu backdrop --}}
     <div x-show="open" x-cloak

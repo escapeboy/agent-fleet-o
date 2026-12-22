@@ -8,7 +8,8 @@
 ])
 
 <section id="cta" class="bg-gradient-to-r from-primary-700 via-primary-600 to-violet-700 py-20 sm:py-28">
-    <div class="mx-auto max-w-4xl px-6 text-center lg:px-8">
+    <x-page-container>
+    <div class="mx-auto max-w-4xl text-center">
         <h2 class="text-3xl font-bold tracking-tight text-white sm:text-4xl">
             {{ $heading }}
         </h2>
@@ -27,4 +28,5 @@
             </a>
         </div>
     </div>
+    </x-page-container>
 </section>
