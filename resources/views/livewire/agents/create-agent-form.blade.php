@@ -57,7 +57,7 @@
                 />
             </div>
 
-            <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <x-form-select wire:model.live="provider" label="Provider" toolparamdescription="LLM provider: anthropic, openai, or google">
                     @foreach($providers as $key => $provider)
                         <option value="{{ $key }}">{{ $provider['name'] }}</option>
@@ -71,11 +71,11 @@
                         @endforeach
                     @endif
                 </x-form-select>
-
-                <x-form-input wire:model.number="budgetCapCredits" label="Budget Cap (credits)" type="number" min="0" placeholder="Leave empty for unlimited" />
             </div>
 
-            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div @class(['grid grid-cols-1 gap-4', 'sm:grid-cols-3' => $supportsMaxCreditsPerCall, 'sm:grid-cols-2' => ! $supportsMaxCreditsPerCall])>
+                <x-form-input wire:model.number="budgetCapCredits" label="Budget Cap (credits)" type="number" min="0" placeholder="Leave empty for unlimited" />
+
                 <x-form-select id="ownerUserId" wire:model="ownerUserId" label="Owner" hint="Team member responsible for this agent"
                     :error="$errors->first('ownerUserId')">
                     <option value="">Unassigned</option>
@@ -83,14 +83,12 @@
                         <option value="{{ $member->id }}">{{ $member->name }}</option>
                     @endforeach
                 </x-form-select>
-            </div>
 
-            @if($supportsMaxCreditsPerCall)
-            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                @if($supportsMaxCreditsPerCall)
                 <x-form-input wire:model.number="maxCreditsPerCall" label="Max credits per call (override)" type="number" min="1"
                     hint="Per-agent cap that overrides the team default for a single LLM call. Leave empty to inherit team / platform setting." />
+                @endif
             </div>
-            @endif
 
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
                 <x-form-select wire:model="executionTier" label="Execution Tier">
@@ -203,7 +201,7 @@
                             placeholder="Filter skills..."
                             class="mb-2 w-full rounded-lg border border-gray-300 px-3 py-1.5 text-sm focus:border-primary-500 focus:ring-primary-500"
                         />
-                        <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        <div @class(['grid grid-cols-1 gap-2', 'sm:grid-cols-2' => $availableSkills->count() > 1])>
                             <template x-for="skill in filtered" :key="skill.id">
                                 <button type="button"
                                     x-on:click="toggle(skill.id)"
@@ -221,7 +219,7 @@
                                     </div>
                                 </button>
                             </template>
-                            <p x-show="filtered.length === 0" class="col-span-2 py-3 text-center text-sm text-gray-400">No skills match your search.</p>
+                            <p x-show="filtered.length === 0" class="col-span-full py-3 text-center text-sm text-gray-400">No skills match your search.</p>
                         </div>
                     </div>
                 @else
@@ -296,7 +294,7 @@
                             placeholder="Filter tools..."
                             class="mb-2 w-full rounded-lg border border-gray-300 px-3 py-1.5 text-sm focus:border-primary-500 focus:ring-primary-500"
                         />
-                        <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        <div @class(['grid grid-cols-1 gap-2', 'sm:grid-cols-2' => $availableTools->count() > 1])>
                             <template x-for="tool in filtered" :key="tool.id">
                                 <button type="button"
                                     x-on:click="toggle(tool.id)"
@@ -314,7 +312,7 @@
                                     </div>
                                 </button>
                             </template>
-                            <p x-show="filtered.length === 0" class="col-span-2 py-3 text-center text-sm text-gray-400">No tools match your search.</p>
+                            <p x-show="filtered.length === 0" class="col-span-full py-3 text-center text-sm text-gray-400">No tools match your search.</p>
                         </div>
                     </div>
                 @else
@@ -327,7 +325,7 @@
             <div>
                 <label class="mb-2 block text-sm font-medium text-gray-700">Linked Git Repositories</label>
                 <p class="mb-3 text-xs text-gray-500">Linked repos inject a repo map into the agent's context at execution time.</p>
-                <div class="grid grid-cols-1 gap-1 sm:grid-cols-2">
+                <div @class(['grid grid-cols-1 gap-1', 'sm:grid-cols-2' => $availableGitRepositories->count() > 1])>
                     @foreach($availableGitRepositories as $repo)
                         <button type="button" wire:click="toggleGitRepository('{{ $repo->id }}')"
                             class="flex items-center gap-2 rounded-lg border px-3 py-2 text-left text-sm transition-colors
