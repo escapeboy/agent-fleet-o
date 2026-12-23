@@ -219,7 +219,7 @@
                                     </div>
                                 </button>
                             </template>
-                            <p x-show="filtered.length === 0" class="col-span-full py-3 text-center text-sm text-gray-500">No skills match your search.</p>
+                            <p x-show="filtered.length === 0" class="col-span-full py-3 text-center text-sm text-gray-400">No skills match your search.</p>
                         </div>
                     </div>
                 @else
@@ -312,7 +312,7 @@
                                     </div>
                                 </button>
                             </template>
-                            <p x-show="filtered.length === 0" class="col-span-full py-3 text-center text-sm text-gray-500">No tools match your search.</p>
+                            <p x-show="filtered.length === 0" class="col-span-full py-3 text-center text-sm text-gray-400">No tools match your search.</p>
                         </div>
                     </div>
                 @else
