@@ -3,8 +3,7 @@
     description="Published FleetQ skills ranked by community quality and blind A/B lift (with-skill vs without-skill)."
     keywords="AI skills, skill quality, agent skills, ZooEval, leaderboard"
 >
-    <div class="mx-auto max-w-5xl px-4 py-12 sm:px-6 lg:px-8"
-         x-data="{ q: '', rec: '' }">
+    <x-page-container class="py-12" x-data="{ q: '', rec: '' }">
         <header class="mb-8">
             <h1 class="text-3xl font-bold tracking-tight text-gray-900">Skill Quality Leaderboard</h1>
             <p class="mt-2 max-w-2xl text-gray-600">
@@ -98,5 +97,5 @@
                 @endforeach
             </ol>
         @endif
-    </div>
+    </x-page-container>
 </x-layouts.public>

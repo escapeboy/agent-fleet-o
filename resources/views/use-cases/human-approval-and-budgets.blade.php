@@ -55,7 +55,7 @@ $jsonLd = [
 
     {{-- Hero --}}
     <section class="relative overflow-hidden bg-gradient-to-b from-gray-50 to-white pt-28 pb-12">
-        <div class="mx-auto max-w-5xl px-6 lg:px-8">
+        <x-page-container>
             <nav aria-label="Breadcrumb" class="mb-6 text-sm text-gray-500">
                 <a href="{{ route('use-cases.index') }}" class="hover:text-gray-700">Use Cases</a>
                 <span aria-hidden="true" class="mx-2">/</span>
@@ -71,12 +71,13 @@ $jsonLd = [
                     FleetQ puts budgets, human approval and an audit trail around your agents in one place.
                 </p>
             </div>
-        </div>
+        </x-page-container>
     </section>
 
     {{-- Failure modes --}}
     <section class="py-12 bg-white border-t border-gray-100">
-        <div class="mx-auto max-w-3xl px-6 lg:px-8">
+        <x-page-container>
+        <div class="max-w-3xl">
             <h2 class="text-xl font-bold text-gray-900 mb-4">The three failure modes we see</h2>
             <ol class="list-decimal space-y-3 pl-5 text-base text-gray-700 leading-relaxed">
                 <li><strong class="text-gray-900">Runaway costs.</strong> A retry loop or an oversized context keeps calling the model overnight, and the first sign is the invoice.</li>
@@ -84,11 +85,13 @@ $jsonLd = [
                 <li><strong class="text-gray-900">No audit trail.</strong> When something goes wrong, nobody can say which agent did what, what it cost, or who signed it off.</li>
             </ol>
         </div>
+        </x-page-container>
     </section>
 
     {{-- How FleetQ handles it --}}
     <section class="py-12 bg-gray-50 border-t border-gray-100">
-        <div class="mx-auto max-w-3xl px-6 lg:px-8">
+        <x-page-container>
+        <div class="max-w-3xl">
             <h2 class="text-xl font-bold text-gray-900 mb-4">How FleetQ handles it</h2>
             <ul class="list-disc space-y-3 pl-5 text-base text-gray-700 leading-relaxed">
                 <li><strong class="text-gray-900">Budget caps that pause work.</strong> Set a global budget and a cap per run. When a run or project reaches its limit, it pauses instead of spending more.</li>
@@ -97,11 +100,13 @@ $jsonLd = [
                 <li><strong class="text-gray-900">Access from your own tools.</strong> Approvals and budgets are also available through the <a href="{{ route('docs.show', 'mcp-server') }}" class="font-medium text-primary-600 hover:text-primary-700">FleetQ MCP server</a>, so you can review and approve from the client you already use.</li>
             </ul>
         </div>
+        </x-page-container>
     </section>
 
     {{-- Build vs buy --}}
     <section class="py-12 bg-white border-t border-gray-100">
-        <div class="mx-auto max-w-3xl px-6 lg:px-8">
+        <x-page-container>
+        <div class="max-w-3xl">
             <h2 class="text-xl font-bold text-gray-900 mb-4">Compared with building it yourself</h2>
             <p class="text-base text-gray-700 leading-relaxed mb-4">
                 You can build these controls on top of any agent framework: a cost counter around each model call,
@@ -114,11 +119,13 @@ $jsonLd = [
                 If you are weighing other tools, <a href="{{ route('compare.index') }}" class="font-medium text-primary-600 hover:text-primary-700">see how FleetQ compares to LangGraph, CrewAI and n8n</a>.
             </p>
         </div>
+        </x-page-container>
     </section>
 
     {{-- Try it --}}
     <section class="bg-gradient-to-r from-primary-700 via-primary-600 to-violet-700 py-16 sm:py-20">
-        <div class="mx-auto max-w-4xl px-6 text-center lg:px-8">
+        <x-page-container>
+        <div class="mx-auto max-w-4xl text-center">
             <h2 class="text-3xl font-bold tracking-tight text-white">Try it</h2>
             <p class="mx-auto mt-4 max-w-xl text-lg text-primary-100">Self-host the AGPL-3.0 Community Edition for free, or start on FleetQ Cloud.</p>
             <div class="mt-8 flex flex-col sm:flex-row items-center justify-center gap-4">
@@ -135,11 +142,13 @@ $jsonLd = [
                 </a>
             </div>
         </div>
+        </x-page-container>
     </section>
 
     {{-- FAQ --}}
     <section class="py-12 bg-gray-50 border-t border-gray-100">
-        <div class="mx-auto max-w-3xl px-6 lg:px-8">
+        <x-page-container>
+        <div class="max-w-3xl">
             <h2 class="text-xl font-bold text-gray-900 mb-6">FAQ</h2>
             <dl class="space-y-6">
                 @foreach ($faqs as $faq)
@@ -150,6 +159,7 @@ $jsonLd = [
                 @endforeach
             </dl>
         </div>
+        </x-page-container>
     </section>
 
     <x-landing.footer />

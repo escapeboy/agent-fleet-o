@@ -1,7 +1,7 @@
 <footer class="bg-gray-900 text-gray-400">
     {{-- Supported Providers strip --}}
     <div class="border-b border-gray-800">
-        <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-x-8 gap-y-4 px-6 py-8 lg:px-8">
+        <x-page-container class="flex flex-wrap items-center justify-center gap-x-8 gap-y-4 py-8">
             <span class="text-xs font-medium uppercase tracking-wider text-gray-500">Powered by</span>
             <div class="flex items-center gap-8 text-gray-500">
                 {{-- Anthropic --}}
@@ -25,10 +25,10 @@
                     <span>Laravel</span>
                 </div>
             </div>
-        </div>
+        </x-page-container>
     </div>
 
-    <div class="mx-auto max-w-7xl px-6 py-12 lg:px-8">
+    <x-page-container class="py-12">
         <div class="grid grid-cols-2 gap-8 md:grid-cols-4">
             {{-- Product --}}
             <div>
@@ -97,5 +97,5 @@
                 </div>
             </div>
         </div>
-    </div>
+    </x-page-container>
 </footer>

@@ -47,7 +47,7 @@
 
     {{-- Hero --}}
     <section class="relative overflow-hidden bg-gradient-to-b from-gray-50 to-white pt-28 pb-12">
-        <div class="mx-auto max-w-5xl px-6 lg:px-8">
+        <x-page-container>
             <div
                 x-data="{ shown: false }"
                 x-init="setTimeout(() => shown = true, 80)"
@@ -111,12 +111,12 @@
                     </div>
                 </div>
             </div>
-        </div>
+        </x-page-container>
     </section>
 
     {{-- Workflow Diagram --}}
     <section class="py-12 bg-white border-b border-gray-100">
-        <div class="mx-auto max-w-5xl px-6 lg:px-8">
+        <x-page-container>
             <div class="flex items-center gap-3 mb-2">
                 <h2 class="text-xl font-bold text-gray-900">How It Works</h2>
                 <span class="text-xs text-gray-400 font-medium">{{ count($uc['workflow_steps']) }}-step automated workflow</span>
@@ -124,12 +124,12 @@
             <p class="text-sm text-gray-500 mb-4">This is the workflow FleetQ executes automatically. Every step is configurable — add approval gates, swap agents, or extend with your own tools.</p>
 
             <x-use-cases.workflow-diagram :steps="$uc['workflow_steps']" />
-        </div>
+        </x-page-container>
     </section>
 
     {{-- Pain Points --}}
     <section class="py-12 bg-gray-50">
-        <div class="mx-auto max-w-5xl px-6 lg:px-8">
+        <x-page-container>
             <div class="grid grid-cols-1 lg:grid-cols-2 gap-12 items-center">
                 <div>
                     <h2 class="text-xl font-bold text-gray-900 mb-2">Sound familiar?</h2>
@@ -171,41 +171,43 @@
                     </ul>
                 </div>
             </div>
-        </div>
+        </x-page-container>
     </section>
 
     {{-- Metrics Strip --}}
     <section class="py-12 bg-white">
-        <div class="mx-auto max-w-5xl px-6 lg:px-8">
+        <x-page-container>
             <x-use-cases.metric-strip :metrics="$uc['metrics']" />
-        </div>
+        </x-page-container>
     </section>
 
     {{-- Platform Capabilities --}}
     <section class="py-12 bg-gray-50 border-t border-gray-100">
-        <div class="mx-auto max-w-5xl px-6 lg:px-8">
+        <x-page-container>
             <h2 class="text-xl font-bold text-gray-900 mb-2">Platform Capabilities You'll Use</h2>
             <p class="text-sm text-gray-500 mb-8">Each feature below plays a role in this use case. Click to learn more or start building immediately.</p>
             <x-use-cases.capability-grid :capabilities="$uc['capabilities']" />
-        </div>
+        </x-page-container>
     </section>
 
     {{-- FAQ --}}
     <section class="py-12 bg-white border-t border-gray-100">
-        <div class="mx-auto max-w-5xl px-6 lg:px-8">
+        <x-page-container>
             <h2 class="text-xl font-bold text-gray-900 mb-2">Frequently Asked Questions</h2>
             <p class="text-sm text-gray-500 mb-8">Common questions about using FleetQ for {{ strtolower($uc['title_short']) }} automation.</p>
-            <x-use-cases.faq-section :faqs="$uc['faqs']" />
-        </div>
+            <div class="max-w-3xl">
+                <x-use-cases.faq-section :faqs="$uc['faqs']" />
+            </div>
+        </x-page-container>
     </section>
 
     {{-- Related Use Cases --}}
     <section class="py-12 bg-gray-50 border-t border-gray-100">
-        <div class="mx-auto max-w-5xl px-6 lg:px-8">
+        <x-page-container>
             <h2 class="text-xl font-bold text-gray-900 mb-2">Related Use Cases</h2>
             <p class="text-sm text-gray-500 mb-6">Teams that automate {{ strtolower($uc['title_short']) }} also use FleetQ for these workflows.</p>
             <x-use-cases.related :slugs="$uc['related']" />
-        </div>
+        </x-page-container>
     </section>
 
     {{-- CTA --}}

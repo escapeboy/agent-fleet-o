@@ -29,7 +29,8 @@
 
     {{-- Hero --}}
     <section class="relative overflow-hidden bg-gradient-to-b from-gray-50 to-white pt-28 pb-12">
-        <div class="mx-auto max-w-3xl px-6 lg:px-8 text-center">
+        <x-page-container>
+        <div class="mx-auto max-w-3xl text-center">
             <h1 class="text-4xl font-extrabold tracking-tight text-gray-900 sm:text-5xl mb-6">Agent Templates</h1>
             <p class="text-lg text-gray-600 leading-relaxed mb-10">
                 Start from a ready-made agent with a role, a goal and a set of skills already defined.
@@ -47,11 +48,12 @@
                 </a>
             </div>
         </div>
+        </x-page-container>
     </section>
 
     {{-- Templates by category --}}
     <section class="py-12 bg-white">
-        <div class="mx-auto max-w-7xl px-6 lg:px-8 space-y-12">
+        <x-page-container class="space-y-12">
             @foreach ($categories as $category => $items)
                 <div>
                     <h2 class="text-xl font-bold text-gray-900 mb-5">{{ ucfirst($category) }}</h2>
@@ -70,7 +72,7 @@
                     </div>
                 </div>
             @endforeach
-        </div>
+        </x-page-container>
     </section>
 
     <x-landing.footer />

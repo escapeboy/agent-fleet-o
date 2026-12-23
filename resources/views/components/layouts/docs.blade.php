@@ -15,7 +15,7 @@
         </x-landing.nav>
     </x-slot>
 
-    <div class="flex min-h-screen" x-data="{ mobileNav: false }">
+    <x-page-container class="flex min-h-screen" x-data="{ mobileNav: false }">
         {{-- Mobile nav overlay --}}
         <div x-show="mobileNav"
              x-cloak
@@ -44,12 +44,12 @@
         </button>
 
         {{-- Main content --}}
-        <main class="min-w-0 flex-1 px-6 py-10 sm:px-10 lg:py-12">
-            <div class="mx-auto max-w-3xl">
+        <main class="min-w-0 flex-1 py-10 lg:py-12 lg:pl-10">
+            <div class="max-w-3xl">
                 {{ $slot }}
 
                 <x-docs.next-step />
             </div>
         </main>
-    </div>
+    </x-page-container>
 </x-layouts.public>

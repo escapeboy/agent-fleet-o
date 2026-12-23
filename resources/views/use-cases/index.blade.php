@@ -29,7 +29,7 @@
 
     {{-- Hero --}}
     <section class="relative overflow-hidden bg-gradient-to-b from-gray-50 to-white pt-28 pb-16">
-        <div class="mx-auto max-w-7xl px-6 lg:px-8">
+        <x-page-container>
             <div
                 x-data="{ shown: false }"
                 x-init="setTimeout(() => shown = true, 100)"
@@ -78,12 +78,12 @@
                     </a>
                 </div>
             </div>
-        </div>
+        </x-page-container>
     </section>
 
     {{-- Use Case Grid --}}
     <section class="py-16 bg-white">
-        <div class="mx-auto max-w-7xl px-6 lg:px-8">
+        <x-page-container>
             <h2 class="text-2xl font-bold text-gray-900 text-center mb-3">Browse Use Cases by Function</h2>
             <p class="text-gray-500 text-center mb-12 max-w-xl mx-auto">Each use case comes with a ready-made workflow you can deploy, customize, or use as a starting point.</p>
 
@@ -152,12 +152,12 @@
                     </a>
                 @endforeach
             </div>
-        </div>
+        </x-page-container>
     </section>
 
     {{-- Why FleetQ section --}}
     <section class="py-16 bg-gray-50">
-        <div class="mx-auto max-w-7xl px-6 lg:px-8">
+        <x-page-container>
             <div class="mx-auto max-w-2xl text-center mb-12">
                 <h2 class="text-2xl font-bold text-gray-900 mb-3">One Platform, Any Workflow</h2>
                 <p class="text-gray-500 text-base">FleetQ gives you the building blocks to automate any repeatable business process with AI agents — without writing infrastructure code.</p>
@@ -189,7 +189,7 @@
                     </div>
                 @endforeach
             </div>
-        </div>
+        </x-page-container>
     </section>
 
     {{-- CTA --}}
