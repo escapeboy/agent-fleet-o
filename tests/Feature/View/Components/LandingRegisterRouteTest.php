@@ -55,6 +55,21 @@ class LandingRegisterRouteTest extends TestCase
         $this->assertStringContainsString('href="/somewhere"', $html);
     }
 
+    public function test_cta_analytics_label_is_optional(): void
+    {
+        $labelled = Blade::render('<x-landing.cta ctaHref="/somewhere" ctaAnalyticsLabel="use_case_demo" />');
+
+        $this->assertMatchesRegularExpression(
+            '#<a href="/somewhere"\s+data-analytics-event="cta_click" data-analytics-label="use_case_demo"#',
+            $labelled,
+        );
+        $this->assertSame(1, substr_count($labelled, 'data-analytics-event'));
+
+        $plain = Blade::render('<x-landing.cta ctaHref="/somewhere" />');
+
+        $this->assertStringNotContainsString('data-analytics', $plain);
+    }
+
     private function forgetRoute(string $name): void
     {
         $router = app('router');

@@ -91,7 +91,7 @@
                         :class="shown ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4'"
                         style="transition-delay: 220ms"
                     >
-                        <a href="{{ route('register') }}" class="inline-flex items-center gap-2 rounded-xl bg-primary-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-primary-700 transition-colors">
+                        <a href="{{ $registerUrl }}" data-analytics-event="cta_click" data-analytics-label="{{ $analyticsLabel }}" class="inline-flex items-center gap-2 rounded-xl bg-primary-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-primary-700 transition-colors">
                             Try it free
                             <i class="fa-solid fa-arrow-right text-base"></i>
                         </a>
@@ -109,6 +109,13 @@
                             </a>
                         @endif
                     </div>
+
+                    @if ($starterTemplate)
+                        <p class="mt-4 text-sm text-gray-500">
+                            Starter agent for this use case:
+                            <a href="{{ route('templates.show', $starterTemplate['slug']) }}" class="font-semibold text-primary-600 hover:text-primary-700">{{ $starterTemplate['name'] }}</a>
+                        </p>
+                    @endif
                 </div>
             </div>
         </x-page-container>
@@ -215,7 +222,8 @@
         heading="Build your first {{ $uc['title_short'] }} workflow today"
         subtext="FleetQ is open source, AGPL-3.0 licensed, and runs on your infrastructure. Start free with no credit card."
         ctaLabel="Get started free"
-        ctaHref="{{ route('register') }}"
+        :ctaHref="$registerUrl"
+        :ctaAnalyticsLabel="$analyticsLabel"
         secondaryLabel="View all use cases"
         secondaryHref="{{ route('use-cases.index') }}"
     />
