@@ -29,18 +29,20 @@
 
     {{-- Hero --}}
     <section class="relative overflow-hidden bg-gradient-to-b from-gray-50 to-white pt-28 pb-12">
-        <div class="mx-auto max-w-3xl px-6 text-center lg:px-8">
+        <x-page-container>
+        <div class="mx-auto max-w-3xl text-center">
             <h1 class="text-4xl font-extrabold tracking-tight text-gray-900 sm:text-5xl mb-6">How FleetQ compares</h1>
             <p class="text-lg text-gray-600 leading-relaxed">
                 FleetQ is a self-hosted control plane for running AI agents in production, with approvals, budgets, an audit trail and an MCP server.
                 These pages show where it fits next to other popular tools, and where those tools are the better choice.
             </p>
         </div>
+        </x-page-container>
     </section>
 
     {{-- Comparison grid --}}
     <section class="py-12 bg-white">
-        <div class="mx-auto max-w-5xl px-6 lg:px-8">
+        <x-page-container>
             <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
                 @foreach ($comparisons as $slug => $c)
                     <a href="{{ route('compare.show', $slug) }}" class="group flex flex-col rounded-2xl border border-gray-200 bg-white p-6 shadow-sm hover:shadow-lg transition-all">
@@ -50,7 +52,7 @@
                     </a>
                 @endforeach
             </div>
-        </div>
+        </x-page-container>
     </section>
 
     <x-landing.cta

@@ -4,7 +4,8 @@
 >
     <x-landing.nav />
 
-    <article class="mx-auto max-w-4xl px-6 py-16 sm:py-24 lg:px-8">
+    <x-page-container as="article" class="py-16 sm:py-24">
+        <div class="max-w-3xl">
         <div class="prose prose-gray max-w-none prose-headings:font-bold prose-h1:text-3xl prose-h1:sm:text-4xl prose-h2:text-xl prose-h2:sm:text-2xl prose-h2:mt-10 prose-h2:border-t prose-h2:border-gray-200 prose-h2:pt-8 prose-a:text-primary-600 prose-a:no-underline hover:prose-a:underline prose-table:text-sm prose-th:bg-gray-50 prose-th:px-4 prose-th:py-2 prose-td:px-4 prose-td:py-2">
             <p class="text-sm text-gray-500">Last updated: 12 December 2026</p>
 
@@ -109,7 +110,8 @@
                 <li><strong>Address:</strong> KarlovoTech Ltd., 1 Petyofi street, Plovdiv, Bulgaria</li>
             </ul>
         </div>
-    </article>
+        </div>
+    </x-page-container>
 
     <x-landing.footer />
 </x-layouts.public>

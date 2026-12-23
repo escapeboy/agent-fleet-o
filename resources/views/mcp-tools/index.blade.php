@@ -26,7 +26,8 @@
     <div x-data="{ q: '' }">
         {{-- Hero --}}
         <section class="relative overflow-hidden bg-gradient-to-b from-gray-50 to-white pt-28 pb-10">
-            <div class="mx-auto max-w-3xl px-6 text-center lg:px-8">
+            <x-page-container>
+            <div class="mx-auto max-w-3xl text-center">
                 <h1 class="text-4xl font-extrabold tracking-tight text-gray-900 sm:text-5xl mb-6">FleetQ MCP tools</h1>
                 <p class="text-lg text-gray-600 leading-relaxed">
                     FleetQ ships a Model Context Protocol server with {{ $total }} tools across {{ count($groups) }} areas.
@@ -38,11 +39,12 @@
                            class="w-full rounded-lg border border-gray-300 px-4 py-3 text-sm shadow-sm focus:border-primary-500 focus:ring-primary-500">
                 </div>
             </div>
+            </x-page-container>
         </section>
 
         {{-- Jump list --}}
         <nav aria-label="Tool groups" class="bg-white" x-show="q === ''">
-            <div class="mx-auto max-w-5xl px-6 lg:px-8">
+            <x-page-container>
                 <ul class="flex flex-wrap gap-2">
                     @foreach ($groups as $group)
                         <li>
@@ -52,12 +54,12 @@
                         </li>
                     @endforeach
                 </ul>
-            </div>
+            </x-page-container>
         </nav>
 
         {{-- Groups --}}
         <section class="py-10 bg-white">
-            <div class="mx-auto max-w-5xl px-6 lg:px-8 space-y-10">
+            <x-page-container class="space-y-10">
                 @forelse ($groups as $group)
                     <div id="{{ $group['slug'] }}" class="scroll-mt-24">
                         <h2 class="text-xl font-bold text-gray-900 mb-3">{{ $group['group'] }}</h2>
@@ -77,12 +79,13 @@
                 @empty
                     <p class="text-center text-gray-600">The tool catalog is not available right now.</p>
                 @endforelse
-            </div>
+            </x-page-container>
         </section>
 
         {{-- CTA --}}
         <section class="bg-primary-600 py-16">
-            <div class="mx-auto max-w-3xl px-6 text-center lg:px-8">
+            <x-page-container>
+            <div class="mx-auto max-w-3xl text-center">
                 <h2 class="text-3xl font-bold tracking-tight text-white">Connect your agent to FleetQ</h2>
                 <p class="mx-auto mt-4 max-w-xl text-lg text-primary-100">Self-host the AGPL-3.0 Community Edition, or start on FleetQ Cloud for free.</p>
                 <div class="mt-8 flex flex-col sm:flex-row items-center justify-center gap-4">
@@ -103,6 +106,7 @@
                     to connect over stdio or HTTP/SSE.
                 </p>
             </div>
+            </x-page-container>
         </section>
     </div>
 

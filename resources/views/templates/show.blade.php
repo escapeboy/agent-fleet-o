@@ -23,7 +23,7 @@
 
     {{-- Hero --}}
     <section class="relative overflow-hidden bg-gradient-to-b from-gray-50 to-white pt-28 pb-12">
-        <div class="mx-auto max-w-5xl px-6 lg:px-8">
+        <x-page-container>
             <nav aria-label="Breadcrumb" class="mb-6 text-sm text-gray-500">
                 <a href="{{ url('/') }}" class="hover:text-gray-700">Home</a>
                 <span aria-hidden="true" class="mx-2">/</span>
@@ -47,15 +47,15 @@
                 </div>
                 <p class="mt-3 text-xs text-gray-500">You will be asked to sign in or create an account.</p>
             </div>
-        </div>
+        </x-page-container>
     </section>
 
     {{-- Details --}}
     <section class="py-12 bg-white border-t border-gray-100">
-        <div class="mx-auto max-w-5xl px-6 lg:px-8 space-y-10">
+        <x-page-container class="space-y-10">
             <div>
                 <h2 class="text-xl font-bold text-gray-900 mb-3">Backstory</h2>
-                <p class="text-sm text-gray-600 leading-relaxed">{{ $template['backstory'] }}</p>
+                <p class="max-w-3xl text-sm text-gray-600 leading-relaxed">{{ $template['backstory'] }}</p>
             </div>
 
             <div>
@@ -103,7 +103,7 @@
                 <i class="fa-solid fa-arrow-left text-xs"></i>
                 Back to all templates
             </a>
-        </div>
+        </x-page-container>
     </section>
 
     <x-landing.footer />

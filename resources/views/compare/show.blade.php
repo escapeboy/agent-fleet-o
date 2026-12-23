@@ -34,7 +34,7 @@
 
     {{-- Hero --}}
     <section class="relative overflow-hidden bg-gradient-to-b from-gray-50 to-white pt-28 pb-12">
-        <div class="mx-auto max-w-5xl px-6 lg:px-8">
+        <x-page-container>
             <nav aria-label="Breadcrumb" class="mb-6 text-sm text-gray-500">
                 <a href="{{ route('compare.index') }}" class="hover:text-gray-700">Compare</a>
                 <span aria-hidden="true" class="mx-2">/</span>
@@ -51,12 +51,12 @@
                     <div data-compare-notice role="note" class="mt-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">{{ $c['notice'] }}</div>
                 @endif
             </div>
-        </div>
+        </x-page-container>
     </section>
 
     {{-- Short answer --}}
     <section class="py-12 bg-white border-b border-gray-100">
-        <div class="mx-auto max-w-5xl px-6 lg:px-8">
+        <x-page-container>
             <h2 class="text-xl font-bold text-gray-900 mb-6">The short answer</h2>
             <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div class="rounded-2xl border border-gray-200 bg-gray-50 p-6">
@@ -68,13 +68,13 @@
                     <p class="text-sm text-gray-700 leading-relaxed">{{ $c['short_answer']['pick_fleetq'] }}</p>
                 </div>
             </div>
-        </div>
+        </x-page-container>
     </section>
 
     {{-- Comparison table --}}
     @php($multiTools = ! empty($c['tools'] ?? null) ? $c['tools'] : null)
     <section class="py-12 bg-gray-50">
-        <div class="mx-auto max-w-5xl px-6 lg:px-8">
+        <x-page-container>
             @if ($multiTools)
                 <h2 class="text-xl font-bold text-gray-900 mb-6">FleetQ and other agent control planes side by side</h2>
             @else
@@ -117,35 +117,40 @@
             @else
                 <p class="mt-3 text-xs text-gray-500">Checked on {{ $checkedOn }}. {{ $c['tool_name'] }} changes over time, so its own docs are the source of truth.</p>
             @endif
-        </div>
+        </x-page-container>
     </section>
 
     {{-- Body sections --}}
     @foreach ($c['sections'] as $section)
         <section class="py-12 {{ $loop->even ? 'bg-gray-50' : 'bg-white' }} border-t border-gray-100">
-            <div class="mx-auto max-w-3xl px-6 lg:px-8">
+            <x-page-container>
+            <div class="max-w-3xl">
                 <h2 class="text-xl font-bold text-gray-900 mb-4">{{ $section['heading'] }}</h2>
                 @foreach ($section['paragraphs'] as $paragraph)
                     <p class="text-base text-gray-700 leading-relaxed mb-4">{{ $paragraph }}</p>
                 @endforeach
             </div>
+            </x-page-container>
         </section>
     @endforeach
 
     @if (! empty($c['together']))
         <section class="py-12 bg-white border-t border-gray-100">
-            <div class="mx-auto max-w-3xl px-6 lg:px-8">
+            <x-page-container>
+            <div class="max-w-3xl">
                 <h2 class="text-xl font-bold text-gray-900 mb-4">Using {{ $c['tool_name'] }} and FleetQ together</h2>
                 @foreach ($c['together'] as $paragraph)
                     <p class="text-base text-gray-700 leading-relaxed mb-4">{{ $paragraph }}</p>
                 @endforeach
             </div>
+            </x-page-container>
         </section>
     @endif
 
     @if (! empty($c['migration'] ?? null))
         <section class="py-12 bg-gray-50 border-t border-gray-100">
-            <div class="mx-auto max-w-3xl px-6 lg:px-8">
+            <x-page-container>
+            <div class="max-w-3xl">
                 <h2 class="text-xl font-bold text-gray-900 mb-4">{{ $c['migration']['heading'] }}</h2>
                 @foreach ($c['migration']['paragraphs'] ?? [] as $paragraph)
                     <p class="text-base text-gray-700 leading-relaxed mb-4">{{ $paragraph }}</p>
@@ -154,23 +159,27 @@
                     <a href="{{ route('docs.show', 'workflows') }}#migrating-from-flowise" class="font-medium text-primary-600 hover:text-primary-700">Migrating from Flowise: step-by-step import</a>
                 </p>
             </div>
+            </x-page-container>
         </section>
     @endif
 
     {{-- Docs --}}
     <section class="py-12 bg-white border-t border-gray-100">
-        <div class="mx-auto max-w-3xl px-6 lg:px-8">
+        <x-page-container>
+        <div class="max-w-3xl">
             <h2 class="text-xl font-bold text-gray-900 mb-4">Read more in the docs</h2>
             <ul class="space-y-2 text-base">
                 <li><a href="{{ route('docs.show', 'agents') }}" class="font-medium text-primary-600 hover:text-primary-700">Agents in FleetQ</a></li>
                 <li><a href="{{ route('docs.show', 'mcp-server') }}" class="font-medium text-primary-600 hover:text-primary-700">The FleetQ MCP server</a></li>
             </ul>
         </div>
+        </x-page-container>
     </section>
 
     {{-- FAQ --}}
     <section class="py-12 bg-gray-50 border-t border-gray-100">
-        <div class="mx-auto max-w-3xl px-6 lg:px-8">
+        <x-page-container>
+        <div class="max-w-3xl">
             <h2 class="text-xl font-bold text-gray-900 mb-6">Frequently asked questions</h2>
             <dl class="space-y-6">
                 @foreach ($c['faqs'] as $faq)
@@ -181,11 +190,13 @@
                 @endforeach
             </dl>
         </div>
+        </x-page-container>
     </section>
 
     {{-- CTA --}}
     <section class="bg-gradient-to-r from-primary-700 via-primary-600 to-violet-700 py-16 sm:py-20">
-        <div class="mx-auto max-w-4xl px-6 text-center lg:px-8">
+        <x-page-container>
+        <div class="mx-auto max-w-4xl text-center">
             <h2 class="text-3xl font-bold tracking-tight text-white">Try FleetQ your way</h2>
             <p class="mx-auto mt-4 max-w-xl text-lg text-primary-100">Self-host the AGPL-3.0 Community Edition, or start on FleetQ Cloud for free.</p>
             <div class="mt-8 flex flex-col sm:flex-row items-center justify-center gap-4">
@@ -203,6 +214,7 @@
                 </a>
             </div>
         </div>
+        </x-page-container>
     </section>
 
     <x-landing.footer />
