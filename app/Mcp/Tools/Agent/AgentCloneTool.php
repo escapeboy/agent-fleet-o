@@ -2,7 +2,7 @@
 
 namespace App\Mcp\Tools\Agent;
 
-use App\Domain\Agent\Enums\AgentStatus;
+use App\Domain\Agent\Actions\CloneAgentAction;
 use App\Domain\Agent\Models\Agent;
 use App\Mcp\Attributes\AssistantTool;
 use App\Mcp\Concerns\HasStructuredErrors;
@@ -20,7 +20,7 @@ class AgentCloneTool extends Tool
 
     protected string $name = 'agent_clone';
 
-    protected string $description = 'Clone an existing agent with a new name.';
+    protected string $description = 'Clone an existing agent with a new name. Copies its configuration, tools (with approval and permission settings), skills, toolsets, knowledge bases, agent-specific hooks and active policy. The copy is created disabled with fresh runtime state; its heartbeat, chat protocol and MCP endpoint are off.';
 
     public function schema(JsonSchema $schema): array
     {
@@ -37,15 +37,17 @@ class AgentCloneTool extends Tool
             return $this->permissionDeniedError('No current team.');
         }
 
-        $agent = Agent::withoutGlobalScopes()->where('team_id', $teamId)->find($request->get('agent_id'));
+        $validated = $request->validate([
+            'agent_id' => 'required|string',
+            'name' => 'required|string|max:255',
+        ]);
+
+        $agent = Agent::withoutGlobalScopes()->where('team_id', $teamId)->find($validated['agent_id']);
         if (! $agent) {
             return $this->notFoundError('agent');
         }
 
-        $clone = $agent->replicate();
-        $clone->name = $request->get('name');
-        $clone->status = AgentStatus::Disabled;
-        $clone->save();
+        $clone = app(CloneAgentAction::class)->execute($agent, $validated['name'], auth()->id());
 
         return Response::text(json_encode([
             'success' => true,

@@ -150,6 +150,7 @@ Route::middleware([ThrottleFailedTokenAuth::class, 'auth:sanctum', 'throttle:api
     Route::apiResource('agents', AgentController::class);
     Route::get('/agents/{agent}/a2a', [AgentManifestController::class, 'a2a']);
     Route::patch('/agents/{agent}/status', [AgentController::class, 'toggleStatus']);
+    Route::post('/agents/{agent}/duplicate', [AgentController::class, 'duplicate']);
     Route::get('/agents/{agent}/config-history', [AgentController::class, 'configHistory']);
     Route::post('/agents/{agent}/rollback', [AgentController::class, 'rollback']);
     Route::get('/agents/{agent}/runtime-state', [AgentController::class, 'runtimeState']);
