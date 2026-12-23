@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Agents;
 
+use App\Domain\Agent\Actions\CloneAgentAction;
 use App\Domain\Agent\Actions\CreateAgentFeedbackAction;
 use App\Domain\Agent\Actions\DryRunAgentAction;
 use App\Domain\Agent\Actions\ExportAgentWorkspaceAction;
@@ -633,6 +634,18 @@ class AgentDetailPage extends Component
 
         $this->dispatch('feedback-submitted', executionId: $executionId, score: $score);
         session()->flash('message', 'Feedback recorded.');
+    }
+
+    public function duplicateAgent(CloneAgentAction $action): void
+    {
+        $this->authorize('edit-content');
+
+        abort_if($this->agent->team_id === null, 404);
+
+        $clone = $action->execute($this->agent, userId: auth()->id());
+
+        session()->flash('message', 'Agent duplicated. The copy is disabled and ready for review.');
+        $this->redirect(route('agents.show', $clone));
     }
 
     public function deleteAgent(): void

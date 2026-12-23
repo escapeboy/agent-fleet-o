@@ -521,6 +521,9 @@
                 <button wire:click="startEdit" class="rounded p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600" title="Edit Agent">
                     <i class="fa-solid fa-pen text-base"></i>
                 </button>
+                <button wire:click="duplicateAgent" wire:loading.attr="disabled" wire:target="duplicateAgent" class="rounded p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600" title="Duplicate Agent" aria-label="Duplicate Agent">
+                    <i class="fa-solid fa-copy text-base"></i>
+                </button>
                 <button
                     x-data="{ active: @js($agent->status === \App\Domain\Agent\Enums\AgentStatus::Active) }"
                     wire:click="toggleStatus"

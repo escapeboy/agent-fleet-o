@@ -4,6 +4,7 @@ namespace Tests\Feature\Api\V1;
 
 use App\Domain\Agent\Models\Agent;
 use App\Domain\Shared\Models\Team;
+use App\Domain\Skill\Models\Skill;
 use App\Domain\Tool\Models\Tool;
 use App\Infrastructure\AI\Services\ProviderResolver;
 
@@ -472,5 +473,54 @@ class AgentControllerTest extends ApiTestCase
 
         $this->assertSame([], $overrides[$plain->id]);
         $this->assertSame(['timeout' => 30], $overrides[$configured->id]);
+    }
+
+    public function test_can_duplicate_agent(): void
+    {
+        $this->actingAsApiUser();
+        $agent = $this->createAgent();
+        $tool = Tool::factory()->create(['team_id' => $this->team->id]);
+        $skill = Skill::factory()->create(['team_id' => $this->team->id]);
+        $agent->tools()->attach($tool->id);
+        $agent->skills()->attach($skill->id);
+
+        $response = $this->postJson("/api/v1/agents/{$agent->id}/duplicate", ['name' => 'Second Agent']);
+
+        $response->assertStatus(201)
+            ->assertJsonPath('data.name', 'Second Agent')
+            ->assertJsonPath('data.status', 'disabled')
+            ->assertJsonPath('data.tools.0.id', $tool->id)
+            ->assertJsonPath('data.skills.0.id', $skill->id);
+        $this->assertNotSame($agent->id, $response->json('data.id'));
+    }
+
+    public function test_duplicate_uses_a_default_name(): void
+    {
+        $this->actingAsApiUser();
+        $agent = $this->createAgent();
+
+        $this->postJson("/api/v1/agents/{$agent->id}/duplicate")
+            ->assertStatus(201)
+            ->assertJsonPath('data.name', 'Test Agent (copy)');
+    }
+
+    public function test_duplicate_rejects_a_too_long_name(): void
+    {
+        $this->actingAsApiUser();
+        $agent = $this->createAgent();
+
+        $this->postJson("/api/v1/agents/{$agent->id}/duplicate", ['name' => str_repeat('a', 256)])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['name']);
+    }
+
+    public function test_cannot_duplicate_an_agent_of_another_team(): void
+    {
+        $this->actingAsApiUser();
+        $foreign = Agent::factory()->create();
+
+        $this->postJson("/api/v1/agents/{$foreign->id}/duplicate")->assertNotFound();
+
+        $this->assertSame(1, Agent::withoutGlobalScopes()->count());
     }
 }
