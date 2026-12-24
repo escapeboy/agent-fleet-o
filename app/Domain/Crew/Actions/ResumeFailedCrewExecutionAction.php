@@ -64,12 +64,23 @@ class ResumeFailedCrewExecutionAction
                 );
             }
 
+            // A job of the resumed run would be dropped again while the budget problem lasts.
+            $blockReason = $current?->getAttribute('status') === CrewExecutionStatus::Failed
+                ? $current->budgetBlockReason()
+                : null;
+
+            if ($blockReason !== null) {
+                throw new InvalidCrewExecutionStateException($blockReason->resumeRefusedMessage());
+            }
+
             $metadata = $current?->getAttribute('error_metadata');
             $metadata = is_array($metadata) ? $metadata : [];
             $metadata['resumed_after_failure'] = [
                 'previous_error' => $current?->error_message,
+                'previous_reason' => $metadata['reason'] ?? null,
                 'resumed_at' => now()->toIso8601String(),
             ];
+            unset($metadata['reason'], $metadata['spent'], $metadata['cap'], $metadata['balance']);
 
             $updated = CrewExecution::withoutGlobalScopes()
                 ->whereKey($execution->id)
@@ -126,13 +137,15 @@ class ResumeFailedCrewExecutionAction
 
     /**
      * Whether a failed run of this execution can be resumed: it is Failed, its process
-     * type is resumable and its run credit cap is not reached.
+     * type is resumable, its run credit cap is not reached and no experiment cap or
+     * empty credit balance blocks it.
      */
     public static function canResume(CrewExecution $execution): bool
     {
         return $execution->getAttribute('status') === CrewExecutionStatus::Failed
             && self::supportsProcessType($execution)
-            && ! $execution->runBudgetExceeded();
+            && ! $execution->runBudgetExceeded()
+            && $execution->budgetBlockReason() === null;
     }
 
     private static function supportsProcessType(CrewExecution $execution): bool
