@@ -61,6 +61,11 @@ class AgentUpdateTool extends Tool
             'budget_period' => $schema->string()
                 ->description('When the budget cap resets: daily (UTC midnight) or monthly (UTC start of month). Pass empty string for a lifetime cap that never resets. Owner/admin only.')
                 ->enum(['', 'daily', 'monthly']),
+            'run_cap' => $schema->integer()
+                ->description('Maximum runs per window, also stops agents whose runs cost 0 credits. Set to 0 to remove the cap. Owner/admin only.'),
+            'run_cap_window_hours' => $schema->integer()
+                ->description('Length of the run cap window in hours: 24 (default), 72 or 168. The window starts with the first counted run. Owner/admin only.')
+                ->enum(Agent::RUN_CAP_WINDOWS),
             'budget_saver_provider' => $schema->string()
                 ->description('Budget saver provider used once spend reaches budget_saver_threshold_pct of the cap (requires budget_saver_model). The hard cap still applies. Pass empty string to clear.'),
             'budget_saver_model' => $schema->string()
@@ -129,6 +134,8 @@ class AgentUpdateTool extends Tool
             'model' => 'nullable|string',
             'budget_cap_credits' => 'nullable|integer|min:0',
             'budget_period' => 'nullable|string|in:,daily,monthly',
+            'run_cap' => 'nullable|integer|min:0|max:1000000',
+            'run_cap_window_hours' => ['nullable', 'integer', Rule::in(Agent::RUN_CAP_WINDOWS)],
             'budget_saver_provider' => 'nullable|string|max:50',
             'budget_saver_model' => 'nullable|string|max:100',
             'budget_saver_threshold_pct' => 'nullable|integer|min:1|max:100',
@@ -207,6 +214,14 @@ class AgentUpdateTool extends Tool
         // budget_period: empty string switches back to a lifetime cap
         if (array_key_exists('budget_period', $validated) && $validated['budget_period'] !== null) {
             $data['budget_period'] = $validated['budget_period'] === '' ? null : $validated['budget_period'];
+        }
+
+        // run_cap: explicit 0 removes the cap
+        if (isset($validated['run_cap'])) {
+            $data['run_cap'] = (int) $validated['run_cap'] === 0 ? null : (int) $validated['run_cap'];
+        }
+        if (isset($validated['run_cap_window_hours'])) {
+            $data['run_cap_window_hours'] = (int) $validated['run_cap_window_hours'];
         }
 
         // budget saver: empty string clears provider/model; the resulting pair must be complete or empty
@@ -391,13 +406,15 @@ class AgentUpdateTool extends Tool
         // Spending limits: only the team owner or an admin may change them (resending the same value is fine).
         $newCap = $data['budget_cap_credits'] ?? null;
         $budgetChanges = (array_key_exists('budget_cap_credits', $data) && ($newCap === null ? null : (int) $newCap) !== $agent->budget_cap_credits)
-            || (array_key_exists('budget_period', $data) && $data['budget_period'] !== $agent->budget_period);
+            || (array_key_exists('budget_period', $data) && $data['budget_period'] !== $agent->budget_period)
+            || (array_key_exists('run_cap', $data) && $data['run_cap'] !== $agent->run_cap)
+            || (array_key_exists('run_cap_window_hours', $data) && $data['run_cap_window_hours'] !== $agent->runCapWindowHours());
         if ($budgetChanges && ! BudgetCapPermission::canChange(auth()->user(), $teamId)) {
             return $this->permissionDeniedError(BudgetCapPermission::DENIED_MESSAGE);
         }
 
         if (empty($data) && empty($ownerChange)) {
-            return $this->invalidArgumentError('No fields to update. Provide at least one of: name, role, goal, backstory, personality, provider, model, budget_cap_credits, budget_period, budget_saver_provider, budget_saver_model, budget_saver_threshold_pct, tool_profile, environment, execution_tier, reasoning_effort, use_tool_search, tool_search_top_k, sandbox_profile, thinking_budget, knowledge_base_id, evaluation_enabled, evaluation_sample_rate, heartbeat_definition, command_rules, egress_allowlist, owner_user_id.');
+            return $this->invalidArgumentError('No fields to update. Provide at least one of: name, role, goal, backstory, personality, provider, model, budget_cap_credits, budget_period, run_cap, run_cap_window_hours, budget_saver_provider, budget_saver_model, budget_saver_threshold_pct, tool_profile, environment, execution_tier, reasoning_effort, use_tool_search, tool_search_top_k, sandbox_profile, thinking_budget, knowledge_base_id, evaluation_enabled, evaluation_sample_rate, heartbeat_definition, command_rules, egress_allowlist, owner_user_id.');
         }
 
         // Eval-gate (eve borrow): when enabled and an eval dataset is configured,

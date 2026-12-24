@@ -94,6 +94,9 @@ class CloneAgentAction
             'chat_protocol_slug' => null,
             'chat_protocol_secret' => null,
             'mcp_endpoint_enabled' => false,
+            'run_window_count' => 0,
+            'run_window_started_at' => null,
+            'run_cap_notified_at' => null,
             'heartbeat_definition' => $heartbeat,
             'config' => $config,
         ];

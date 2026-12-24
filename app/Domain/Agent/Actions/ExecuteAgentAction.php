@@ -37,6 +37,7 @@ use App\Domain\Approval\Enums\ApprovalStatus;
 use App\Domain\Approval\Models\ApprovalRequest;
 use App\Domain\Bridge\Services\BridgeRouter;
 use App\Domain\Budget\Actions\AlertOnMemberSpendThreshold;
+use App\Domain\Budget\Actions\NotifyAgentRunCapReached;
 use App\Domain\Budget\Services\MemberSpendLimit;
 use App\Domain\Credential\Actions\ResolveProjectCredentialsAction;
 use App\Domain\Experiment\Actions\TransitionExperimentAction;
@@ -74,6 +75,9 @@ class ExecuteAgentAction
 
     /** Start of the error recorded when the starting member's monthly spend cap is reached. */
     public const MEMBER_SPEND_CAP_ERROR = MemberSpendLimit::ERROR_PREFIX;
+
+    /** Start of the error recorded when the agent's run cap is reached. */
+    public const RUN_CAP_ERROR = 'Agent run cap reached';
 
     public function __construct(
         private readonly ExecuteSkillAction $executeSkill,
@@ -304,6 +308,28 @@ class ExecuteAgentAction
         $bridgeError = $this->guardBridgeAvailability($agent, $teamId);
         if ($bridgeError !== null) {
             return $this->failExecution($agent, $teamId, $experimentId, $input, $bridgeError);
+        }
+
+        // Run cap, checked last so that runs refused above use no slot.
+        $claim = $agent->claimRun();
+        if ($claim['notify']) {
+            try {
+                app(NotifyAgentRunCapReached::class)->execute($agent);
+            } catch (\Throwable $e) {
+                Log::warning('ExecuteAgentAction: run cap notification failed', [
+                    'agent_id' => $agent->id,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
+        if (! $claim['allowed']) {
+            return $this->failExecution($agent, $teamId, $experimentId, $input, sprintf(
+                '%s: %d of %d runs used, resets at %s',
+                self::RUN_CAP_ERROR,
+                $agent->effectiveRunCount(),
+                $agent->run_cap,
+                $agent->runCapResetsAt()?->toIso8601String(),
+            ));
         }
 
         // Plugin hook: allow plugins to inspect/mutate context or cancel execution

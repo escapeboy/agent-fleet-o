@@ -180,6 +180,26 @@ class CloneAgentActionTest extends TestCase
         $this->assertSame(1, DB::table('agent_runtime_states')->where('agent_id', $clone->id)->where('team_id', $this->team->id)->count());
     }
 
+    public function test_clone_keeps_the_run_cap_but_not_the_run_counter(): void
+    {
+        $source = $this->agent();
+        $source->forceFill([
+            'run_cap' => 5,
+            'run_cap_window_hours' => 72,
+            'run_window_count' => 5,
+            'run_window_started_at' => now(),
+            'run_cap_notified_at' => now(),
+        ])->save();
+
+        $clone = $this->duplicate($source)->fresh();
+
+        $this->assertSame(5, $clone->run_cap);
+        $this->assertSame(72, $clone->run_cap_window_hours);
+        $this->assertSame(0, $clone->run_window_count);
+        $this->assertNull($clone->run_window_started_at);
+        $this->assertNull($clone->run_cap_notified_at);
+    }
+
     public function test_long_names_are_shortened_to_fit(): void
     {
         $source = $this->agent(['name' => str_repeat('a', 255), 'slug' => 'long']);
