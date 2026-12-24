@@ -16,7 +16,8 @@
                          aria-label="{{ $label }}: team spend limit used"
                          aria-valuemin="0"
                          aria-valuemax="100"
-                         aria-valuenow="{{ min($row['percent'], 100) }}">
+                         aria-valuenow="{{ min($row['percent'], 100) }}"
+                         aria-valuetext="{{ $row['percent'] }}%, {{ number_format($row['spent']) }} of {{ number_format($row['cap']) }} credits">
                         <div @class([
                             'h-full rounded-full',
                             'bg-primary-600' => $row['state'] === 'ok',
@@ -35,7 +36,7 @@
         </div>
 
         @if ($raiseUrl)
-            <a href="{{ $raiseUrl }}" class="mt-3 inline-block text-xs text-primary-600 hover:text-primary-800">Raise limit</a>
+            <a href="{{ $raiseUrl }}" class="mt-2 inline-block py-1 text-xstext-primary-600 hover:text-primary-800">Raise limit</a>
         @endif
     </div>
 @endif
