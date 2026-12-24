@@ -270,11 +270,14 @@
 
                     {{-- Expanded: task list --}}
                     <div x-show="expanded" x-cloak class="mt-4 border-t border-gray-100 pt-4">
-                        {{-- The panel polls, so failed runs get it only when a budget stop can now be resumed. --}}
+                        {{-- The panel polls, so failed runs get it only when a budget stop can now be resumed,
+                             or when this user can raise the cap of a run that reached it. --}}
                         @php
                             $showPanel = $execution->status->isActive()
                                 || ($execution->stoppedByBudgetBlock()
-                                    && \App\Domain\Crew\Actions\ResumeFailedCrewExecutionAction::canResume($execution));
+                                    && \App\Domain\Crew\Actions\ResumeFailedCrewExecutionAction::canResume($execution))
+                                || (\App\Domain\Crew\Actions\ResumeFailedCrewExecutionAction::canRaiseCapAndResume($execution)
+                                    && \App\Domain\Budget\Services\BudgetCapPermission::canChange(auth()->user(), $execution->team_id));
                         @endphp
                         @if($showPanel)
                             <livewire:crews.crew-execution-panel :execution-id="$execution->id" wire:key="exec-{{ $execution->id }}" wire:poll.2s />

@@ -2,6 +2,9 @@
 
 namespace App\Domain\Crew\Actions;
 
+use App\Domain\Audit\Models\AuditEntry;
+use App\Domain\Audit\Services\OcsfMapper;
+use App\Domain\Budget\Services\BudgetCapPermission;
 use App\Domain\Crew\Enums\CrewExecutionStatus;
 use App\Domain\Crew\Enums\CrewProcessType;
 use App\Domain\Crew\Enums\CrewTaskStatus;
@@ -10,6 +13,8 @@ use App\Domain\Crew\Jobs\ExecuteCrewJob;
 use App\Domain\Crew\Jobs\ValidateCrewTaskJob;
 use App\Domain\Crew\Models\CrewExecution;
 use App\Domain\Crew\Models\CrewTaskExecution;
+use App\Models\User;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 
 class ResumeFailedCrewExecutionAction
@@ -40,28 +45,54 @@ class ResumeFailedCrewExecutionAction
      * output, unfinished and failed tasks go back to pending, and the orchestrator
      * resumes the same execution without re-planning.
      *
+     * A run that reached its credit cap resumes only with a higher $newCap, which
+     * the $actor must be allowed to set. The cap applies to this run only.
+     *
      * @throws InvalidCrewExecutionStateException
+     * @throws AuthorizationException
      */
-    public function execute(CrewExecution $execution): CrewExecution
+    public function execute(CrewExecution $execution, ?int $newCap = null, ?User $actor = null): CrewExecution
     {
+        if ($newCap !== null && ! BudgetCapPermission::canChange($actor, $execution->team_id)) {
+            throw new AuthorizationException(BudgetCapPermission::DENIED_MESSAGE);
+        }
+
         if (! self::supportsProcessType($execution)) {
             throw new InvalidCrewExecutionStateException(
                 'Failed runs of this process type cannot be resumed; start a new run.',
             );
         }
 
-        DB::transaction(function () use ($execution): void {
+        DB::transaction(function () use ($execution, $newCap, $actor): void {
             $current = CrewExecution::withoutGlobalScopes()
                 ->whereKey($execution->id)
                 ->lockForUpdate()
                 ->first();
 
+            $isFailed = $current?->getAttribute('status') === CrewExecutionStatus::Failed;
+            $oldCap = (int) $current?->getAttribute('max_credits_per_run');
+            $spent = (int) $current?->getAttribute('total_cost_credits');
+
             // The orchestrator's budget guard would fail the run again at once, after
             // the reset below had already discarded the failed tasks' state.
-            if ($current?->getAttribute('status') === CrewExecutionStatus::Failed && $current->runBudgetExceeded()) {
+            if ($isFailed && $newCap === null && $current->runBudgetExceeded()) {
                 throw new InvalidCrewExecutionStateException(
-                    'This run reached its credit cap and cannot be resumed; start a new run.',
+                    'This run reached its credit cap; the cap must be raised to resume it.',
                 );
+            }
+
+            if ($isFailed && $newCap !== null) {
+                if (! $current->runBudgetExceeded()) {
+                    throw new InvalidCrewExecutionStateException(
+                        'This run has not reached its credit cap, so the cap cannot be changed.',
+                    );
+                }
+
+                if ($newCap <= $spent) {
+                    throw new InvalidCrewExecutionStateException(
+                        "The new cap must be greater than the {$spent} credits already spent.",
+                    );
+                }
             }
 
             // A job of the resumed run would be dropped again while the budget problem lasts.
@@ -82,16 +113,22 @@ class ResumeFailedCrewExecutionAction
             ];
             unset($metadata['reason'], $metadata['spent'], $metadata['cap'], $metadata['balance']);
 
+            $changes = [
+                'status' => CrewExecutionStatus::Executing->value,
+                'error_message' => null,
+                'completed_at' => null,
+                'duration_ms' => null,
+                'error_metadata' => json_encode($metadata),
+            ];
+
+            if ($newCap !== null) {
+                $changes['max_credits_per_run'] = $newCap;
+            }
+
             $updated = CrewExecution::withoutGlobalScopes()
                 ->whereKey($execution->id)
                 ->where('status', CrewExecutionStatus::Failed->value)
-                ->update([
-                    'status' => CrewExecutionStatus::Executing->value,
-                    'error_message' => null,
-                    'completed_at' => null,
-                    'duration_ms' => null,
-                    'error_metadata' => json_encode($metadata),
-                ]);
+                ->update($changes);
 
             if ($updated === 0) {
                 $status = $current?->getRawOriginal('status');
@@ -100,6 +137,25 @@ class ResumeFailedCrewExecutionAction
                 throw new InvalidCrewExecutionStateException(
                     "Cannot resume execution in status '{$status}'. Only failed executions can be resumed this way.",
                 );
+            }
+
+            if ($newCap !== null) {
+                $ocsf = OcsfMapper::classify('crew.execution_cap_raised');
+                AuditEntry::create([
+                    'team_id' => $execution->team_id,
+                    'user_id' => $actor?->id,
+                    'event' => 'crew.execution_cap_raised',
+                    'ocsf_class_uid' => $ocsf['class_uid'],
+                    'ocsf_severity_id' => $ocsf['severity_id'],
+                    'subject_type' => CrewExecution::class,
+                    'subject_id' => $execution->id,
+                    'properties' => [
+                        'old_cap' => $oldCap,
+                        'new_cap' => $newCap,
+                        'spent' => $spent,
+                    ],
+                    'created_at' => now(),
+                ]);
             }
 
             CrewTaskExecution::query()
@@ -145,6 +201,18 @@ class ResumeFailedCrewExecutionAction
         return $execution->getAttribute('status') === CrewExecutionStatus::Failed
             && self::supportsProcessType($execution)
             && ! $execution->runBudgetExceeded()
+            && $execution->budgetBlockReason() === null;
+    }
+
+    /**
+     * Whether a failed run that reached its credit cap can be resumed with a higher
+     * cap. Says nothing about who may change the cap.
+     */
+    public static function canRaiseCapAndResume(CrewExecution $execution): bool
+    {
+        return $execution->getAttribute('status') === CrewExecutionStatus::Failed
+            && self::supportsProcessType($execution)
+            && $execution->runBudgetExceeded()
             && $execution->budgetBlockReason() === null;
     }
 

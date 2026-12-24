@@ -8,8 +8,10 @@ use App\Domain\Agent\Models\Agent;
 use App\Domain\Budget\Models\CreditLedger;
 use App\Domain\Crew\Enums\CrewExecutionStatus;
 use App\Domain\Crew\Enums\CrewProcessType;
+use App\Domain\Crew\Enums\CrewTaskStatus;
 use App\Domain\Crew\Models\Crew;
 use App\Domain\Crew\Models\CrewExecution;
+use App\Domain\Crew\Models\CrewTaskExecution;
 use App\Domain\Shared\Models\Team;
 use App\Livewire\Crews\CrewDetailPage;
 use App\Models\User;
@@ -104,6 +106,57 @@ class CrewDetailBudgetStoppedRunTest extends TestCase
             ->set('activeTab', 'executions')
             ->assertSeeHtml('wire:click="resumeFailedExecution"')
             ->assertSee('Stopped because the credits ran out');
+    }
+
+    public function test_owner_sees_the_raise_cap_form_on_a_capped_run(): void
+    {
+        $this->makeRunCapped();
+
+        Livewire::test(CrewDetailPage::class, ['crew' => $this->crew])
+            ->set('activeTab', 'executions')
+            ->assertSeeHtml('wire:name="crews.crew-execution-panel"')
+            ->assertSee('Raise cap and resume');
+    }
+
+    public function test_member_sees_the_static_list_on_a_capped_run(): void
+    {
+        $this->makeRunCapped();
+        $member = User::factory()->create(['current_team_id' => $this->team->id]);
+        $this->team->users()->attach($member, ['role' => 'member']);
+        $this->actingAs($member);
+
+        Livewire::test(CrewDetailPage::class, ['crew' => $this->crew])
+            ->set('activeTab', 'executions')
+            ->assertDontSeeHtml('wire:name="crews.crew-execution-panel"')
+            ->assertDontSee('Raise cap and resume')
+            ->assertSee('Capped task')
+            ->assertSee('Crew run budget exceeded');
+    }
+
+    private function makeRunCapped(): void
+    {
+        $this->addLedgerEntry('purchase', 50, 50);
+
+        $execution = CrewExecution::query()->where('crew_id', $this->crew->id)->firstOrFail();
+        $execution->update([
+            'error_message' => 'Crew run budget exceeded: spent 120 of 100 credits.',
+            'error_metadata' => ['reason' => 'run_budget_exceeded', 'spent' => 120, 'cap' => 100],
+            'max_credits_per_run' => 100,
+            'total_cost_credits' => 120,
+        ]);
+
+        CrewTaskExecution::create([
+            'crew_execution_id' => $execution->id,
+            'agent_id' => $this->crew->coordinator_agent_id,
+            'title' => 'Capped task',
+            'description' => 'Do part of the work',
+            'status' => CrewTaskStatus::Failed,
+            'input_context' => [],
+            'depends_on' => [],
+            'attempt_number' => 1,
+            'max_attempts' => 3,
+            'sort_order' => 0,
+        ]);
     }
 
     private function addLedgerEntry(string $type, int $amount, int $balanceAfter): void

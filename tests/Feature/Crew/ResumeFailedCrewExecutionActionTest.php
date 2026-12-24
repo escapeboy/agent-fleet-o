@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Tests\Feature\Crew;
 
 use App\Domain\Agent\Models\Agent;
+use App\Domain\Audit\Models\AuditEntry;
 use App\Domain\Budget\Models\CreditLedger;
+use App\Domain\Budget\Services\BudgetCapPermission;
 use App\Domain\Crew\Actions\ResumeFailedCrewExecutionAction;
 use App\Domain\Crew\Enums\CrewExecutionStatus;
 use App\Domain\Crew\Enums\CrewProcessType;
@@ -19,6 +21,7 @@ use App\Domain\Crew\Models\CrewTaskExecution;
 use App\Domain\Experiment\Models\Experiment;
 use App\Domain\Shared\Models\Team;
 use App\Models\User;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -310,6 +313,157 @@ class ResumeFailedCrewExecutionActionTest extends TestCase
             ExecuteCrewJob::class,
             fn (ExecuteCrewJob $job) => $job->crewExecutionId === $execution->id && $job->resume === true,
         );
+    }
+
+    public function test_owner_raises_the_cap_and_resumes_a_capped_run(): void
+    {
+        $execution = $this->makeCappedExecution();
+        $validated = $this->makeTask($execution, CrewTaskStatus::Validated, 0, ['output' => ['result' => 'kept']]);
+        $failed = $this->makeTask($execution, CrewTaskStatus::Failed, 1, ['output' => ['result' => 'partial']]);
+        $owner = User::query()->findOrFail($this->team->owner_id);
+        Bus::fake();
+
+        $this->assertTrue(ResumeFailedCrewExecutionAction::canRaiseCapAndResume($execution));
+        app(ResumeFailedCrewExecutionAction::class)->execute($execution, 300, $owner);
+
+        $fresh = $execution->fresh();
+        $this->assertNotNull($fresh);
+        $this->assertSame(CrewExecutionStatus::Executing, $fresh->status);
+        $this->assertSame(300, $fresh->max_credits_per_run);
+        $this->assertSame(120, $fresh->total_cost_credits);
+        $validated = $this->reload($validated);
+        $this->assertSame(CrewTaskStatus::Validated, $validated->status);
+        $this->assertSame(['result' => 'kept'], $validated->output);
+        $this->assertSame(CrewTaskStatus::Pending, $this->reload($failed)->status);
+        Bus::assertDispatched(
+            ExecuteCrewJob::class,
+            fn (ExecuteCrewJob $job) => $job->crewExecutionId === $execution->id && $job->resume === true,
+        );
+
+        $entry = AuditEntry::withoutGlobalScopes()->where('event', 'crew.execution_cap_raised')->sole();
+        $this->assertSame($this->team->id, $entry->getAttribute('team_id'));
+        $this->assertSame($owner->id, $entry->user_id);
+        $this->assertSame(CrewExecution::class, $entry->subject_type);
+        $this->assertSame($execution->id, $entry->subject_id);
+        $this->assertEquals(['old_cap' => 100, 'new_cap' => 300, 'spent' => 120], $entry->getAttribute('properties'));
+    }
+
+    public function test_member_cannot_raise_the_cap(): void
+    {
+        $execution = $this->makeCappedExecution();
+        $member = User::factory()->create(['current_team_id' => $this->team->id]);
+        $this->team->users()->attach($member, ['role' => 'member']);
+        Bus::fake();
+
+        foreach ([$member, null] as $actor) {
+            try {
+                app(ResumeFailedCrewExecutionAction::class)->execute($execution, 300, $actor);
+                $this->fail('Expected AuthorizationException');
+            } catch (AuthorizationException $e) {
+                $this->assertSame(BudgetCapPermission::DENIED_MESSAGE, $e->getMessage());
+            }
+        }
+
+        $this->assertCapUnchanged($execution);
+    }
+
+    public function test_new_cap_must_be_above_the_spent_credits(): void
+    {
+        $execution = $this->makeCappedExecution();
+        $owner = User::query()->findOrFail($this->team->owner_id);
+        Bus::fake();
+
+        try {
+            app(ResumeFailedCrewExecutionAction::class)->execute($execution, 120, $owner);
+            $this->fail('Expected InvalidCrewExecutionStateException');
+        } catch (InvalidCrewExecutionStateException $e) {
+            $this->assertStringContainsString('120', $e->getMessage());
+        }
+
+        $this->assertCapUnchanged($execution);
+    }
+
+    public function test_cap_cannot_be_changed_on_a_run_that_did_not_reach_it(): void
+    {
+        $execution = $this->makeCappedExecution(['total_cost_credits' => 50]);
+        $owner = User::query()->findOrFail($this->team->owner_id);
+        Bus::fake();
+
+        $this->assertFalse(ResumeFailedCrewExecutionAction::canRaiseCapAndResume($execution));
+
+        try {
+            app(ResumeFailedCrewExecutionAction::class)->execute($execution, 300, $owner);
+            $this->fail('Expected InvalidCrewExecutionStateException');
+        } catch (InvalidCrewExecutionStateException) {
+        }
+
+        $this->assertCapUnchanged($execution);
+    }
+
+    public function test_capped_run_without_a_new_cap_says_the_cap_must_be_raised(): void
+    {
+        $execution = $this->makeCappedExecution();
+        Bus::fake();
+
+        try {
+            app(ResumeFailedCrewExecutionAction::class)->execute($execution);
+            $this->fail('Expected InvalidCrewExecutionStateException');
+        } catch (InvalidCrewExecutionStateException $e) {
+            $this->assertStringContainsString('cap must be raised', $e->getMessage());
+        }
+
+        $this->assertCapUnchanged($execution);
+    }
+
+    public function test_raising_the_cap_is_refused_while_credits_are_empty(): void
+    {
+        $this->addLedgerEntry('purchase', 10, 10);
+        $this->addLedgerEntry('deduction', 10, 0);
+        $execution = $this->makeCappedExecution();
+        $owner = User::query()->findOrFail($this->team->owner_id);
+        Bus::fake();
+
+        $this->assertFalse(ResumeFailedCrewExecutionAction::canRaiseCapAndResume($execution));
+
+        try {
+            app(ResumeFailedCrewExecutionAction::class)->execute($execution, 300, $owner);
+            $this->fail('Expected InvalidCrewExecutionStateException');
+        } catch (InvalidCrewExecutionStateException $e) {
+            $this->assertStringContainsString('before resuming', $e->getMessage());
+        }
+
+        $this->assertCapUnchanged($execution);
+    }
+
+    public function test_new_cap_on_a_non_failed_run_reports_its_status(): void
+    {
+        $execution = $this->makeExecution(CrewExecutionStatus::Completed);
+        $owner = User::query()->findOrFail($this->team->owner_id);
+        Bus::fake();
+
+        $this->expectException(InvalidCrewExecutionStateException::class);
+        $this->expectExceptionMessage("Cannot resume execution in status 'completed'");
+
+        app(ResumeFailedCrewExecutionAction::class)->execute($execution, 300, $owner);
+    }
+
+    /** @param  array<string, mixed>  $attributes */
+    private function makeCappedExecution(array $attributes = []): CrewExecution
+    {
+        return $this->makeExecution(CrewExecutionStatus::Failed, array_merge([
+            'max_credits_per_run' => 100,
+            'total_cost_credits' => 120,
+        ], $attributes));
+    }
+
+    private function assertCapUnchanged(CrewExecution $execution): void
+    {
+        $fresh = $execution->fresh();
+        $this->assertNotNull($fresh);
+        $this->assertSame(CrewExecutionStatus::Failed, $fresh->status);
+        $this->assertSame(100, $fresh->max_credits_per_run);
+        $this->assertSame(0, AuditEntry::withoutGlobalScopes()->where('event', 'crew.execution_cap_raised')->count());
+        Bus::assertNothingDispatched();
     }
 
     private function assertResumeRefused(CrewExecution $execution, CrewTaskExecution $task, CrewTaskStatus $expected): void
