@@ -15,19 +15,23 @@
         </thead>
         <tbody class="divide-y divide-gray-200">
             @forelse($agents as $agent)
+                @php $daysLeft = (int) ceil(now()->diffInDays($agent->deleted_at->copy()->addDays(\App\Domain\Agent\Models\Agent::RESTORE_WINDOW_DAYS))); @endphp
                 <tr wire:key="deleted-agent-{{ $agent->id }}" class="transition hover:bg-gray-50">
-                    <td class="px-3 py-3 md:px-6 md:py-4 font-medium text-gray-900 break-words">{{ $agent->name }}</td>
+                    <td class="px-3 py-3 md:px-6 md:py-4 font-medium text-gray-900 break-words">
+                        {{ $agent->name }}
+                        <span class="mt-0.5 block text-xs font-normal text-gray-500 md:hidden">{{ $daysLeft }} {{ \Illuminate\Support\Str::plural('day', $daysLeft) }} left</span>
+                    </td>
                     <td class="hidden md:table-cell px-3 py-3 md:px-6 md:py-4 text-sm text-gray-500">{{ $agent->role ?? '-' }}</td>
                     <td class="hidden md:table-cell px-3 py-3 md:px-6 md:py-4 text-sm text-gray-500">
                         @if($agent->owner)
                             {{ $agent->owner->name }}
                         @else
-                            <span class="text-xs text-gray-400">Unassigned</span>
+                            <span class="text-xs text-gray-500">Unassigned</span>
                         @endif
                     </td>
                     <td class="hidden md:table-cell px-3 py-3 md:px-6 md:py-4 text-sm text-gray-500">{{ $agent->deleted_at->diffForHumans() }}</td>
                     <td class="hidden md:table-cell px-3 py-3 md:px-6 md:py-4 text-sm text-gray-500">
-                        {{ (int) ceil(now()->diffInDays($agent->deleted_at->copy()->addDays(\App\Domain\Agent\Models\Agent::RESTORE_WINDOW_DAYS))) }}
+                        {{ $daysLeft }}
                     </td>
                     <td class="px-3 py-3 md:px-6 md:py-4 text-right">
                         @can('edit-content')

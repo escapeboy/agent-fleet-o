@@ -97,6 +97,7 @@ class AgentListRestoreTest extends TestCase
         $component = Livewire::test(AgentListPage::class)
             ->set('showDeleted', true)
             ->assertSee('Gone Bot')
+            ->assertSee('1 day left')
             ->assertSeeHtml('aria-label="Restore Gone Bot"')
             ->assertSeeHtml('aria-pressed="true"')
             ->assertDontSee('Live Bot');
