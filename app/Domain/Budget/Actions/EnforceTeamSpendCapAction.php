@@ -2,9 +2,9 @@
 
 namespace App\Domain\Budget\Actions;
 
-use App\Domain\Agent\Models\AiRun;
 use App\Domain\Budget\Exceptions\InsufficientBudgetException;
 use App\Domain\Budget\Services\CostCalculator;
+use App\Domain\Budget\Services\TeamSpendLimit;
 use App\Domain\Shared\Models\Team;
 use App\Domain\Shared\Services\NotificationService;
 use Carbon\CarbonInterface;
@@ -22,11 +22,10 @@ use Illuminate\Support\Facades\Log;
  */
 class EnforceTeamSpendCapAction
 {
-    private const WARN_RATIO = 0.8;
-
     public function __construct(
         private readonly NotificationService $notifications,
         private readonly CostCalculator $costCalculator,
+        private readonly TeamSpendLimit $spendLimit,
     ) {}
 
     /**
@@ -47,14 +46,9 @@ class EnforceTeamSpendCapAction
 
         $settings = $team->settings ?? [];
 
-        $periods = [
-            'daily' => [$this->capFrom($settings['spend_cap_daily_credits'] ?? null), now()->startOfDay(), now()->endOfDay(), now()->format('Y-m-d')],
-            'monthly' => [$this->capFrom($settings['spend_cap_monthly_credits'] ?? null), now()->startOfMonth(), now()->endOfMonth(), now()->format('Y-m')],
-        ];
+        $periods = $this->spendLimit->periods($team);
 
-        $hasCap = $periods['daily'][0] !== null || $periods['monthly'][0] !== null;
-
-        if ($hasCap
+        if ($periods !== []
             && $provider !== null && $provider !== ''
             && $model !== null && $model !== ''
             && $this->costCalculator->pricing($provider, $model) === null
@@ -72,15 +66,8 @@ class EnforceTeamSpendCapAction
             );
         }
 
-        foreach ($periods as $period => [$cap, $start, $end, $periodKey]) {
-            if ($cap === null) {
-                continue;
-            }
-
-            $spent = (int) AiRun::withoutGlobalScopes()
-                ->where('team_id', $teamId)
-                ->where('created_at', '>=', $start)
-                ->sum('cost_credits');
+        foreach ($periods as $period => ['cap' => $cap, 'start' => $start, 'end' => $end, 'key' => $periodKey]) {
+            $spent = $this->spendLimit->spentSince($teamId, $start);
 
             $projected = $spent + $estimatedCost;
 
@@ -101,7 +88,7 @@ class EnforceTeamSpendCapAction
                 );
             }
 
-            if ($projected / $cap >= self::WARN_RATIO) {
+            if ($projected / $cap >= TeamSpendLimit::WARN_RATIO) {
                 $this->notifyOnce(
                     teamId: $teamId,
                     cacheKey: "team-spend-cap:{$teamId}:{$period}:{$periodKey}:warn",
@@ -113,17 +100,6 @@ class EnforceTeamSpendCapAction
                 );
             }
         }
-    }
-
-    private function capFrom(mixed $value): ?int
-    {
-        if ($value === null || ! is_numeric($value)) {
-            return null;
-        }
-
-        $cap = (int) $value;
-
-        return $cap > 0 ? $cap : null;
     }
 
     /**

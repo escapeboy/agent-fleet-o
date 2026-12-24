@@ -5,6 +5,7 @@ namespace App\Livewire\Teams;
 use App\Domain\Bridge\Actions\TerminateBridgeConnection;
 use App\Domain\Bridge\Enums\BridgeConnectionStatus;
 use App\Domain\Bridge\Models\BridgeConnection;
+use App\Domain\Budget\Services\TeamSpendLimit;
 use App\Domain\Shared\Actions\TestProviderCredentialAction;
 use App\Domain\Shared\Models\TeamProviderCredential;
 use App\Domain\Shared\Services\SsrfGuard;
@@ -20,6 +21,7 @@ use App\Infrastructure\Telemetry\TenantTracerProviderFactory;
 use App\Infrastructure\Telemetry\TenantTracerTester;
 use App\Models\GlobalSetting;
 use App\Support\LlmDefaults;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Http;
@@ -644,6 +646,7 @@ class TeamSettingsPage extends Component
         $settings['spend_cap_monthly_credits'] = $values['teamSpendCapMonthly'];
         $settings['spend_cap_allow_unpriced_models'] = (bool) $this->teamSpendCapAllowUnpriced;
         $team->update(['settings' => $settings]);
+        Cache::forget("dashboard.team_spend:{$team->id}");
 
         session()->flash('message', 'Team spend limit saved.');
     }
@@ -1413,6 +1416,7 @@ class TeamSettingsPage extends Component
 
         return view('livewire.teams.team-settings-page', [
             'team' => $team,
+            'teamSpendUsage' => $team ? app(TeamSpendLimit::class)->usage($team) : [],
             'credentials' => $team ? TeamProviderCredential::where('team_id', $team->id)->whereIn('provider', static::BYOK_PROVIDERS)->get() : collect(),
             'providers' => static::BYOK_PROVIDERS,
             'providerLabels' => static::PROVIDER_LABELS,

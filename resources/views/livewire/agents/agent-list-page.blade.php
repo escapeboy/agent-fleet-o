@@ -1,12 +1,16 @@
 <div>
     {{-- Scope Filter --}}
     <div class="flex gap-2 mb-4">
-        <button wire:click="$set('scopeFilter', 'all')" class="{{ $scopeFilter === 'all' ? 'bg-primary-600 text-white' : 'bg-white text-gray-700 border border-gray-300' }} px-3 py-1.5 rounded-md text-sm font-medium">All</button>
-        <button wire:click="$set('scopeFilter', 'team')" class="{{ $scopeFilter === 'team' ? 'bg-primary-600 text-white' : 'bg-white text-gray-700 border border-gray-300' }} px-3 py-1.5 rounded-md text-sm font-medium">Team</button>
-        <button wire:click="$set('scopeFilter', 'personal')" class="{{ $scopeFilter === 'personal' ? 'bg-primary-600 text-white' : 'bg-white text-gray-700 border border-gray-300' }} px-3 py-1.5 rounded-md text-sm font-medium">Personal</button>
+        @unless($showDeleted)
+            <button wire:click="$set('scopeFilter', 'all')" class="{{ $scopeFilter === 'all' ? 'bg-primary-600 text-white' : 'bg-white text-gray-700 border border-gray-300' }} px-3 py-1.5 rounded-md text-sm font-medium">All</button>
+            <button wire:click="$set('scopeFilter', 'team')" class="{{ $scopeFilter === 'team' ? 'bg-primary-600 text-white' : 'bg-white text-gray-700 border border-gray-300' }} px-3 py-1.5 rounded-md text-sm font-medium">Team</button>
+            <button wire:click="$set('scopeFilter', 'personal')" class="{{ $scopeFilter === 'personal' ? 'bg-primary-600 text-white' : 'bg-white text-gray-700 border border-gray-300' }} px-3 py-1.5 rounded-md text-sm font-medium">Personal</button>
+        @endunless
+        <button type="button" wire:click="$toggle('showDeleted')" aria-pressed="{{ $showDeleted ? 'true' : 'false' }}" class="{{ $showDeleted ? 'bg-primary-600 text-white' : 'bg-white text-gray-700 border border-gray-300' }} px-3 py-1.5 rounded-md text-sm font-medium">Deleted</button>
     </div>
 
     {{-- Toolbar --}}
+    @unless($showDeleted)
     <form class="mb-6 flex flex-wrap items-center gap-4" onsubmit="return false" toolname="search_agents" tooldescription="Filter agents by status and search query">
         <div class="relative flex-1">
             <x-form-input wire:model.live.debounce.300ms="search" type="text" placeholder="Search agents..." class="pl-10" toolparamdescription="Free-text search across agent names, roles, and goals">
@@ -59,6 +63,7 @@
             </span>
         @endif
     </form>
+    @endunless
 
     {{-- Import Modal --}}
     @if($showImportModal)
@@ -101,6 +106,9 @@
     @endif
 
     {{-- Table --}}
+    @if($showDeleted)
+        @include('livewire.agents.partials.deleted-agents-table')
+    @else
     <div class="overflow-hidden rounded-xl border border-gray-200 bg-white">
         <div class="overflow-x-auto">
         <table class="w-full table-fixed divide-y divide-gray-200">
@@ -195,6 +203,7 @@
         </table>
         </div>
     </div>
+    @endif
 
     <div class="mt-4">
         {{ $agents->links() }}
