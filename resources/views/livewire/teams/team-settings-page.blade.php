@@ -1287,9 +1287,11 @@
     </div>
 
     {{-- Team spend limit --}}
-    <div class="rounded-lg border border-gray-200 bg-white p-6">
+    <div id="team-spend-limit" class="rounded-lg border border-gray-200 bg-white p-6">
         <h2 class="mb-1 text-lg font-semibold text-gray-900">Team spend limit</h2>
         <p class="mb-4 text-sm text-gray-500">Credits per day / per calendar month across all agents, crews and the assistant. Empty = no limit. Owners are warned at 80%; AI calls stop at 100%. While a limit is set, calls to models without a known price are blocked unless you allow them below.</p>
+
+        <x-team-spend-usage :usage="$teamSpendUsage" class="mb-4" />
 
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <x-form-input
