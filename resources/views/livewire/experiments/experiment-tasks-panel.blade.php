@@ -142,7 +142,7 @@
                                 </div>
                             @endif
 
-                            @if($isWorkflow && $task->status === 'failed' && $task->is_step)
+                            @if($canEdit && $isWorkflow && $task->status === 'failed' && $task->is_step)
                                 <button wire:click="retryStep('{{ $task->id }}')"
                                     wire:confirm="Retry from this step? This will reset this step and all subsequent steps."
                                     class="mb-2 inline-flex items-center gap-1 rounded bg-blue-50 px-2 py-1 text-xs font-medium text-blue-700 hover:bg-blue-100 transition">

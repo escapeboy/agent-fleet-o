@@ -16,6 +16,7 @@ use App\Infrastructure\AI\Services\LocalLlmDiscovery;
 use App\Infrastructure\Observability\Health\HealthCheckRegistry;
 use App\Models\Connector;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Redis;
 use Livewire\Component;
 
@@ -79,6 +80,8 @@ class HealthPage extends Component
 
     public function retryExperiment(string $experimentId): void
     {
+        Gate::authorize('edit-content');
+
         $experiment = Experiment::find($experimentId);
         if (! $experiment || $experiment->status->isTerminal()) {
             $this->dispatch('notify', message: 'Experiment not found or already finished.', type: 'error');
@@ -93,6 +96,8 @@ class HealthPage extends Component
 
     public function killExperiment(string $experimentId): void
     {
+        Gate::authorize('edit-content');
+
         $experiment = Experiment::find($experimentId);
         if (! $experiment || $experiment->status->isTerminal()) {
             $this->dispatch('notify', message: 'Experiment not found or already finished.', type: 'error');

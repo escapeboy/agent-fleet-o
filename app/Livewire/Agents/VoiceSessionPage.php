@@ -10,6 +10,7 @@ use App\Domain\VoiceSession\Enums\VoiceSessionStatus;
 use App\Domain\VoiceSession\Exceptions\VoiceSessionException;
 use App\Domain\VoiceSession\Models\VoiceSession;
 use App\Domain\VoiceSession\Services\LiveKitCredentialResolver;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\View\View;
 use Livewire\Component;
 
@@ -76,6 +77,8 @@ class VoiceSessionPage extends Component
      */
     public function startSession(CreateVoiceSessionAction $action): array
     {
+        Gate::authorize('edit-content');
+
         $this->error = '';
 
         if ($this->needsIntegration) {
@@ -110,6 +113,8 @@ class VoiceSessionPage extends Component
     /** End the current session. Called from the browser when the user hangs up. */
     public function endSession(EndVoiceSessionAction $action): void
     {
+        Gate::authorize('edit-content');
+
         if (! $this->session) {
             return;
         }

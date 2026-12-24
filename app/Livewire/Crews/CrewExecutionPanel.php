@@ -20,6 +20,8 @@ class CrewExecutionPanel extends Component
 
     public function terminateExecution(): void
     {
+        Gate::authorize('edit-content');
+
         // Rely on TeamScope: cross-tenant executionId resolves to null,
         // so an attacker spoofing the Reactive prop cannot terminate
         // another team's crew run.
@@ -79,6 +81,8 @@ class CrewExecutionPanel extends Component
 
     public function render()
     {
+        $canEdit = Gate::allows('edit-content');
+
         $execution = CrewExecution::query()
             ->withCount('artifacts')
             ->with(['taskExecutions' => fn ($q) => $q->orderBy('sort_order'), 'taskExecutions.agent', 'chatMessages'])
@@ -89,6 +93,7 @@ class CrewExecutionPanel extends Component
                 'execution' => null,
                 'tasks' => collect(),
                 'progress' => 0,
+                'canEdit' => $canEdit,
             ]);
         }
 
@@ -111,6 +116,7 @@ class CrewExecutionPanel extends Component
             'chatMessages' => $chatMessages,
             'isChatRoom' => $isChatRoom,
             'canResumeFailed' => $canResumeFailed,
+            'canEdit' => $canEdit,
         ]);
     }
 }

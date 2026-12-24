@@ -7,6 +7,7 @@ use App\Domain\Marketplace\Enums\ListingVisibility;
 use App\Domain\Marketplace\Enums\MarketplaceStatus;
 use App\Domain\Marketplace\Models\MarketplaceListing;
 use App\Domain\Skill\Services\SkillCompatibilityChecker;
+use Illuminate\Support\Facades\Gate;
 use Livewire\Attributes\Url;
 use Livewire\Component;
 use Livewire\WithPagination;
@@ -95,6 +96,8 @@ class MarketplaceBrowsePage extends Component
 
     public function install(string $listingId): void
     {
+        Gate::authorize('edit-content');
+
         $listing = MarketplaceListing::findOrFail($listingId);
         $user = auth()->user();
         $team = $user->currentTeam;
@@ -212,11 +215,14 @@ class MarketplaceBrowsePage extends Component
                 ->get()
             : collect();
 
+        $canEdit = Gate::allows('edit-content');
+
         return view('livewire.marketplace.marketplace-browse-page', [
             'listings' => $query->paginate(12),
             'categories' => $categories,
             'availableProviders' => $availableProviders,
-            'canPublish' => true,
+            'canPublish' => $canEdit,
+            'canEdit' => $canEdit,
             'featuredBundles' => $featuredBundles,
         ])->layout('layouts.app', ['header' => 'Marketplace']);
     }

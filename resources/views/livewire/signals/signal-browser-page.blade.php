@@ -120,11 +120,13 @@
                     <div class="mb-3 flex items-center justify-between">
                         <h3 class="text-sm font-semibold text-gray-900">Signal Detail</h3>
                         <div class="flex items-center gap-2">
+                            @if($canEdit)
                             <button wire:click="openAssignModal('{{ $selectedSignal->id }}')"
                                 class="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-2.5 py-1 text-xs font-medium text-gray-600 hover:bg-gray-50">
                                 <i class="fa-solid fa-user-plus text-xs"></i>
                                 {{ $selectedSignal->assigned_user_id ? 'Reassign' : 'Assign' }}
                             </button>
+                            @endif
                             <button wire:click="selectSignal(null)" class="text-gray-400 hover:text-gray-600">
                                 <i class="fa-solid fa-xmark text-base"></i>
                             </button>
@@ -248,7 +250,7 @@
     </div>
 
     {{-- Assign Modal --}}
-    @if($showAssignModal)
+    @if($canEdit && $showAssignModal)
         <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" wire:click.self="$set('showAssignModal', false)">
             <div class="w-full max-w-md rounded-xl border border-gray-200 bg-white p-6 shadow-xl">
                 <div class="mb-4 flex items-center justify-between">

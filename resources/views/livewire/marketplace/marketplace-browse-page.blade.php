@@ -24,10 +24,12 @@
                         <p class="mt-1 flex-1 text-xs text-gray-500 line-clamp-2">{{ $bundle->description }}</p>
                         <div class="mt-3 flex items-center justify-between">
                             <span class="text-[11px] text-gray-400">{{ number_format($bundle->install_count) }} installs</span>
+                            @if($canEdit)
                             <button wire:click="install('{{ $bundle->id }}')"
                                 class="rounded-lg bg-primary-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-primary-700 transition">
                                 Install
                             </button>
+                            @endif
                         </div>
                     </div>
                 @endforeach
@@ -252,12 +254,14 @@
                     </div>
 
                     @auth
+                        @if($canEdit)
                         <button wire:click="install('{{ $listing->id }}')"
                             wire:loading.attr="disabled"
                             class="rounded-lg bg-primary-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-primary-700 disabled:opacity-50">
                             <span wire:loading.remove wire:target="install('{{ $listing->id }}')">Install</span>
                             <span wire:loading wire:target="install('{{ $listing->id }}')">Installing...</span>
                         </button>
+                        @endif
                     @endauth
                 </div>
 

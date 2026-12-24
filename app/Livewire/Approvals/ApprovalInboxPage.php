@@ -95,6 +95,8 @@ class ApprovalInboxPage extends Component
 
     public function confirmReject(): void
     {
+        Gate::authorize('edit-content');
+
         if (! $this->rejectingId) {
             return;
         }
@@ -227,6 +229,8 @@ class ApprovalInboxPage extends Component
 
     public function confirmProposalReject(): void
     {
+        Gate::authorize('edit-content');
+
         if (! $this->rejectingProposalId) {
             return;
         }

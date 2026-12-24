@@ -20,6 +20,7 @@
             <p class="mt-1 text-xs text-red-600">{{ $message }}</p>
         @enderror
 
+        @if($canEdit)
         <button
             wire:click="structureWithAi"
             wire:loading.attr="disabled"
@@ -30,6 +31,7 @@
             </span>
             <span wire:loading wire:target="structureWithAi">Structuring…</span>
         </button>
+        @endif
     </div>
 
     {{-- Step 2: Structured fields (shown after AI or directly editable) --}}
@@ -84,6 +86,7 @@
             </div>
         @endif
 
+        @if($canEdit)
         <div class="flex justify-end pt-2">
             <button
                 wire:click="submit"
@@ -93,6 +96,7 @@
                 <span wire:loading wire:target="submit">Creating…</span>
             </button>
         </div>
+        @endif
     </div>
 
 </div>

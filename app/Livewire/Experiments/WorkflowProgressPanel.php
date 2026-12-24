@@ -6,6 +6,7 @@ use App\Domain\Experiment\Actions\RetryFromStepAction;
 use App\Domain\Experiment\Models\Experiment;
 use App\Domain\Experiment\Models\PlaybookStep;
 use App\Domain\Experiment\Services\StepOutputBroadcaster;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use Livewire\Attributes\On;
 use Livewire\Component;
@@ -74,6 +75,8 @@ class WorkflowProgressPanel extends Component
      */
     public function retryStep(string $stepId): void
     {
+        Gate::authorize('edit-content');
+
         // Re-verify ownership: $experimentId is bound at mount but a hostile
         // client could try to swap properties on subsequent updates.
         $experiment = Experiment::query()->find($this->experimentId);
@@ -100,6 +103,7 @@ class WorkflowProgressPanel extends Component
 
     public function render()
     {
+        $canEdit = Gate::allows('edit-content');
         $experiment = Experiment::query()->find($this->experimentId);
         $graph = $experiment?->constraints['workflow_graph'] ?? null;
 
@@ -113,6 +117,7 @@ class WorkflowProgressPanel extends Component
                 'failed' => 0,
                 'skipped' => 0,
                 'workflowId' => null,
+                'canEdit' => $canEdit,
             ]);
         }
 
@@ -157,6 +162,7 @@ class WorkflowProgressPanel extends Component
             'failed' => $failed,
             'skipped' => $skipped,
             'workflowId' => $graph['workflow_id'] ?? null,
+            'canEdit' => $canEdit,
         ]);
     }
 }
