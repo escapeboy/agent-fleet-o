@@ -6,6 +6,7 @@ use App\Domain\Experiment\Actions\RetryFromStepAction;
 use App\Domain\Experiment\Models\Experiment;
 use App\Domain\Experiment\Models\PlaybookStep;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use Livewire\Component;
 
@@ -25,6 +26,8 @@ class ExperimentTasksPanel extends Component
      */
     public function retryStep(string $stepId): void
     {
+        Gate::authorize('edit-content');
+
         $step = PlaybookStep::find($stepId);
         if (! $step || $step->experiment_id !== $this->experiment->id) {
             return;
@@ -45,12 +48,13 @@ class ExperimentTasksPanel extends Component
     public function render()
     {
         $isWorkflow = $this->experiment->hasWorkflow();
+        $canEdit = Gate::allows('edit-content');
 
         if ($isWorkflow) {
-            return $this->renderWorkflowTasks();
+            return $this->renderWorkflowTasks()->with('canEdit', $canEdit);
         }
 
-        return $this->renderBuildTasks();
+        return $this->renderBuildTasks()->with('canEdit', $canEdit);
     }
 
     private function renderWorkflowTasks()

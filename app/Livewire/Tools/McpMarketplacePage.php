@@ -5,6 +5,7 @@ namespace App\Livewire\Tools;
 use App\Domain\Tool\Actions\CreateToolAction;
 use App\Domain\Tool\Enums\ToolType;
 use App\Domain\Tool\Services\McpRegistryClient;
+use Illuminate\Support\Facades\Gate;
 use Livewire\Component;
 
 class McpMarketplacePage extends Component
@@ -73,6 +74,8 @@ class McpMarketplacePage extends Component
 
     public function install(): void
     {
+        Gate::authorize('edit-content');
+
         $rules = [
             'installName' => 'required|string|min:2|max:255',
         ];
@@ -170,6 +173,7 @@ class McpMarketplacePage extends Component
             'servers' => $result['servers'],
             'pagination' => $result['pagination'],
             'error' => $result['error'],
+            'canEdit' => Gate::allows('edit-content'),
         ])->layout('layouts.app', ['header' => 'MCP Marketplace']);
     }
 }

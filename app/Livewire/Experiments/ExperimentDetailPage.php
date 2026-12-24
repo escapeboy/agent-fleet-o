@@ -104,6 +104,8 @@ class ExperimentDetailPage extends Component
 
     public function startExperiment(): void
     {
+        Gate::authorize('edit-content');
+
         if ($this->experiment->status !== ExperimentStatus::Draft) {
             return;
         }
@@ -172,6 +174,8 @@ class ExperimentDetailPage extends Component
 
     public function submitSteering(): void
     {
+        Gate::authorize('edit-content');
+
         $this->validate([
             'steeringMessage' => 'required|string|min:1|max:2000',
         ], [], ['steeringMessage' => 'steering message']);
@@ -194,6 +198,8 @@ class ExperimentDetailPage extends Component
 
     public function retryExperiment(): void
     {
+        Gate::authorize('edit-content');
+
         $action = app(RetryExperimentAction::class);
         $action->execute($this->experiment, auth()->id());
         $this->experiment = $this->experiment->fresh();
@@ -202,6 +208,8 @@ class ExperimentDetailPage extends Component
 
     public function killExperiment(): void
     {
+        Gate::authorize('edit-content');
+
         try {
             $action = app(KillExperimentAction::class);
             $action->execute($this->experiment, auth()->id(), 'Killed from admin panel');
@@ -240,6 +248,8 @@ class ExperimentDetailPage extends Component
 
     public function generateShareToken(): void
     {
+        Gate::authorize('edit-content');
+
         $this->experiment->generateShareToken();
         $this->experiment = $this->experiment->fresh();
         $this->updateShareConfig();
@@ -247,6 +257,8 @@ class ExperimentDetailPage extends Component
 
     public function updateShareConfig(): void
     {
+        Gate::authorize('edit-content');
+
         $this->experiment->update([
             'share_config' => [
                 'show_costs' => $this->shareShowCosts,
@@ -273,6 +285,8 @@ class ExperimentDetailPage extends Component
 
     public function analyzeSuggestions(): void
     {
+        Gate::authorize('edit-content');
+
         $this->loadingSuggestions = true;
         $this->workflowSuggestions = [];
 
@@ -291,6 +305,8 @@ class ExperimentDetailPage extends Component
 
     public function createProposalFromSuggestion(int $index): void
     {
+        Gate::authorize('edit-content');
+
         $suggestion = $this->workflowSuggestions[$index] ?? null;
 
         if (! $suggestion) {

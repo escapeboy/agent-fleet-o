@@ -23,6 +23,8 @@ class EvolutionProposalPanel extends Component
 
     public function analyze(): void
     {
+        Gate::authorize('edit-content');
+
         $this->error = null;
         $this->success = null;
 
@@ -59,6 +61,8 @@ class EvolutionProposalPanel extends Component
 
     public function apply(string $proposalId): void
     {
+        Gate::authorize('edit-content');
+
         $this->error = null;
 
         try {

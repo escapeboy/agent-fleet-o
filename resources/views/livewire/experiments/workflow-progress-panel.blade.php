@@ -210,7 +210,7 @@
                                     </div>
                                 @endif
 
-                                @if($node['step_status'] === 'failed' && $node['step_id'])
+                                @if($canEdit && $node['step_status'] === 'failed' && $node['step_id'])
                                     <button wire:click="retryStep('{{ $node['step_id'] }}')"
                                         wire:confirm="Retry from this step? This will reset this step and all subsequent steps."
                                         class="mb-2 inline-flex items-center gap-1 rounded bg-blue-50 px-2 py-1 text-xs font-medium text-blue-700 hover:bg-blue-100 transition">

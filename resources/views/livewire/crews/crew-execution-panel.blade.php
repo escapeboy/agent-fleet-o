@@ -55,6 +55,7 @@
             </div>
 
             <div class="flex items-center gap-2">
+                @if($canEdit)
                 @if($execution->status->value === 'paused')
                     <button wire:click="resumeExecution"
                         class="rounded bg-green-100 px-3 py-1 text-xs font-medium text-green-700 hover:bg-green-200">
@@ -79,6 +80,7 @@
                         class="rounded bg-red-100 px-3 py-1 text-xs font-medium text-red-700 hover:bg-red-200">
                         Terminate
                     </button>
+                @endif
                 @endif
             </div>
         </div>

@@ -43,7 +43,7 @@
                     <span class="rounded-lg border border-green-300 bg-green-50 px-4 py-1.5 text-sm font-medium text-green-700">
                         Installed
                     </span>
-                @else
+                @elseif($canEdit)
                     <button wire:click="install"
                         wire:loading.attr="disabled"
                         class="rounded-lg bg-primary-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-primary-700 disabled:opacity-50">
@@ -649,6 +649,7 @@
         <div class="space-y-6">
             {{-- Write Review --}}
             @auth
+                @if($canEdit)
                 <div class="rounded-xl border border-gray-200 bg-white p-4">
                     <h3 class="mb-3 text-sm font-semibold text-gray-700">Write a Review</h3>
                     <div class="mb-3 flex items-center gap-1">
@@ -665,6 +666,7 @@
                         Submit Review
                     </button>
                 </div>
+                @endif
             @endauth
 
             {{-- Review List --}}

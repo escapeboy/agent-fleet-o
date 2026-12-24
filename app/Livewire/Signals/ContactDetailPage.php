@@ -5,6 +5,7 @@ namespace App\Livewire\Signals;
 use App\Domain\Shared\Models\ContactIdentity;
 use App\Domain\Shared\Services\ContactResolver;
 use App\Domain\Signal\Models\Signal;
+use Illuminate\Support\Facades\Gate;
 use Livewire\Component;
 
 class ContactDetailPage extends Component
@@ -24,6 +25,8 @@ class ContactDetailPage extends Component
 
     public function merge(): void
     {
+        Gate::authorize('edit-content');
+
         $this->validate(['mergeTargetId' => 'required|uuid']);
 
         $source = ContactIdentity::findOrFail($this->mergeTargetId);
@@ -37,6 +40,8 @@ class ContactDetailPage extends Component
 
     public function unlinkChannel(string $channelId): void
     {
+        Gate::authorize('edit-content');
+
         $channel = $this->contact->channels()->findOrFail($channelId);
         $channel->delete();
 
@@ -56,6 +61,7 @@ class ContactDetailPage extends Component
 
         return view('livewire.signals.contact-detail-page', [
             'signals' => $signals,
+            'canEdit' => Gate::allows('edit-content'),
         ])->layout('layouts.app', ['header' => 'Contact: '.($this->contact->display_name ?? $this->contact->id)]);
     }
 }

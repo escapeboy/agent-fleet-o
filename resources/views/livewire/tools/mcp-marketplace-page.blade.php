@@ -67,10 +67,12 @@
 
                     <p class="mb-4 flex-1 text-xs leading-relaxed text-gray-500 line-clamp-2">{{ $server['description'] }}</p>
 
+                    @if($canEdit)
                     <button wire:click="openInstall('{{ $server['id'] }}')"
                         class="w-full rounded-lg border border-primary-200 bg-primary-50 px-3 py-1.5 text-xs font-medium text-primary-700 transition hover:bg-primary-100">
                         Install
                     </button>
+                    @endif
                 </div>
             @endforeach
         </div>
@@ -94,7 +96,7 @@
     @endif
 
     {{-- Install Modal --}}
-    @if($showInstallModal && $selectedServer)
+    @if($canEdit && $showInstallModal && $selectedServer)
         <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50" wire:click.self="closeInstall">
             <div class="mx-4 w-full max-w-lg rounded-xl bg-white p-6 shadow-xl">
                 <div class="mb-4 flex items-center justify-between">

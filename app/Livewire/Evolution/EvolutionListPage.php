@@ -58,6 +58,8 @@ class EvolutionListPage extends Component
 
     public function apply(string $proposalId): void
     {
+        Gate::authorize('edit-content');
+
         $this->error = null;
 
         try {
