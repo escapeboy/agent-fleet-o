@@ -9,6 +9,9 @@ use Carbon\CarbonInterface;
 
 class TerminateCrewExecutionAction
 {
+    /** duration_ms is a 32-bit integer column; PostgreSQL rejects larger values (about 24.8 days). */
+    private const MAX_DURATION_MS = 2_147_483_647;
+
     /**
      * Terminate a planning/executing/paused crew run. This is final: calls already in
      * flight finish and are charged, but no new work starts for a terminated run.
@@ -31,7 +34,7 @@ class TerminateCrewExecutionAction
                 'error_message' => 'Terminated by user.',
                 'completed_at' => now(),
                 'duration_ms' => $startedAt instanceof CarbonInterface
-                    ? (int) $startedAt->diffInMilliseconds(now())
+                    ? min((int) $startedAt->diffInMilliseconds(now()), self::MAX_DURATION_MS)
                     : null,
             ]);
 

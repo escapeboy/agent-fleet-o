@@ -479,7 +479,16 @@ class CrewOrchestrator
         $externalTasks = collect($taskExecutions)->filter(fn (CrewTaskExecution $t) => $t->isExternal());
 
         foreach ($externalTasks as $task) {
+            if ($execution->wasTerminated()) {
+                return;
+            }
+
             app(CrewExternalMemberDispatcher::class)->dispatch($task, $execution);
+        }
+
+        // External calls are synchronous: the run may have been terminated during the last one.
+        if ($execution->wasTerminated()) {
+            return;
         }
 
         $jobs = $internalTasks->map(fn (CrewTaskExecution $task) => new ExecuteCrewTaskJob(
@@ -1027,7 +1036,14 @@ class CrewOrchestrator
         try {
             return retry(
                 self::FINAL_QA_ATTEMPTS,
-                fn () => $this->validateTaskOutput->execute($virtualTask, $execution),
+                function () use ($virtualTask, $execution) {
+                    // Terminated during a failed attempt or its backoff: start no new QA call.
+                    if ($execution->wasTerminated()) {
+                        throw new CrewExecutionCancelledException("Crew execution {$execution->id} was terminated.");
+                    }
+
+                    return $this->validateTaskOutput->execute($virtualTask, $execution);
+                },
                 self::FINAL_QA_BACKOFF_MS,
             );
         } catch (\Throwable $e) {

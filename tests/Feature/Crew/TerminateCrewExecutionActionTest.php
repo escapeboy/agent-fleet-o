@@ -64,6 +64,17 @@ class TerminateCrewExecutionActionTest extends TestCase
         $this->assertNull($result->getAttribute('duration_ms'));
     }
 
+    public function test_duration_of_an_old_run_is_capped_to_the_integer_column(): void
+    {
+        $execution = $this->makeExecution(CrewExecutionStatus::Paused, started: true);
+        $execution->update(['started_at' => now()->subDays(60)]);
+
+        $result = app(TerminateCrewExecutionAction::class)->execute($execution);
+
+        $this->assertSame(CrewExecutionStatus::Terminated, $result->getAttribute('status'));
+        $this->assertSame(2_147_483_647, $result->getAttribute('duration_ms'));
+    }
+
     /** @return array<string, array{CrewExecutionStatus}> */
     public static function ended(): array
     {

@@ -4,6 +4,8 @@ namespace Tests\Feature\Domain\Crew;
 
 use App\Domain\Agent\Actions\ExecuteAgentAction;
 use App\Domain\Agent\Models\Agent;
+use App\Domain\AgentChatProtocol\Enums\ExternalAgentStatus;
+use App\Domain\AgentChatProtocol\Models\ExternalAgent;
 use App\Domain\Crew\Actions\DecomposeGoalAction;
 use App\Domain\Crew\Actions\SynthesizeResultAction;
 use App\Domain\Crew\Actions\ValidateTaskOutputAction;
@@ -21,6 +23,8 @@ use App\Domain\Crew\Models\CrewExecution;
 use App\Domain\Crew\Models\CrewMember;
 use App\Domain\Crew\Models\CrewTaskExecution;
 use App\Domain\Crew\Services\CrewChatRoomOrchestrator;
+use App\Domain\Crew\Services\CrewExecutionScope;
+use App\Domain\Crew\Services\CrewExternalMemberDispatcher;
 use App\Domain\Crew\Services\CrewOrchestrator;
 use App\Domain\Shared\Models\Team;
 use App\Infrastructure\AI\Contracts\AiGatewayInterface;
@@ -30,6 +34,7 @@ use App\Infrastructure\AI\Services\ProviderResolver;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Sleep;
 use Mockery\MockInterface;
 use Tests\TestCase;
 
@@ -220,6 +225,99 @@ class CrewTerminateStopsWorkTest extends TestCase
         app(CrewOrchestrator::class)->synthesizeAndComplete($execution);
 
         $this->assertSame(CrewExecutionStatus::Terminated, $execution->fresh()?->status);
+    }
+
+    public function test_failed_final_qa_is_not_retried_after_terminate(): void
+    {
+        Sleep::fake();
+        $execution = $this->makeExecution(CrewExecutionStatus::Executing);
+        $this->mock(SynthesizeResultAction::class, function (MockInterface $m) {
+            $m->shouldReceive('execute')->once()->andReturn(['result' => ['response' => 'all'], 'cost' => 5]);
+        });
+        $this->mock(ValidateTaskOutputAction::class, function (MockInterface $m) use ($execution) {
+            $m->shouldReceive('execute')->once()->andReturnUsing(function () use ($execution) {
+                $this->terminate($execution);
+
+                throw new \RuntimeException('qa down');
+            });
+        });
+
+        app(CrewOrchestrator::class)->synthesizeAndComplete($execution);
+
+        $this->assertSame(CrewExecutionStatus::Terminated, $execution->fresh()?->status);
+    }
+
+    public function test_fanout_stops_calling_members_after_terminate(): void
+    {
+        foreach (['one', 'two'] as $i => $name) {
+            $external = ExternalAgent::create([
+                'team_id' => $this->team->id,
+                'name' => "Remote {$name}",
+                'slug' => "remote-{$name}",
+                'endpoint_url' => "https://example.com/{$name}",
+                'status' => ExternalAgentStatus::Active,
+            ]);
+            CrewMember::create([
+                'crew_id' => $this->crew->id,
+                'agent_id' => null,
+                'external_agent_id' => $external->id,
+                'member_kind' => 'external',
+                'role' => CrewMemberRole::Worker,
+                'sort_order' => $i,
+            ]);
+        }
+        CrewMember::create([
+            'crew_id' => $this->crew->id,
+            'agent_id' => $this->agent->id,
+            'role' => CrewMemberRole::Worker,
+            'sort_order' => 2,
+            'config' => [],
+        ]);
+        $execution = $this->makeExecution(CrewExecutionStatus::Executing, CrewProcessType::Fanout);
+        $this->mock(CrewExternalMemberDispatcher::class, function (MockInterface $m) use ($execution) {
+            $m->shouldReceive('dispatch')->once()->andReturnUsing(fn () => $this->terminate($execution));
+        });
+        Bus::fake();
+
+        app(CrewOrchestrator::class)->dispatchFanout($execution, new CrewExecutionScope($execution));
+
+        Bus::assertBatchCount(0);
+        $this->assertSame(CrewExecutionStatus::Terminated, $execution->fresh()?->status);
+    }
+
+    public function test_fanout_queues_no_internal_member_when_terminated_during_the_last_external_call(): void
+    {
+        $external = ExternalAgent::create([
+            'team_id' => $this->team->id,
+            'name' => 'Remote only',
+            'slug' => 'remote-only',
+            'endpoint_url' => 'https://example.com/only',
+            'status' => ExternalAgentStatus::Active,
+        ]);
+        CrewMember::create([
+            'crew_id' => $this->crew->id,
+            'agent_id' => null,
+            'external_agent_id' => $external->id,
+            'member_kind' => 'external',
+            'role' => CrewMemberRole::Worker,
+            'sort_order' => 0,
+        ]);
+        CrewMember::create([
+            'crew_id' => $this->crew->id,
+            'agent_id' => $this->agent->id,
+            'role' => CrewMemberRole::Worker,
+            'sort_order' => 1,
+            'config' => [],
+        ]);
+        $execution = $this->makeExecution(CrewExecutionStatus::Executing, CrewProcessType::Fanout);
+        $this->mock(CrewExternalMemberDispatcher::class, function (MockInterface $m) use ($execution) {
+            $m->shouldReceive('dispatch')->once()->andReturnUsing(fn () => $this->terminate($execution));
+        });
+        Bus::fake();
+
+        app(CrewOrchestrator::class)->dispatchFanout($execution, new CrewExecutionScope($execution));
+
+        Bus::assertBatchCount(0);
     }
 
     public function test_coordinator_creates_no_task_after_terminate(): void
