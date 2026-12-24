@@ -60,6 +60,10 @@ class ValidateCrewTaskJob implements ShouldQueue
             return;
         }
 
+        if ($execution->wasTerminated()) {
+            return;
+        }
+
         try {
             $crew = $execution->crew;
             $parallelValidation = (bool) ($crew?->settings['parallel_validation'] ?? false);

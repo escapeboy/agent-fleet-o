@@ -93,6 +93,10 @@ class ExecuteCrewTaskJob implements ShouldQueue
             return;
         }
 
+        if ($execution->wasTerminated()) {
+            return;
+        }
+
         // Paused: put the task back to Pending without calling the agent; resume dispatches it again.
         if ($execution->getAttribute('status') === CrewExecutionStatus::Paused) {
             if (in_array($taskStatus, [CrewTaskStatus::Assigned, CrewTaskStatus::Pending], true)) {
@@ -236,6 +240,11 @@ class ExecuteCrewTaskJob implements ShouldQueue
 
             // Track cost on crew execution
             $execution->increment('total_cost_credits', $result['execution']->cost_credits ?? 0);
+
+            // Terminated while the agent was running: keep output and cost, start no QA.
+            if ($execution->wasTerminated()) {
+                return;
+            }
 
             // Dispatch QA validation
             ValidateCrewTaskJob::dispatch(

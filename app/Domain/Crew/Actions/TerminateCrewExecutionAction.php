@@ -1,0 +1,53 @@
+<?php
+
+namespace App\Domain\Crew\Actions;
+
+use App\Domain\Crew\Enums\CrewExecutionStatus;
+use App\Domain\Crew\Exceptions\InvalidCrewExecutionStateException;
+use App\Domain\Crew\Models\CrewExecution;
+use Carbon\CarbonInterface;
+
+class TerminateCrewExecutionAction
+{
+    /**
+     * Terminate a planning/executing/paused crew run. This is final: calls already in
+     * flight finish and are charged, but no new work starts for a terminated run.
+     *
+     * @throws InvalidCrewExecutionStateException
+     */
+    public function execute(CrewExecution $execution): CrewExecution
+    {
+        $startedAt = $execution->getAttribute('started_at');
+
+        $updated = CrewExecution::withoutGlobalScopes()
+            ->whereKey($execution->id)
+            ->whereIn('status', [
+                CrewExecutionStatus::Planning->value,
+                CrewExecutionStatus::Executing->value,
+                CrewExecutionStatus::Paused->value,
+            ])
+            ->update([
+                'status' => CrewExecutionStatus::Terminated->value,
+                'error_message' => 'Terminated by user.',
+                'completed_at' => now(),
+                'duration_ms' => $startedAt instanceof CarbonInterface
+                    ? (int) $startedAt->diffInMilliseconds(now())
+                    : null,
+            ]);
+
+        if ($updated === 0) {
+            $status = $execution->fresh()?->getRawOriginal('status');
+            $status = is_string($status) ? $status : 'unknown';
+
+            throw new InvalidCrewExecutionStateException(
+                "Cannot terminate execution in status '{$status}'. Only planning/executing/paused executions can be terminated.",
+            );
+        }
+
+        activity()
+            ->performedOn($execution)
+            ->log('crew.execution_terminated');
+
+        return $execution->refresh();
+    }
+}
