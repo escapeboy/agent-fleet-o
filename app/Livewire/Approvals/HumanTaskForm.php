@@ -97,6 +97,8 @@ class HumanTaskForm extends Component
 
     public function submit(): void
     {
+        Gate::authorize('edit-content');
+
         $this->validate($this->buildValidationRules());
 
         app(CompleteHumanTaskAction::class)->execute(

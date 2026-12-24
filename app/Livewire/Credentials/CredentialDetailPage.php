@@ -266,6 +266,8 @@ class CredentialDetailPage extends Component
      */
     public function rollbackToVersion(string $versionId): void
     {
+        Gate::authorize('edit-content');
+
         $version = CredentialVersion::withoutGlobalScopes()
             ->where('credential_id', $this->credential->id)
             ->findOrFail($versionId);

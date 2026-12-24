@@ -4,6 +4,7 @@ namespace App\Livewire\Signals;
 
 use App\Domain\Signal\Actions\StructureSignalWithAiAction;
 use App\Domain\Signal\Connectors\ManualSignalConnector;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\View\View;
 use Livewire\Component;
@@ -36,6 +37,8 @@ class ManualSignalForm extends Component
 
     public function structureWithAi(): void
     {
+        Gate::authorize('edit-content');
+
         $this->validate(['rawText' => 'required|min:5|max:4000']);
 
         $userId = auth()->id();
@@ -75,6 +78,8 @@ class ManualSignalForm extends Component
 
     public function submit(): void
     {
+        Gate::authorize('edit-content');
+
         $this->validate([
             'title' => 'required|min:3|max:80',
             'description' => 'required|min:5',
@@ -120,7 +125,7 @@ class ManualSignalForm extends Component
 
     public function render(): View
     {
-        return view('livewire.signals.manual-signal-form')
+        return view('livewire.signals.manual-signal-form', ['canEdit' => Gate::allows('edit-content')])
             ->layout('layouts.app', ['header' => 'New Signal']);
     }
 }

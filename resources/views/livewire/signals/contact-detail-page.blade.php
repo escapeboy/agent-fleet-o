@@ -6,10 +6,12 @@
                 <h2 class="text-xl font-semibold text-gray-900">{{ $contact->display_name ?? 'Unknown contact' }}</h2>
                 <p class="mt-0.5 font-mono text-xs text-gray-400">{{ $contact->id }}</p>
             </div>
+            @if($canEdit)
             <button wire:click="toggleMergeModal"
                 class="rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-50">
                 Merge with another contact
             </button>
+            @endif
         </div>
 
         <div class="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3">
@@ -97,11 +99,13 @@
                                 @endif
                             </div>
                         </div>
+                        @if($canEdit)
                         <button wire:click="unlinkChannel('{{ $ch->id }}')"
                             wire:confirm="Unlink this channel from the contact?"
                             class="rounded px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-50">
                             Unlink
                         </button>
+                        @endif
                     </li>
                 @endforeach
             </ul>
@@ -133,7 +137,7 @@
     </div>
 
     {{-- Merge modal --}}
-    @if($showMergeModal)
+    @if($canEdit && $showMergeModal)
         <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
             <div class="w-full max-w-md rounded-xl bg-white p-6 shadow-xl">
                 <h3 class="mb-2 text-lg font-semibold text-gray-900">Merge Contact</h3>

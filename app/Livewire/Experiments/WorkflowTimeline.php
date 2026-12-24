@@ -8,6 +8,7 @@ use App\Domain\Experiment\Models\Experiment;
 use App\Domain\Experiment\Models\PlaybookStep;
 use App\Domain\Experiment\Models\WorkflowSnapshot;
 use App\Mcp\Tools\Agent\AgentDryRunTool;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use Laravel\Mcp\Request;
 use Livewire\Component;
@@ -128,6 +129,8 @@ class WorkflowTimeline extends Component
 
     public function executeReplay(): void
     {
+        Gate::authorize('edit-content');
+
         if ($this->replayingFor === '' || $this->replayAgentId === null) {
             return;
         }
@@ -315,6 +318,7 @@ class WorkflowTimeline extends Component
 
         return view('livewire.experiments.workflow-timeline', [
             'snapshots' => $snapshots,
+            'canEdit' => Gate::allows('edit-content'),
         ]);
     }
 }

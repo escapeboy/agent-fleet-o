@@ -5,6 +5,7 @@ namespace App\Livewire\Projects;
 use App\Domain\Project\Actions\ExpandProjectGoalAction;
 use App\Domain\Project\Actions\MaterializeExpandedFeaturesAction;
 use App\Domain\Project\Models\Project;
+use Illuminate\Support\Facades\Gate;
 use Livewire\Component;
 
 class ProjectExpansionPanel extends Component
@@ -33,6 +34,8 @@ class ProjectExpansionPanel extends Component
 
     public function expand(): void
     {
+        Gate::authorize('edit-content');
+
         $this->validate([
             'goal' => 'required|string|min:10|max:2000',
         ]);
@@ -67,6 +70,8 @@ class ProjectExpansionPanel extends Component
 
     public function materialize(): void
     {
+        Gate::authorize('edit-content');
+
         if (empty($this->features)) {
             return;
         }

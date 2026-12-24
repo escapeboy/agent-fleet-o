@@ -73,6 +73,7 @@ use App\Domain\Project\Listeners\SyncProjectStatusOnRunComplete;
 use App\Domain\Search\Contracts\WebSearchProviderInterface;
 use App\Domain\Search\Providers\SearxngWebSearchProvider;
 use App\Domain\Search\Providers\SerperWebSearchProvider;
+use App\Domain\Shared\Enums\TeamRole;
 use App\Domain\Shared\Events\TeamMemberRemoved;
 use App\Domain\Shared\Listeners\BroadcastAgentExecuted;
 use App\Domain\Shared\Listeners\BroadcastExperimentTransitioned;
@@ -527,10 +528,12 @@ class AppServiceProvider extends ServiceProvider
         // Loop detection: inspect every recorded LLM turn for runaway agent loops.
         AiRun::observe(AiRunObserver::class);
 
-        // Community edition: all authenticated users have full access
-        Gate::define('manage-team', fn ($user) => true);
-        Gate::define('edit-content', fn ($user) => true);
-        Gate::define('delete-team', fn ($user) => true);
+        // Community edition: the Viewer role of the current team is read-only;
+        // every other authenticated user has full access.
+        $notViewer = fn (User $user): bool => ! $user->hasTeamRole(TeamRole::Viewer);
+        Gate::define('manage-team', $notViewer);
+        Gate::define('edit-content', $notViewer);
+        Gate::define('delete-team', $notViewer);
 
         // Per-user gate — used by Profile/Notification forms that write only to
         // auth()->user(). Always true in community edition. Cloud may override
