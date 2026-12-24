@@ -66,6 +66,36 @@ class CrewDetailBudgetStoppedRunTest extends TestCase
             ->assertDontSeeHtml('wire:click="resumeFailedExecution"');
     }
 
+    public function test_shows_the_budget_reason_instead_of_an_older_exception(): void
+    {
+        // An earlier crash leaves its exception keys in the metadata of a resumed run.
+        CrewExecution::query()->where('crew_id', $this->crew->id)->firstOrFail()->update([
+            'error_metadata' => [
+                'error_class' => 'RuntimeException',
+                'error_message' => 'Old worker crash',
+                'reason' => 'team_credits_exhausted',
+                'balance' => 0,
+            ],
+        ]);
+
+        Livewire::test(CrewDetailPage::class, ['crew' => $this->crew])
+            ->set('activeTab', 'executions')
+            ->assertSee('Stopped because the credits ran out')
+            ->assertDontSee('Old worker crash');
+    }
+
+    public function test_other_failed_runs_still_show_the_exception_badge(): void
+    {
+        CrewExecution::query()->where('crew_id', $this->crew->id)->firstOrFail()->update([
+            'error_metadata' => ['error_class' => 'RuntimeException', 'error_message' => 'Worker crash'],
+        ]);
+
+        Livewire::test(CrewDetailPage::class, ['crew' => $this->crew])
+            ->set('activeTab', 'executions')
+            ->assertSee('RuntimeException')
+            ->assertSee('Worker crash');
+    }
+
     public function test_resume_appears_on_a_fresh_load_once_credits_are_back(): void
     {
         $this->addLedgerEntry('purchase', 50, 50);

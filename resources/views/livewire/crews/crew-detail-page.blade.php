@@ -322,7 +322,9 @@
                         @endif
 
                         @if(! $showPanel)
-                            @if(data_get($execution->error_metadata, 'error_class') || data_get($execution->error_metadata, 'error_message'))
+                            {{-- A budget-stopped run can still carry the exception of an earlier, resumed failure. --}}
+                            @if(! $execution->stoppedByBudgetBlock()
+                                && (data_get($execution->error_metadata, 'error_class') || data_get($execution->error_metadata, 'error_message')))
                                 <div class="mt-3">
                                     <x-error-badge :metadata="$execution->error_metadata" />
                                 </div>
