@@ -82,7 +82,7 @@ class WebsiteSupportChatbotUseCasePageTest extends TestCase
     {
         $html = $this->html();
 
-        $this->assertStringContainsString('href="'.route('register').'"', $html);
+        $this->assertStringContainsString('href="'.route('register', ['template' => 'support-reply-drafter']).'"', $html);
         $this->assertStringContainsString('href="https://github.com/escapeboy/agent-fleet-o"', $html);
         $this->assertStringContainsString('href="'.route('docs.show', 'chatbots').'"', $html);
         $this->assertStringContainsString('Read the setup guide', $html);

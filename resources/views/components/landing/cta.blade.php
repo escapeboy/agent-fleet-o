@@ -3,6 +3,7 @@
     'subtext'       => 'Free and open source. AGPL-3.0 licensed. No cloud subscription required.',
     'ctaLabel'      => 'Get Started Free',
     'ctaHref'       => null,
+    'ctaAnalyticsLabel' => null,
     'secondaryLabel' => 'View on GitHub',
     'secondaryHref'  => 'https://github.com/escapeboy/agent-fleet-o',
 ])
@@ -18,6 +19,7 @@
         </p>
         <div class="mt-10 flex items-center justify-center gap-x-6">
             <a href="{{ $ctaHref ?? (Route::has('register') ? route('register') : url('/')) }}"
+               @if($ctaAnalyticsLabel) data-analytics-event="cta_click" data-analytics-label="{{ $ctaAnalyticsLabel }}" @endif
                class="rounded-lg bg-white px-6 py-3 text-sm font-semibold text-primary-600 shadow-sm transition hover:bg-primary-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
                 {{ $ctaLabel }}
             </a>
