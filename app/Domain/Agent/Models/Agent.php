@@ -66,6 +66,9 @@ class Agent extends Model
 {
     use BelongsToTeam, HasFactory, HasPluginMeta, HasUuids, SoftDeletes;
 
+    /** Days after deletion during which an agent can still be restored. */
+    public const RESTORE_WINDOW_DAYS = 30;
+
     /**
      * Text fields to be scanned for accidentally embedded secrets.
      *
@@ -285,6 +288,18 @@ class Agent extends Model
                         });
                 });
         });
+    }
+
+    /**
+     * Scope to deleted agents that are still inside the restore window.
+     *
+     * @param  Builder<Agent>  $query
+     * @return Builder<Agent>
+     */
+    public function scopeRestorable(Builder $query): Builder
+    {
+        return $query->onlyTrashed()
+            ->where($this->qualifyColumn('deleted_at'), '>=', now()->subDays(self::RESTORE_WINDOW_DAYS));
     }
 
     public function scopeNotChatbotAgent($query)
