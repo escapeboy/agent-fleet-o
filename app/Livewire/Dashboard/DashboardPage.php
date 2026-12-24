@@ -11,6 +11,7 @@ use App\Domain\Approval\Models\ApprovalRequest;
 use App\Domain\Bridge\Models\BridgeConnection;
 use App\Domain\Budget\Models\CreditLedger;
 use App\Domain\Budget\Services\SpendForecaster;
+use App\Domain\Budget\Services\TeamSpendLimit;
 use App\Domain\Chatbot\Models\Chatbot;
 use App\Domain\Chatbot\Models\ChatbotMessage;
 use App\Domain\Chatbot\Models\ChatbotSession;
@@ -179,6 +180,11 @@ class DashboardPage extends Component
         $team = auth()->user()->currentTeam;
         $chatbotEnabled = (bool) ($team->settings['chatbot_enabled'] ?? false);
 
+        // Display only — enforcement reads live spend. Plain array, so it caches safely.
+        $teamSpendUsage = $team
+            ? Cache::remember("dashboard.team_spend:{$teamId}", 30, fn () => app(TeamSpendLimit::class)->usage($team))
+            : [];
+
         $chatbotKpis = null;
         if ($chatbotEnabled) {
             $chatbotKpis = Cache::remember("dashboard.chatbot_kpis:{$teamId}", 60, function () {
@@ -230,6 +236,7 @@ class DashboardPage extends Component
             'persona' => $this->persona,
             'ctoKpis' => $ctoKpis,
             'nextSteps' => $nextSteps,
+            'teamSpendUsage' => $teamSpendUsage,
         ]))->layout('layouts.app', ['header' => 'Dashboard']);
     }
 
