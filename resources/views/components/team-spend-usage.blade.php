@@ -27,6 +27,8 @@
                     <p class="mt-1 text-xs text-gray-500">Resets {{ \Illuminate\Support\Carbon::parse($row['resets_at'])->utc()->format('j M Y, H:i') }} UTC</p>
                     @if ($row['state'] === 'reached')
                         <p class="mt-1 text-xs font-medium text-red-600">Limit reached. AI calls are paused until the reset or until the limit is raised.</p>
+                    @elseif ($row['state'] === 'warning')
+                        <p class="mt-1 text-xs font-medium text-amber-700">Close to the limit. AI calls that could go over it are blocked.</p>
                     @endif
                 </div>
             @endforeach

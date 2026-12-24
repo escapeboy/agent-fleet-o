@@ -91,7 +91,7 @@
     @if (! empty($teamSpendUsage))
         <div class="mb-4 rounded-xl border border-gray-200 bg-white p-5">
             <h2 class="mb-3 text-sm font-semibold text-gray-700">Team spend limit</h2>
-            <x-team-spend-usage :usage="$teamSpendUsage" :raise-url="route('team.settings').'#team-spend-limit'" />
+            <x-team-spend-usage :usage="$teamSpendUsage" :raise-url="auth()->user()->can('manage-team', auth()->user()->currentTeam) ? route('team.settings').'#team-spend-limit' : null" />
         </div>
     @endif
 

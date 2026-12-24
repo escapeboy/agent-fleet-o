@@ -10,6 +10,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Gate;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -92,5 +93,25 @@ class DashboardTeamSpendUsageTest extends TestCase
             ->assertSee('150%')
             ->assertSee('Limit reached. AI calls are paused until the reset or until the limit is raised.')
             ->assertSeeHtml('width: 100%');
+    }
+
+    public function test_card_says_calls_can_be_blocked_close_to_the_limit(): void
+    {
+        $this->loggedInTeam(['spend_cap_daily_credits' => 100], 95);
+
+        Livewire::test(DashboardPage::class)
+            ->assertSee('95%')
+            ->assertSee('Close to the limit. AI calls that could go over it are blocked.')
+            ->assertDontSee('Limit reached.');
+    }
+
+    public function test_raise_link_is_hidden_from_users_who_cannot_manage_the_team(): void
+    {
+        $this->loggedInTeam(['spend_cap_daily_credits' => 100], 50);
+        Gate::define('manage-team', fn (User $user): bool => false);
+
+        Livewire::test(DashboardPage::class)
+            ->assertSee('50 of 100 credits')
+            ->assertDontSee('Raise limit');
     }
 }
