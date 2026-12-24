@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Crew;
 
 use App\Domain\Agent\Models\Agent;
+use App\Domain\Budget\Models\CreditLedger;
 use App\Domain\Crew\Actions\ResumeFailedCrewExecutionAction;
 use App\Domain\Crew\Enums\CrewExecutionStatus;
 use App\Domain\Crew\Enums\CrewProcessType;
@@ -15,6 +16,7 @@ use App\Domain\Crew\Jobs\ValidateCrewTaskJob;
 use App\Domain\Crew\Models\Crew;
 use App\Domain\Crew\Models\CrewExecution;
 use App\Domain\Crew\Models\CrewTaskExecution;
+use App\Domain\Experiment\Models\Experiment;
 use App\Domain\Shared\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -236,6 +238,106 @@ class ResumeFailedCrewExecutionActionTest extends TestCase
             $this->assertSame(CrewTaskStatus::Failed, $this->reload($failed)->status);
             Bus::assertNothingDispatched();
         }
+    }
+
+    public function test_budget_stopped_run_resumes_only_after_credits_are_added(): void
+    {
+        $this->addLedgerEntry('purchase', 10, 10);
+        $this->addLedgerEntry('deduction', 10, 0);
+        $execution = $this->makeExecution(CrewExecutionStatus::Failed, [
+            'error_message' => 'Out of credits',
+            'error_metadata' => ['reason' => 'team_credits_exhausted', 'balance' => 0],
+        ]);
+        $failed = $this->makeTask($execution, CrewTaskStatus::Assigned, 0);
+        Bus::fake();
+
+        $this->assertResumeRefused($execution, $failed, CrewTaskStatus::Assigned);
+
+        $this->addLedgerEntry('purchase', 50, 50);
+        $this->assertTrue(ResumeFailedCrewExecutionAction::canResume($execution));
+        app(ResumeFailedCrewExecutionAction::class)->execute($execution);
+
+        $fresh = $execution->fresh();
+        $this->assertNotNull($fresh);
+        $this->assertSame(CrewExecutionStatus::Executing, $fresh->status);
+        $metadata = $fresh->getAttribute('error_metadata');
+        $this->assertIsArray($metadata);
+        $this->assertArrayNotHasKey('reason', $metadata);
+        $this->assertArrayNotHasKey('balance', $metadata);
+        $this->assertSame('team_credits_exhausted', data_get($metadata, 'resumed_after_failure.previous_reason'));
+        $this->assertSame(CrewTaskStatus::Pending, $this->reload($failed)->status);
+    }
+
+    public function test_run_stopped_by_experiment_cap_resumes_after_the_cap_is_raised(): void
+    {
+        $experiment = Experiment::factory()->create([
+            'team_id' => $this->team->id,
+            'budget_cap_credits' => 50,
+            'budget_spent_credits' => 50,
+        ]);
+        $execution = $this->makeExecution(CrewExecutionStatus::Failed, [
+            'experiment_id' => $experiment->id,
+            'error_metadata' => ['reason' => 'experiment_budget_exceeded', 'spent' => 50, 'cap' => 50],
+        ]);
+        $task = $this->makeTask($execution, CrewTaskStatus::Failed, 0);
+        Bus::fake();
+
+        $this->assertResumeRefused($execution, $task, CrewTaskStatus::Failed);
+
+        $experiment->update(['budget_cap_credits' => 500]);
+        app(ResumeFailedCrewExecutionAction::class)->execute($execution);
+
+        $metadata = $execution->fresh()?->getAttribute('error_metadata');
+        $this->assertIsArray($metadata);
+        $this->assertArrayNotHasKey('spent', $metadata);
+        $this->assertArrayNotHasKey('cap', $metadata);
+        $this->assertSame('experiment_budget_exceeded', data_get($metadata, 'resumed_after_failure.previous_reason'));
+    }
+
+    public function test_run_that_failed_during_planning_resumes_after_top_up(): void
+    {
+        $this->addLedgerEntry('purchase', 10, 10);
+        $this->addLedgerEntry('deduction', 10, 0);
+        $execution = $this->makeExecution(CrewExecutionStatus::Failed, [
+            'error_metadata' => ['reason' => 'team_credits_exhausted', 'balance' => 0],
+        ]);
+        $this->addLedgerEntry('purchase', 50, 50);
+        Bus::fake();
+
+        app(ResumeFailedCrewExecutionAction::class)->execute($execution);
+
+        Bus::assertDispatched(
+            ExecuteCrewJob::class,
+            fn (ExecuteCrewJob $job) => $job->crewExecutionId === $execution->id && $job->resume === true,
+        );
+    }
+
+    private function assertResumeRefused(CrewExecution $execution, CrewTaskExecution $task, CrewTaskStatus $expected): void
+    {
+        $this->assertFalse(ResumeFailedCrewExecutionAction::canResume($execution));
+
+        try {
+            app(ResumeFailedCrewExecutionAction::class)->execute($execution);
+            $this->fail('Expected InvalidCrewExecutionStateException');
+        } catch (InvalidCrewExecutionStateException $e) {
+            $this->assertStringContainsString('before resuming', $e->getMessage());
+        }
+
+        $this->assertSame(CrewExecutionStatus::Failed, $execution->fresh()?->status);
+        $this->assertSame($expected, $this->reload($task)->status);
+        Bus::assertNothingDispatched();
+    }
+
+    private function addLedgerEntry(string $type, int $amount, int $balanceAfter): void
+    {
+        CreditLedger::create([
+            'team_id' => $this->team->id,
+            'user_id' => $this->team->owner_id,
+            'type' => $type,
+            'amount' => $amount,
+            'balance_after' => $balanceAfter,
+            'description' => $type,
+        ]);
     }
 
     /** @param  array<string, mixed>  $attributes */

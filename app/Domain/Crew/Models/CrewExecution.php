@@ -2,6 +2,8 @@
 
 namespace App\Domain\Crew\Models;
 
+use App\Domain\Budget\Models\CreditLedger;
+use App\Domain\Crew\Enums\CrewBudgetBlockReason;
 use App\Domain\Crew\Enums\CrewExecutionStatus;
 use App\Domain\Crew\Enums\CrewExecutionTrustMode;
 use App\Domain\Experiment\Models\Experiment;
@@ -71,6 +73,39 @@ class CrewExecution extends Model
         $cap = (int) $this->getAttribute('max_credits_per_run');
 
         return $cap > 0 && (int) $this->getAttribute('total_cost_credits') >= $cap;
+    }
+
+    /**
+     * The budget problem that currently blocks this run's jobs, if any: the linked
+     * experiment's spent cap first, then the team's credits.
+     */
+    public function budgetBlockReason(): ?CrewBudgetBlockReason
+    {
+        $experimentId = $this->getAttribute('experiment_id');
+        $experiment = $experimentId
+            ? Experiment::withoutGlobalScopes()->whereKey($experimentId)->first()
+            : null;
+
+        if ($experiment?->budgetCapReached()) {
+            return CrewBudgetBlockReason::ExperimentBudgetExceeded;
+        }
+
+        if (CreditLedger::teamCreditsExhausted((string) $this->getAttribute('team_id'))) {
+            return CrewBudgetBlockReason::TeamCreditsExhausted;
+        }
+
+        return null;
+    }
+
+    /** True when the run failed because the budget check stopped it. */
+    public function stoppedByBudgetBlock(): bool
+    {
+        $metadata = $this->getAttribute('error_metadata');
+        $reason = is_array($metadata) ? ($metadata['reason'] ?? null) : null;
+
+        return $this->getAttribute('status') === CrewExecutionStatus::Failed
+            && is_string($reason)
+            && CrewBudgetBlockReason::tryFrom($reason) !== null;
     }
 
     /**

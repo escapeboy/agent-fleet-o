@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Livewire\Crews;
 
 use App\Domain\Agent\Models\Agent;
+use App\Domain\Budget\Models\CreditLedger;
 use App\Domain\Crew\Enums\CrewExecutionStatus;
 use App\Domain\Crew\Enums\CrewProcessType;
 use App\Domain\Crew\Jobs\ExecuteCrewJob;
@@ -93,6 +94,41 @@ class CrewExecutionPanelResumeFailedTest extends TestCase
             CrewExecution::withoutGlobalScopes()->find($execution->id)?->status,
         );
         Bus::assertNothingDispatched();
+    }
+
+    public function test_failed_run_shows_its_error_message(): void
+    {
+        $execution = $this->makeExecution(CrewExecutionStatus::Failed, CrewProcessType::Sequential);
+
+        Livewire::test(CrewExecutionPanel::class, ['executionId' => $execution->id])
+            ->assertSee('Worker crashed');
+    }
+
+    public function test_resume_is_hidden_while_credits_are_empty_and_shown_after_top_up(): void
+    {
+        $execution = $this->makeExecution(CrewExecutionStatus::Failed, CrewProcessType::Sequential);
+        $this->addLedgerEntry('purchase', 10, 10);
+        $this->addLedgerEntry('deduction', 10, 0);
+
+        Livewire::test(CrewExecutionPanel::class, ['executionId' => $execution->id])
+            ->assertDontSeeHtml('wire:click="resumeFailedExecution"');
+
+        $this->addLedgerEntry('purchase', 50, 50);
+
+        Livewire::test(CrewExecutionPanel::class, ['executionId' => $execution->id])
+            ->assertSeeHtml('wire:click="resumeFailedExecution"');
+    }
+
+    private function addLedgerEntry(string $type, int $amount, int $balanceAfter): void
+    {
+        CreditLedger::create([
+            'team_id' => $this->team->id,
+            'user_id' => $this->user->id,
+            'type' => $type,
+            'amount' => $amount,
+            'balance_after' => $balanceAfter,
+            'description' => $type,
+        ]);
     }
 
     private function makeExecution(CrewExecutionStatus $status, CrewProcessType $processType, ?Team $team = null): CrewExecution

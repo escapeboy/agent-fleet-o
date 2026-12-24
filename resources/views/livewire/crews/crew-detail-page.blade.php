@@ -270,7 +270,13 @@
 
                     {{-- Expanded: task list --}}
                     <div x-show="expanded" x-cloak class="mt-4 border-t border-gray-100 pt-4">
-                        @if($execution->status->isActive())
+                        {{-- The panel polls, so failed runs get it only when a budget stop can now be resumed. --}}
+                        @php
+                            $showPanel = $execution->status->isActive()
+                                || ($execution->stoppedByBudgetBlock()
+                                    && \App\Domain\Crew\Actions\ResumeFailedCrewExecutionAction::canResume($execution));
+                        @endphp
+                        @if($showPanel)
                             <livewire:crews.crew-execution-panel :execution-id="$execution->id" wire:key="exec-{{ $execution->id }}" wire:poll.2s />
                         @else
                             @foreach($execution->taskExecutions as $task)
@@ -315,14 +321,16 @@
                             @endif
                         @endif
 
-                        @if($execution->error_metadata)
-                            <div class="mt-3">
-                                <x-error-badge :metadata="$execution->error_metadata" />
-                            </div>
-                        @elseif($execution->error_message)
-                            <div class="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">
-                                {{ $execution->error_message }}
-                            </div>
+                        @if(! $showPanel)
+                            @if(data_get($execution->error_metadata, 'error_class') || data_get($execution->error_metadata, 'error_message'))
+                                <div class="mt-3">
+                                    <x-error-badge :metadata="$execution->error_metadata" />
+                                </div>
+                            @elseif($execution->error_message)
+                                <div class="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">
+                                    {{ $execution->error_message }}
+                                </div>
+                            @endif
                         @endif
                     </div>
                 </div>
