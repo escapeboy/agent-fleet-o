@@ -3,10 +3,13 @@
 namespace App\Livewire\Agents;
 
 use App\Domain\Agent\Actions\ImportAgentWorkspaceAction;
+use App\Domain\Agent\Actions\RestoreAgentAction;
 use App\Domain\Agent\Enums\AgentStatus;
 use App\Domain\Agent\Models\Agent;
 use App\Domain\Evolution\Enums\EvolutionProposalStatus;
 use App\Domain\Shared\Models\Team;
+use DomainException;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Url;
 use Livewire\Component;
@@ -29,6 +32,9 @@ class AgentListPage extends Component
     /** '' = all owners, 'mine', 'unassigned', or a team member's user id. */
     #[Url]
     public string $ownerFilter = '';
+
+    #[Url]
+    public bool $showDeleted = false;
 
     public string $sortField = 'created_at';
 
@@ -66,6 +72,42 @@ class AgentListPage extends Component
     public function updatedOwnerFilter(): void
     {
         $this->resetPage();
+    }
+
+    public function updatedShowDeleted(): void
+    {
+        $this->resetPage();
+    }
+
+    public function restoreAgent(string $agentId, RestoreAgentAction $action): void
+    {
+        $this->authorize('edit-content');
+
+        // A non-UUID would raise a PostgreSQL 22P02 (500).
+        abort_unless(Str::isUuid($agentId), 404);
+
+        $agent = $this->restorableAgentsQuery()->findOrFail($agentId);
+
+        try {
+            $restored = $action->execute($agent, userId: auth()->id());
+        } catch (DomainException) {
+            abort(404);
+        }
+
+        session()->flash('message', 'Agent restored. It is disabled and ready for review.');
+        $this->redirect(route('agents.show', $restored));
+    }
+
+    /**
+     * Deleted agents of the current team that the user may see and restore.
+     *
+     * @return Builder<Agent>
+     */
+    private function restorableAgentsQuery(): Builder
+    {
+        return Agent::query()
+            ->restorable()
+            ->recoverableBy(auth()->user());
     }
 
     public function clearFilters(): void
@@ -145,6 +187,12 @@ class AgentListPage extends Component
         $allowedSorts = ['name', 'created_at', 'status', 'updated_at', 'provider', 'model'];
         $sortField = in_array($this->sortField, $allowedSorts) ? $this->sortField : 'created_at';
         $query->orderBy($sortField, $this->sortDirection);
+
+        if ($this->showDeleted) {
+            $query = $this->restorableAgentsQuery()
+                ->with('owner:id,name')
+                ->orderByDesc('deleted_at');
+        }
 
         return view('livewire.agents.agent-list-page', [
             'agents' => $query->paginate(20),

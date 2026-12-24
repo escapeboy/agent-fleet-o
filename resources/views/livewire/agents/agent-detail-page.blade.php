@@ -427,8 +427,13 @@
                 @endif
 
                 {{-- Actions --}}
+                @php
+                    $deleteConsequence = \App\Domain\Agent\Models\Agent::query()->recoverableBy(auth()->user())->whereKey($agent->id)->exists()
+                        ? 'You can restore it from the Deleted view on the Agents page within '.\App\Domain\Agent\Models\Agent::RESTORE_WINDOW_DAYS.' days.'
+                        : 'You will not be able to restore it.';
+                @endphp
                 <div class="flex items-center justify-between border-t border-gray-200 pt-4">
-                    <button wire:click="deleteAgent" wire:confirm="Are you sure you want to delete this agent? This cannot be undone."
+                    <button wire:click="deleteAgent" wire:confirm="Are you sure you want to delete this agent? {{ $deleteConsequence }}"
                         class="rounded-lg border border-red-300 px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-50">
                         Delete Agent
                     </button>

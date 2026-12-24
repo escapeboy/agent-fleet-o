@@ -66,6 +66,9 @@ class Agent extends Model
 {
     use BelongsToTeam, HasFactory, HasPluginMeta, HasUuids, SoftDeletes;
 
+    /** Days after deletion during which an agent can still be restored. */
+    public const RESTORE_WINDOW_DAYS = 30;
+
     /**
      * Text fields to be scanned for accidentally embedded secrets.
      *
@@ -285,6 +288,32 @@ class Agent extends Model
                         });
                 });
         });
+    }
+
+    /**
+     * Scope to deleted agents that are still inside the restore window.
+     *
+     * @param  Builder<Agent>  $query
+     * @return Builder<Agent>
+     */
+    public function scopeRestorable(Builder $query): Builder
+    {
+        return $query->onlyTrashed()
+            ->where($this->qualifyColumn('deleted_at'), '>=', now()->subDays(self::RESTORE_WINDOW_DAYS));
+    }
+
+    /**
+     * Scope to agents of the user's current team that the user may restore after deletion.
+     * TeamScope also admits rows with no team, so the team is matched explicitly.
+     *
+     * @param  Builder<Agent>  $query
+     * @return Builder<Agent>
+     */
+    public function scopeRecoverableBy(Builder $query, User $user): Builder
+    {
+        return $query->notChatbotAgent()
+            ->visibleTo($user)
+            ->where($this->qualifyColumn('team_id'), $user->current_team_id);
     }
 
     public function scopeNotChatbotAgent($query)
