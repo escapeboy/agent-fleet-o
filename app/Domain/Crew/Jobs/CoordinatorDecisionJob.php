@@ -158,6 +158,10 @@ class CoordinatorDecisionJob implements ShouldQueue
             $execution->increment('coordinator_iterations');
             $execution->increment('total_cost_credits', $response->usage->costCredits);
 
+            if ($execution->wasTerminated()) {
+                return;
+            }
+
             $decision = $this->parseDecision($response->content);
 
             if ($decision['action'] === 'complete') {
@@ -181,6 +185,10 @@ class CoordinatorDecisionJob implements ShouldQueue
                 'error' => $e->getMessage(),
                 'exception' => $e,
             ]);
+
+            if ($execution->wasTerminated()) {
+                return;
+            }
 
             $execution->update([
                 'status' => CrewExecutionStatus::Failed,

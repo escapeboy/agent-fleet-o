@@ -169,7 +169,7 @@ command = ["php", "/path/to/fleetq/artisan", "mcp:start", "agent-fleet"]
 | **Experiment** | `experiment_list`, `experiment_get`, `experiment_create`, `experiment_start`, `experiment_pause`, `experiment_resume`, `experiment_retry`, `experiment_kill`, `experiment_valid_transitions`, `experiment_retry_from_step`, `experiment_steps`, `experiment_cost`, `experiment_share` |
 | **Workflow** | `workflow_list`, `workflow_create`, `workflow_generate` (AI from prompt), `workflow_validate`, `workflow_save_graph`, `workflow_estimate_cost`, `workflow_activate`, `workflow_duplicate`, `workflow_suggestion`, `workflow_time_gate`, `workflow_execution_chain` |
 | **Project** | `project_list`, `project_create`, `project_update`, `project_activate`, `project_pause`, `project_resume`, `project_trigger_run`, `project_archive` |
-| **Crew** | `crew_list`, `crew_get`, `crew_create`, `crew_update`, `crew_execute`, `crew_execution_status`, `crew_executions_list` |
+| **Crew** | `crew_list`, `crew_get`, `crew_create`, `crew_update`, `crew_execute`, `crew_execution_status`, `crew_executions_list`, `crew_execution_pause`, `crew_execution_resume`, `crew_execution_terminate` |
 | **Skill** | `skill_list`, `skill_create`, `skill_update`, `skill_versions`, `guardrail`, `multi_model_consensus`, `code_execution`, `browser_skill` |
 | **Tool** | `tool_list`, `tool_create`, `tool_update`, `tool_delete`, `tool_activate`, `tool_deactivate`, `tool_discover_mcp`, `tool_import_mcp`, `tool_ssh_fingerprints`, `tool_bash_policy` |
 | **Credential** | `credential_list`, `credential_create`, `credential_update`, `credential_rotate`, `credential_oauth_initiate`, `credential_oauth_finalize` |

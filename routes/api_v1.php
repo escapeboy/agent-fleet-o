@@ -251,6 +251,9 @@ Route::middleware([ThrottleFailedTokenAuth::class, 'auth:sanctum', 'throttle:api
     Route::get('/crews/{crew}/cost-estimate', [CrewController::class, 'costEstimate']);
     Route::get('/crews/{crew}/executions', [CrewController::class, 'executions']);
     Route::get('/crews/{crew}/executions/{execution}', [CrewController::class, 'showExecution']);
+    Route::post('/crews/{crew}/executions/{execution}/pause', [CrewController::class, 'pauseExecution']);
+    Route::post('/crews/{crew}/executions/{execution}/resume', [CrewController::class, 'resumeExecution']);
+    Route::post('/crews/{crew}/executions/{execution}/terminate', [CrewController::class, 'terminateExecution']);
     Route::get('/crew-tasks', [CrewTaskQueueController::class, 'index']);
 
     // Artifacts

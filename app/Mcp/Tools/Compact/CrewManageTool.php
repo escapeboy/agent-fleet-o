@@ -10,6 +10,7 @@ use App\Mcp\Tools\Crew\CrewExecutionPauseTool;
 use App\Mcp\Tools\Crew\CrewExecutionResumeTool;
 use App\Mcp\Tools\Crew\CrewExecutionsListTool;
 use App\Mcp\Tools\Crew\CrewExecutionStatusTool;
+use App\Mcp\Tools\Crew\CrewExecutionTerminateTool;
 use App\Mcp\Tools\Crew\CrewExecutionTrustModeTool;
 use App\Mcp\Tools\Crew\CrewGetTool;
 use App\Mcp\Tools\Crew\CrewListTool;
@@ -35,6 +36,7 @@ Actions:
 - executions_list (read) — crew_id; optional limit.
 - execution_pause (DESTRUCTIVE) — crew_id, execution_id. Halts a running crew execution between tasks.
 - execution_resume (write) — crew_id, execution_id. Continues a paused execution.
+- execution_terminate (DESTRUCTIVE) — crew_id, execution_id. Permanently ends a planning, executing or paused execution.
 - execution_trust_mode (read) — crew_id, execution_id. Current trust/autonomy mode for the run.
 TXT;
 
@@ -52,6 +54,7 @@ TXT;
             'executions_list' => CrewExecutionsListTool::class,
             'execution_pause' => CrewExecutionPauseTool::class,
             'execution_resume' => CrewExecutionResumeTool::class,
+            'execution_terminate' => CrewExecutionTerminateTool::class,
             'execution_trust_mode' => CrewExecutionTrustModeTool::class,
         ];
     }

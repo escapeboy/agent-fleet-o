@@ -216,6 +216,7 @@ use App\Mcp\Tools\Crew\CrewExecutionPauseTool;
 use App\Mcp\Tools\Crew\CrewExecutionResumeTool;
 use App\Mcp\Tools\Crew\CrewExecutionsListTool;
 use App\Mcp\Tools\Crew\CrewExecutionStatusTool;
+use App\Mcp\Tools\Crew\CrewExecutionTerminateTool;
 use App\Mcp\Tools\Crew\CrewExecutionTrustModeTool;
 use App\Mcp\Tools\Crew\CrewExportYamlTool;
 use App\Mcp\Tools\Crew\CrewGenerateFromPromptTool;
@@ -932,7 +933,7 @@ class AgentFleetServer extends Server
         SimulationRunTool::class,
         SimulationGetTool::class,
 
-        // Crew (26)
+        // Crew (27)
         CrewListTool::class,
         CrewGetTool::class,
         CrewDecisionRecordTool::class,
@@ -944,6 +945,7 @@ class AgentFleetServer extends Server
         CrewExecutionTrustModeTool::class,
         CrewExecutionPauseTool::class,
         CrewExecutionResumeTool::class,
+        CrewExecutionTerminateTool::class,
         CrewExecutionsListTool::class,
         CrewSendMessageTool::class,
         CrewGetMessagesTool::class,

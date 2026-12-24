@@ -61,6 +61,10 @@ class CrewChatRoomOrchestrator
         $maxRounds = $execution->config_snapshot['max_chat_rounds'] ?? self::MAX_ROUNDS;
 
         for ($round = 1; $round <= $maxRounds; $round++) {
+            if ($execution->wasTerminated()) {
+                break;
+            }
+
             Log::info('CrewChatRoom: starting round', [
                 'execution_id' => $execution->id,
                 'round' => $round,
@@ -77,8 +81,29 @@ class CrewChatRoomOrchestrator
             }
         }
 
+        if ($execution->wasTerminated()) {
+            $this->saveCost($execution);
+
+            return;
+        }
+
         // Synthesize final output
         $this->synthesize($execution);
+    }
+
+    /**
+     * Record what a terminated run has spent, leaving its status alone.
+     */
+    private function saveCost(CrewExecution $execution): void
+    {
+        $totalCost = CrewChatMessage::where('crew_execution_id', $execution->id)
+            ->where('role', 'assistant')
+            ->get()
+            ->sum(fn ($m) => $m->metadata['cost_credits'] ?? 0);
+
+        CrewExecution::withoutGlobalScopes()
+            ->whereKey($execution->id)
+            ->update(['total_cost_credits' => $totalCost]);
     }
 
     /**
@@ -89,6 +114,10 @@ class CrewChatRoomOrchestrator
     private function executeRound(CrewExecution $execution, Collection $members, int $round): void
     {
         foreach ($members as $member) {
+            if ($execution->wasTerminated()) {
+                return;
+            }
+
             if ($member->isExternal()) {
                 $this->executeExternalMemberRound($execution, $member, $round);
 
@@ -309,6 +338,12 @@ class CrewChatRoomOrchestrator
             $synthesis = $response->text;
         } catch (\Throwable $e) {
             $synthesis = "Discussion completed ({$messages->count()} messages across {$messages->max('round')} rounds). See chat messages for details.";
+        }
+
+        if ($execution->wasTerminated()) {
+            $this->saveCost($execution);
+
+            return;
         }
 
         $execution->update([
