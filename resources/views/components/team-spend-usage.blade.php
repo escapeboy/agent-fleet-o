@@ -36,7 +36,7 @@
         </div>
 
         @if ($raiseUrl)
-            <a href="{{ $raiseUrl }}" class="mt-2 inline-block py-1 text-xstext-primary-600 hover:text-primary-800">Raise limit</a>
+            <a href="{{ $raiseUrl }}" class="mt-2 inline-block py-1 text-xs text-primary-600 hover:text-primary-800">Raise limit</a>
         @endif
     </div>
 @endif

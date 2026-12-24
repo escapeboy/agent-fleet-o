@@ -60,7 +60,7 @@ class DashboardTeamSpendUsageTest extends TestCase
             ->assertSee('61%')
             ->assertSee('Resets 16 Mar 2026, 00:00 UTC')
             ->assertSee('Resets 1 Apr 2026, 00:00 UTC')
-            ->assertSee('Raise limit')
+            ->assertSeeHtml('text-xs text-primary-600 hover:text-primary-800">Raise limit</a>')
             ->assertSeeHtml('href="'.route('team.settings').'#team-spend-limit"')
             ->assertSeeHtml('role="progressbar"')
             ->assertDontSee('Limit reached.');
