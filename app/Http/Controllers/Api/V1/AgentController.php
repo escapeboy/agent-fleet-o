@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Domain\Agent\Actions\CloneAgentAction;
 use App\Domain\Agent\Actions\CreateAgentAction;
 use App\Domain\Agent\Actions\CreateAgentFeedbackAction;
 use App\Domain\Agent\Actions\RecordAgentConfigRevisionAction;
@@ -91,6 +92,22 @@ class AgentController extends Controller
         }
 
         return (new AgentResource($agent->load(['skills', 'runtimeState'])))
+            ->response()
+            ->setStatusCode(201);
+    }
+
+    /**
+     * Duplicate an agent. The copy is created disabled.
+     */
+    public function duplicate(Request $request, Agent $agent, CloneAgentAction $action): JsonResponse
+    {
+        $data = $request->validate(['name' => 'sometimes|nullable|string|max:255']);
+
+        abort_if($agent->team_id === null, 404);
+
+        $clone = $action->execute($agent, $data['name'] ?? null, $request->user()?->id);
+
+        return (new AgentResource($clone->load(['skills', 'tools', 'runtimeState'])))
             ->response()
             ->setStatusCode(201);
     }

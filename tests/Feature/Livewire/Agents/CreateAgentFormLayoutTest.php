@@ -23,6 +23,8 @@ class CreateAgentFormLayoutTest extends TestCase
 
     private const PICKER_LABELS = ['Assign Skills', 'Assign Tools', 'Linked Git Repositories'];
 
+    private const FILTERABLE_PICKER_LABELS = ['Assign Skills', 'Assign Tools'];
+
     private Team $team;
 
     protected function setUp(): void
@@ -65,6 +67,32 @@ class CreateAgentFormLayoutTest extends TestCase
 
         $this->assertStringContainsString('Max credits per call', $html);
         $this->assertFieldGridsAreFilled($html);
+
+        $shared = $this->parse($html)->query(
+            '//div[contains(concat(" ", normalize-space(@class), " "), " grid ")]'
+            .'[.//select[@id="ownerUserId"]]'
+            .'[.//input[@*[name()="wire:model.number"]="maxCreditsPerCall"]]',
+        );
+
+        $this->assertNotFalse($shared);
+        $this->assertSame(1, $shared->length, 'Owner and Max credits per call share one grid');
+    }
+
+    public function test_skill_and_tool_pickers_choose_columns_by_visible_items(): void
+    {
+        foreach ([1, 2] as $count) {
+            $this->createPickerItems($count);
+
+            $xpath = $this->parse(Livewire::test(CreateAgentForm::class)->html());
+
+            foreach (self::FILTERABLE_PICKER_LABELS as $label) {
+                $grid = $this->pickerGrid($xpath, $label);
+
+                $this->assertContains('grid-cols-1', $this->classes($grid), $label);
+                $this->assertNotContains('sm:grid-cols-2', $this->classes($grid), $label);
+                $this->assertSame("filtered.length > 1 ? 'sm:grid-cols-2' : ''", $grid->getAttribute(':class'), $label);
+            }
+        }
     }
 
     public function test_single_item_pickers_use_one_column(): void
@@ -84,9 +112,8 @@ class CreateAgentFormLayoutTest extends TestCase
 
         $xpath = $this->parse(Livewire::test(CreateAgentForm::class)->html());
 
-        foreach (self::PICKER_LABELS as $label) {
-            $this->assertContains('sm:grid-cols-2', $this->pickerGridClasses($xpath, $label), $label);
-        }
+        // Skill and tool columns follow the search filter, so they are bound in the browser.
+        $this->assertContains('sm:grid-cols-2', $this->pickerGridClasses($xpath, 'Linked Git Repositories'));
     }
 
     public function test_form_stays_single_column_on_narrow_screens(): void
@@ -209,6 +236,11 @@ class CreateAgentFormLayoutTest extends TestCase
      */
     private function pickerGridClasses(DOMXPath $xpath, string $label): array
     {
+        return $this->classes($this->pickerGrid($xpath, $label));
+    }
+
+    private function pickerGrid(DOMXPath $xpath, string $label): DOMElement
+    {
         $grids = $this->elementsWithClassAttribute(
             $xpath,
             '//label[normalize-space()="'.$label.'"]/..//div[contains(concat(" ", normalize-space(@class), " "), " grid ")]',
@@ -216,6 +248,6 @@ class CreateAgentFormLayoutTest extends TestCase
 
         $this->assertCount(1, $grids, $label);
 
-        return $this->classes($grids[0]);
+        return $grids[0];
     }
 }

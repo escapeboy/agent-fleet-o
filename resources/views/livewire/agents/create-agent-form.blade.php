@@ -201,7 +201,7 @@
                             placeholder="Filter skills..."
                             class="mb-2 w-full rounded-lg border border-gray-300 px-3 py-1.5 text-sm focus:border-primary-500 focus:ring-primary-500"
                         />
-                        <div @class(['grid grid-cols-1 gap-2', 'sm:grid-cols-2' => $availableSkills->count() > 1])>
+                        <div class="grid grid-cols-1 gap-2" :class="filtered.length > 1 ? 'sm:grid-cols-2' : ''">
                             <template x-for="skill in filtered" :key="skill.id">
                                 <button type="button"
                                     x-on:click="toggle(skill.id)"
@@ -294,7 +294,7 @@
                             placeholder="Filter tools..."
                             class="mb-2 w-full rounded-lg border border-gray-300 px-3 py-1.5 text-sm focus:border-primary-500 focus:ring-primary-500"
                         />
-                        <div @class(['grid grid-cols-1 gap-2', 'sm:grid-cols-2' => $availableTools->count() > 1])>
+                        <div class="grid grid-cols-1 gap-2" :class="filtered.length > 1 ? 'sm:grid-cols-2' : ''">
                             <template x-for="tool in filtered" :key="tool.id">
                                 <button type="button"
                                     x-on:click="toggle(tool.id)"
