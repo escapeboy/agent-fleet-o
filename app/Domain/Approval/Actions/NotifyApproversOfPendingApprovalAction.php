@@ -7,6 +7,7 @@ use App\Domain\Approval\Models\ActionProposal;
 use App\Domain\Approval\Models\ApprovalRequest;
 use App\Domain\Shared\Services\NotificationService;
 use App\Domain\Webhook\Listeners\SendWebhookOnApprovalRequested;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -58,6 +59,58 @@ class NotifyApproversOfPendingApprovalAction
         }
     }
 
+    public function forExpiringApproval(ApprovalRequest $approval, CarbonInterface $deadline): void
+    {
+        try {
+            $teamId = $approval->getAttribute('team_id');
+            if (! is_string($teamId) || $teamId === '') {
+                return;
+            }
+
+            $context = $approval->getAttribute('context');
+            [$title, $description] = $this->describeApprovalRequest(
+                is_array($context) ? $context : [],
+                'An approval is still waiting in the inbox.',
+            );
+
+            $this->webhooks->forExpiringApproval($approval, $title, $description, $deadline);
+
+            $suffix = ' Expires in '.$deadline->diffForHumans(now(), [
+                'syntax' => CarbonInterface::DIFF_ABSOLUTE,
+                'parts' => 2,
+            ]).'.';
+            // Leave room for the '...' that Str::limit appends.
+            $body = Str::limit($description, 157 - mb_strlen($suffix)).$suffix;
+
+            $voterIds = DB::table('approval_votes')
+                ->where('approval_request_id', $approval->id)
+                ->whereNotNull('user_id')
+                ->pluck('user_id')
+                ->map(fn ($id) => (string) $id)
+                ->all();
+
+            $this->notifications->notifyTeam(
+                teamId: $teamId,
+                type: self::TYPE,
+                title: 'Approval expires soon',
+                body: $body,
+                actionUrl: self::ACTION_URL,
+                data: [
+                    'approval_id' => $approval->id,
+                    'url' => self::ACTION_URL,
+                    'reminder' => true,
+                    'expires_at' => $deadline->toIso8601String(),
+                ],
+                excludeUserIds: array_values(array_unique([...$this->viewerIds($teamId), ...$voterIds])),
+            );
+        } catch (Throwable $e) {
+            Log::warning('NotifyApproversOfPendingApprovalAction: failed to remind approvers', [
+                'approval_id' => $approval->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
     public function forActionProposal(ActionProposal $proposal): void
     {
         try {
@@ -93,7 +146,7 @@ class NotifyApproversOfPendingApprovalAction
      * @param  array<string, mixed>  $context
      * @return array{0: string, 1: string}
      */
-    private function describeApprovalRequest(array $context): array
+    private function describeApprovalRequest(array $context, string $fallback = 'A new approval is waiting in the inbox.'): array
     {
         $type = $context['type'] ?? $context['node_type'] ?? null;
         $experiment = $this->str($context['experiment_title'] ?? null);
@@ -113,7 +166,7 @@ class NotifyApproversOfPendingApprovalAction
             ],
             default => [
                 'Approval requested',
-                Str::limit($experiment ?? 'A new approval is waiting in the inbox.', 160),
+                Str::limit($experiment ?? $fallback, 160),
             ],
         };
     }

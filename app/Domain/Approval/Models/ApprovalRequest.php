@@ -13,6 +13,7 @@ use App\Domain\Skill\Models\WorktreeExecution;
 use App\Domain\Workflow\Models\WorkflowNode;
 use App\Infrastructure\Encryption\Casts\TeamEncryptedString;
 use App\Models\User;
+use Carbon\CarbonInterface;
 use Database\Factories\Domain\Approval\ApprovalRequestFactory;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -59,6 +60,7 @@ class ApprovalRequest extends Model
         'mode',
         'intervention_window_seconds',
         'auto_approved_at',
+        'expiry_reminded_at',
     ];
 
     protected function casts(): array
@@ -79,6 +81,7 @@ class ApprovalRequest extends Model
             'reviewed_at' => 'datetime',
             'callback_secret' => TeamEncryptedString::class,
             'callback_fired_at' => 'datetime',
+            'expiry_reminded_at' => 'datetime',
         ];
     }
 
@@ -191,5 +194,24 @@ class ApprovalRequest extends Model
     public function hasEscalationLevels(): bool
     {
         return ! empty($this->escalation_chain) && $this->escalation_level < count($this->escalation_chain);
+    }
+
+    /**
+     * The moment the request is actually lost. A human task with no escalation
+     * level left is expired at its SLA deadline, which can precede expires_at.
+     */
+    public function effectiveDeadline(): ?CarbonInterface
+    {
+        $expiresAt = $this->getAttribute('expires_at');
+        $expiresAt = $expiresAt instanceof CarbonInterface ? $expiresAt : null;
+        $slaDeadline = $this->getAttribute('sla_deadline');
+
+        if ($this->getAttribute('workflow_node_id') === null
+            || ! $slaDeadline instanceof CarbonInterface
+            || $this->hasEscalationLevels()) {
+            return $expiresAt;
+        }
+
+        return $expiresAt !== null && $expiresAt->lt($slaDeadline) ? $expiresAt : $slaDeadline;
     }
 }

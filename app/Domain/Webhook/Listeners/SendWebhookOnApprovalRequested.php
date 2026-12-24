@@ -17,6 +17,7 @@ use Throwable;
  * Sends approval.pending when an approval request or an action proposal starts
  * waiting for a person. Called by NotifyApproversOfPendingApprovalAction, so it
  * follows the same paths as the in-app notification (auto-approved requests skip it).
+ * Also sends approval.expiring with the reminder for a request about to expire.
  *
  * The payload never carries the callback secret, the raw context, the proposal
  * payload or form data.
@@ -32,32 +33,60 @@ class SendWebhookOnApprovalRequested
     public function forApprovalRequest(ApprovalRequest $approval, string $title, string $summary): void
     {
         try {
-            $context = $approval->getAttribute('context');
-            $context = is_array($context) ? $context : [];
-            $type = $context['type'] ?? $context['node_type'] ?? null;
-
-            $this->send((string) $approval->getAttribute('team_id'), [
-                'kind' => 'approval_request',
-                'id' => $approval->id,
-                'status' => $this->enumValue($approval->getAttribute('status')),
-                'approval_type' => is_string($type) && $type !== '' ? $type : 'approval',
-                'title' => $title,
-                'summary' => $summary,
-                'experiment_id' => $approval->getAttribute('experiment_id'),
-                'workflow_node_id' => $approval->getAttribute('workflow_node_id'),
-                'credential_id' => $approval->getAttribute('credential_id'),
-                // Several creators leave these to the column defaults, so the
-                // freshly created model does not hold them in memory.
-                'mode' => $this->enumValue($approval->getAttribute('mode') ?? ApprovalMode::InLoop),
-                'required_approvals' => $approval->getAttribute('required_approvals') ?? 1,
-                'expires_at' => $this->iso($approval->getAttribute('expires_at')),
-                'created_at' => $this->iso($approval->getAttribute('created_at')),
-                'url' => self::URL,
-            ]);
+            $this->send(
+                (string) $approval->getAttribute('team_id'),
+                $this->approvalPayload($approval, $title, $summary),
+                WebhookEvent::ApprovalPending,
+            );
         } catch (Throwable $e) {
             // A webhook failure must never block an approval.
             report($e);
         }
+    }
+
+    /**
+     * Sends approval.expiring; expires_at is the deadline the request is really lost at.
+     */
+    public function forExpiringApproval(ApprovalRequest $approval, string $title, string $summary, DateTimeInterface $deadline): void
+    {
+        try {
+            $this->send(
+                (string) $approval->getAttribute('team_id'),
+                [...$this->approvalPayload($approval, $title, $summary), 'expires_at' => $this->iso($deadline)],
+                WebhookEvent::ApprovalExpiring,
+            );
+        } catch (Throwable $e) {
+            report($e);
+        }
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function approvalPayload(ApprovalRequest $approval, string $title, string $summary): array
+    {
+        $context = $approval->getAttribute('context');
+        $context = is_array($context) ? $context : [];
+        $type = $context['type'] ?? $context['node_type'] ?? null;
+
+        return [
+            'kind' => 'approval_request',
+            'id' => $approval->id,
+            'status' => $this->enumValue($approval->getAttribute('status')),
+            'approval_type' => is_string($type) && $type !== '' ? $type : 'approval',
+            'title' => $title,
+            'summary' => $summary,
+            'experiment_id' => $approval->getAttribute('experiment_id'),
+            'workflow_node_id' => $approval->getAttribute('workflow_node_id'),
+            'credential_id' => $approval->getAttribute('credential_id'),
+            // Several creators leave these to the column defaults, so the
+            // freshly created model does not hold them in memory.
+            'mode' => $this->enumValue($approval->getAttribute('mode') ?? ApprovalMode::InLoop),
+            'required_approvals' => $approval->getAttribute('required_approvals') ?? 1,
+            'expires_at' => $this->iso($approval->getAttribute('expires_at')),
+            'created_at' => $this->iso($approval->getAttribute('created_at')),
+            'url' => self::URL,
+        ];
     }
 
     public function forActionProposal(ActionProposal $proposal): void
@@ -74,7 +103,7 @@ class SendWebhookOnApprovalRequested
                 'expires_at' => $this->iso($proposal->getAttribute('expires_at')),
                 'created_at' => $this->iso($proposal->getAttribute('created_at')),
                 'url' => self::URL,
-            ]);
+            ], WebhookEvent::ApprovalPending);
         } catch (Throwable $e) {
             report($e);
         }
@@ -86,12 +115,12 @@ class SendWebhookOnApprovalRequested
      *
      * @param  array<string, mixed>  $data
      */
-    private function send(string $teamId, array $data): void
+    private function send(string $teamId, array $data, WebhookEvent $event): void
     {
-        DB::afterCommit(function () use ($teamId, $data): void {
+        DB::afterCommit(function () use ($teamId, $data, $event): void {
             try {
                 $this->sendWebhook->execute(
-                    event: WebhookEvent::ApprovalPending->value,
+                    event: $event->value,
                     data: $data,
                     teamId: $teamId,
                 );

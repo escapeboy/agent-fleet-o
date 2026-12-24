@@ -6,6 +6,8 @@ use App\Domain\Approval\Actions\CreateActionProposalAction;
 use App\Domain\Approval\Actions\CreateApprovalRequestAction;
 use App\Domain\Approval\Actions\CreateHumanTaskAction;
 use App\Domain\Approval\Enums\ActionProposalStatus;
+use App\Domain\Approval\Enums\ApprovalStatus;
+use App\Domain\Approval\Models\ApprovalRequest;
 use App\Domain\Experiment\Enums\ExperimentStatus;
 use App\Domain\Experiment\Models\Experiment;
 use App\Domain\Experiment\Models\PlaybookStep;
@@ -17,6 +19,7 @@ use App\Domain\Workflow\Models\Workflow;
 use App\Domain\Workflow\Models\WorkflowNode;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Illuminate\Support\Testing\Fakes\QueueFake;
@@ -192,6 +195,36 @@ class ApprovalPendingWebhookTest extends TestCase
         app(CreateApprovalRequestAction::class)->execute($experiment->refresh(), context: ['type' => 'website_review']);
 
         $this->assertCount(0, $this->sent());
+    }
+
+    public function test_expiring_approval_sends_approval_expiring_once(): void
+    {
+        $this->freezeSecond();
+        $this->endpoint(['approval.expiring']);
+        $this->endpoint(['approval.pending'], url: 'https://partner.test/pending-only');
+
+        $approval = ApprovalRequest::withoutGlobalScopes()->create([
+            'team_id' => $this->team->id,
+            'status' => ApprovalStatus::Pending,
+            'context' => ['type' => 'website_review'],
+            'callback_secret' => 'hidden-secret',
+            'expires_at' => now()->addHours(48),
+        ]);
+        $deadline = now()->addHours(48);
+
+        $this->travel(37)->hours();
+        Artisan::call('approvals:remind-expiring');
+        Artisan::call('approvals:remind-expiring');
+
+        $sent = $this->sent();
+        $this->assertCount(1, $sent);
+        $this->assertSame('https://partner.test/hook', $sent[0]['url']);
+        $this->assertSame('approval.expiring', $sent[0]['event']);
+        $this->assertSame('approval_request', $sent[0]['data']['kind']);
+        $this->assertSame($approval->id, $sent[0]['data']['id']);
+        $this->assertSame($deadline->format(DATE_ATOM), $sent[0]['data']['expires_at']);
+        $this->assertArrayNotHasKey('callback_secret', $sent[0]['data']);
+        $this->assertArrayNotHasKey('context', $sent[0]['data']);
     }
 
     public function test_unsubscribed_and_other_team_endpoints_get_nothing(): void
