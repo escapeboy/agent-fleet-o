@@ -302,6 +302,20 @@ class Agent extends Model
             ->where($this->qualifyColumn('deleted_at'), '>=', now()->subDays(self::RESTORE_WINDOW_DAYS));
     }
 
+    /**
+     * Scope to agents of the user's current team that the user may restore after deletion.
+     * TeamScope also admits rows with no team, so the team is matched explicitly.
+     *
+     * @param  Builder<Agent>  $query
+     * @return Builder<Agent>
+     */
+    public function scopeRecoverableBy(Builder $query, User $user): Builder
+    {
+        return $query->notChatbotAgent()
+            ->visibleTo($user)
+            ->where($this->qualifyColumn('team_id'), $user->current_team_id);
+    }
+
     public function scopeNotChatbotAgent($query)
     {
         return $query->where(function ($q) {

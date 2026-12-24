@@ -105,12 +105,9 @@ class AgentListPage extends Component
      */
     private function restorableAgentsQuery(): Builder
     {
-        // TeamScope also admits rows with no team, so the team is matched explicitly.
         return Agent::query()
             ->restorable()
-            ->notChatbotAgent()
-            ->visibleTo(auth()->user())
-            ->where('team_id', auth()->user()->current_team_id);
+            ->recoverableBy(auth()->user());
     }
 
     public function clearFilters(): void

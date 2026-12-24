@@ -172,4 +172,22 @@ class AgentListRestoreTest extends TestCase
             ->assertSeeHtml('restore it from the Deleted view on the Agents page within 30 days')
             ->assertDontSee('This cannot be undone');
     }
+
+    public function test_delete_confirmation_does_not_promise_a_restore_the_user_cannot_do(): void
+    {
+        $agents = [
+            $this->makeAgent('Chatbot Backer', null, ['config' => ['is_chatbot_agent' => true]]),
+            $this->makeAgent('Private Bot', null, [
+                'scope' => AgentScope::Personal,
+                'owner_user_id' => User::factory()->create()->id,
+            ]),
+        ];
+
+        foreach ($agents as $agent) {
+            Livewire::test(AgentDetailPage::class, ['agent' => $agent])
+                ->call('startEdit')
+                ->assertSeeHtml('You will not be able to restore it.')
+                ->assertDontSee('restore it from the Deleted view');
+        }
+    }
 }
