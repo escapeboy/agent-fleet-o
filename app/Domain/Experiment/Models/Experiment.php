@@ -213,6 +213,13 @@ class Experiment extends Model
         return $this->belongsTo(Workflow::class);
     }
 
+    /** True when the experiment has a budget cap and has spent it. */
+    public function budgetCapReached(): bool
+    {
+        return $this->budget_cap_credits > 0
+            && $this->budget_spent_credits >= $this->budget_cap_credits;
+    }
+
     public function hasWorkflow(): bool
     {
         return $this->workflow_id !== null;

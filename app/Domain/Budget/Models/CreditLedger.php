@@ -76,6 +76,31 @@ class CreditLedger extends Model
             ->exists();
     }
 
+    /** The team's current balance, or null when it has no ledger entries. Read-only. */
+    public static function latestBalance(string $teamId): ?int
+    {
+        // Secondary sort by id (UUIDv7 is time-ordered) ensures deterministic ordering
+        // when multiple entries share the same created_at timestamp (e.g. in tests).
+        return static::withoutGlobalScopes()
+            ->where('team_id', $teamId)
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->first(['balance_after'])
+            ?->balance_after;
+    }
+
+    /** True when the team has billing configured and no credits left. Read-only. */
+    public static function teamCreditsExhausted(string $teamId): bool
+    {
+        if (! static::teamHasPurchasedCredits($teamId)) {
+            return false;
+        }
+
+        $balance = static::latestBalance($teamId);
+
+        return $balance !== null && $balance <= 0;
+    }
+
     /**
      * Credit-consumption entries: the reservation hold plus its settlement
      * (release of the unused part / deduction of any over-run). The signed

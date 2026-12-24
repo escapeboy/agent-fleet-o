@@ -83,6 +83,12 @@
             </div>
         </div>
 
+        @if($execution->status->value === 'failed' && $execution->error_message)
+            <div class="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">
+                {{ $execution->error_message }}
+            </div>
+        @endif
+
         {{-- Task list --}}
         <div class="space-y-1">
             @foreach($tasks as $task)

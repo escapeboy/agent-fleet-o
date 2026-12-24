@@ -5,6 +5,10 @@ namespace Tests\Feature\Jobs\Middleware;
 use App\Domain\Agent\Models\Agent;
 use App\Domain\Budget\Models\CreditLedger;
 use App\Domain\Crew\Enums\CrewExecutionStatus;
+use App\Domain\Crew\Jobs\CoordinatorDecisionJob;
+use App\Domain\Crew\Jobs\ExecuteCrewJob;
+use App\Domain\Crew\Jobs\ExecuteCrewTaskJob;
+use App\Domain\Crew\Jobs\ValidateCrewTaskJob;
 use App\Domain\Crew\Models\Crew;
 use App\Domain\Crew\Models\CrewExecution;
 use App\Domain\Experiment\Models\Experiment;
@@ -12,7 +16,9 @@ use App\Domain\Shared\Models\Team;
 use App\Jobs\Middleware\CheckBudgetAvailable;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Str;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class CheckBudgetAvailableTest extends TestCase
@@ -278,5 +284,135 @@ class CheckBudgetAvailableTest extends TestCase
         $called = $this->runMiddleware($this->makeJob());
 
         $this->assertFalse($called, 'Job should be blocked when experiment budget cap is exceeded');
+    }
+
+    /** @return array<string, array{class-string, string}> */
+    public static function crewJobs(): array
+    {
+        return [
+            'execute crew' => [ExecuteCrewJob::class, 'planning'],
+            'execute task' => [ExecuteCrewTaskJob::class, 'executing'],
+            'validate task' => [ValidateCrewTaskJob::class, 'executing'],
+            'coordinator decision' => [CoordinatorDecisionJob::class, 'executing'],
+        ];
+    }
+
+    /** @param  class-string  $class */
+    private function makeRealJob(string $class, CrewExecution $execution): object
+    {
+        return match ($class) {
+            ExecuteCrewTaskJob::class, ValidateCrewTaskJob::class => new $class($execution->id, (string) Str::uuid7(), $this->team->id),
+            default => new $class($execution->id, $this->team->id),
+        };
+    }
+
+    private function addLedgerEntry(string $type, int $amount, int $balanceAfter): void
+    {
+        CreditLedger::create([
+            'team_id' => $this->team->id,
+            'user_id' => $this->experiment->user_id,
+            'type' => $type,
+            'amount' => $amount,
+            'balance_after' => $balanceAfter,
+            'description' => $type,
+        ]);
+    }
+
+    private function drainCredits(): void
+    {
+        $this->addLedgerEntry('purchase', 10, 10);
+        $this->addLedgerEntry('deduction', 10, 0);
+    }
+
+    private function reloadExecution(CrewExecution $execution): CrewExecution
+    {
+        return CrewExecution::withoutGlobalScopes()->whereKey($execution->id)->firstOrFail();
+    }
+
+    /** @param  class-string  $class */
+    #[DataProvider('crewJobs')]
+    public function test_zero_balance_fails_the_crew_run(string $class, string $status): void
+    {
+        $this->drainCredits();
+        $execution = $this->makeCrewExecution(null);
+        $execution->update(['status' => $status]);
+        Bus::fake();
+
+        $this->assertFalse($this->runMiddleware($this->makeRealJob($class, $execution)));
+
+        $fresh = $this->reloadExecution($execution);
+        $this->assertSame(CrewExecutionStatus::Failed, $fresh->getAttribute('status'));
+        $this->assertSame('team_credits_exhausted', data_get($fresh->getAttribute('error_metadata'), 'reason'));
+        $this->assertSame(0, data_get($fresh->getAttribute('error_metadata'), 'balance'));
+        $this->assertStringContainsString('credits', (string) $fresh->getAttribute('error_message'));
+        $this->assertNotNull($fresh->getAttribute('completed_at'));
+    }
+
+    /** @param  class-string  $class */
+    #[DataProvider('crewJobs')]
+    public function test_spent_experiment_cap_fails_the_crew_run(string $class, string $status): void
+    {
+        $this->experiment->update(['budget_cap_credits' => 50, 'budget_spent_credits' => 60]);
+        $execution = $this->makeCrewExecution($this->experiment);
+        $execution->update(['status' => $status]);
+        Bus::fake();
+
+        $this->assertFalse($this->runMiddleware($this->makeRealJob($class, $execution)));
+
+        $fresh = $this->reloadExecution($execution);
+        $this->assertSame(CrewExecutionStatus::Failed, $fresh->getAttribute('status'));
+        $this->assertSame('experiment_budget_exceeded', data_get($fresh->getAttribute('error_metadata'), 'reason'));
+        $this->assertSame(60, data_get($fresh->getAttribute('error_metadata'), 'spent'));
+        $this->assertSame(50, data_get($fresh->getAttribute('error_metadata'), 'cap'));
+    }
+
+    /** @return array<string, array{string}> */
+    public static function endedStatuses(): array
+    {
+        return [
+            'completed' => ['completed'],
+            'failed' => ['failed'],
+            'terminated' => ['terminated'],
+        ];
+    }
+
+    #[DataProvider('endedStatuses')]
+    public function test_ended_runs_keep_status_and_message(string $status): void
+    {
+        $this->drainCredits();
+        $execution = $this->makeCrewExecution(null);
+        $execution->update(['status' => $status, 'error_message' => 'Original message']);
+        Bus::fake();
+
+        $this->assertFalse($this->runMiddleware($this->makeCrewJob($execution->id)));
+
+        $fresh = $this->reloadExecution($execution);
+        $this->assertSame($status, $fresh->getRawOriginal('status'));
+        $this->assertSame('Original message', $fresh->getAttribute('error_message'));
+        $this->assertNull($fresh->getAttribute('error_metadata'));
+    }
+
+    public function test_crew_run_is_untouched_when_budget_is_available(): void
+    {
+        $execution = $this->makeCrewExecution($this->experiment);
+
+        // No purchased credits.
+        $this->addLedgerEntry('deduction', 10, 0);
+        $this->assertTrue($this->runMiddleware($this->makeCrewJob($execution->id)));
+
+        // Positive balance.
+        $this->addLedgerEntry('purchase', 100, 100);
+        $this->assertTrue($this->runMiddleware($this->makeCrewJob($execution->id)));
+
+        $this->assertSame(CrewExecutionStatus::Executing, $this->reloadExecution($execution)->getAttribute('status'));
+    }
+
+    public function test_experiment_job_leaves_crew_runs_unchanged(): void
+    {
+        $this->experiment->update(['budget_cap_credits' => 50, 'budget_spent_credits' => 50]);
+        $execution = $this->makeCrewExecution($this->experiment);
+
+        $this->assertFalse($this->runMiddleware($this->makeJob()));
+        $this->assertSame(CrewExecutionStatus::Executing, $this->reloadExecution($execution)->getAttribute('status'));
     }
 }
