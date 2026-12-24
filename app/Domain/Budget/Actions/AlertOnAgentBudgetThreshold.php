@@ -102,7 +102,7 @@ class AlertOnAgentBudgetThreshold
     /**
      * @return list<string>
      */
-    private function recipientIds(Agent $agent): array
+    public function recipientIds(Agent $agent): array
     {
         $ownerId = $agent->getAttribute('owner_user_id');
         if (is_string($ownerId) && $ownerId !== '' && User::whereKey($ownerId)->exists()) {

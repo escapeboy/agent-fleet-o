@@ -29,6 +29,10 @@ class AgentResource extends FleetQResource
             'environment' => $this->environment?->value,
             'budget_cap_credits' => $this->budget_cap_credits,
             'budget_spent_credits' => $this->budget_spent_credits,
+            'run_cap' => $this->resource->run_cap,
+            'run_cap_window_hours' => $this->resource->runCapWindowHours(),
+            'run_count' => $this->resource->effectiveRunCount(),
+            'run_cap_resets_at' => $this->resource->runCapResetsAt()?->toISOString(),
             'last_health_check' => $this->last_health_check?->toISOString(),
             'skills' => $this->whenLoaded('skills', fn () => $this->skills->map(fn ($skill) => [
                 'id' => $skill->id,
