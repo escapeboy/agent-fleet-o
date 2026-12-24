@@ -6,6 +6,7 @@ use App\Domain\Marketplace\Actions\InstallFromMarketplaceAction;
 use App\Domain\Marketplace\Models\MarketplaceListing;
 use App\Domain\Marketplace\Models\MarketplaceReview;
 use App\Domain\Marketplace\Models\MarketplaceUsageRecord;
+use Illuminate\Support\Facades\Gate;
 use Livewire\Component;
 
 class MarketplaceDetailPage extends Component
@@ -38,6 +39,8 @@ class MarketplaceDetailPage extends Component
 
     public function install(): void
     {
+        Gate::authorize('edit-content');
+
         $user = auth()->user();
         $team = $user->currentTeam;
 
@@ -62,6 +65,8 @@ class MarketplaceDetailPage extends Component
 
     public function submitReview(): void
     {
+        Gate::authorize('edit-content');
+
         $this->validate([
             'reviewRating' => 'required|integer|min:1|max:5',
             'reviewComment' => 'nullable|string|max:2000',
@@ -142,6 +147,7 @@ class MarketplaceDetailPage extends Component
             'reviews' => $reviews,
             'isPublisher' => $isPublisher,
             'publisherStats' => $publisherStats,
+            'canEdit' => Gate::allows('edit-content'),
         ])->layout('layouts.app', ['header' => $this->listing->name]);
     }
 }

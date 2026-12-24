@@ -56,7 +56,7 @@
                                 </h4>
                                 <p class="text-xs text-gray-500">{{ $selectedSnapshot['created_at'] }}</p>
                             </div>
-                            @if(!empty($selectedSnapshot['playbook_step_id']))
+                            @if($canEdit && !empty($selectedSnapshot['playbook_step_id']))
                                 <button
                                     type="button"
                                     wire:click="openReplay('{{ $selectedSnapshot['id'] }}')"
@@ -298,6 +298,7 @@
                     >
                         {{ __('Close') }}
                     </button>
+                    @if($canEdit)
                     <button
                         type="button"
                         wire:click="executeReplay"
@@ -314,6 +315,7 @@
                             {{ __('Replaying...') }}
                         </span>
                     </button>
+                    @endif
                 </div>
             </div>
         </div>

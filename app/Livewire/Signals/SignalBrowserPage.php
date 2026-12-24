@@ -6,6 +6,7 @@ use App\Domain\Project\Models\ProjectRun;
 use App\Domain\Signal\Actions\AssignSignalAction;
 use App\Domain\Signal\Models\Signal;
 use App\Models\User;
+use Illuminate\Support\Facades\Gate;
 use Livewire\Attributes\Validate;
 use Livewire\Component;
 use Livewire\WithPagination;
@@ -81,6 +82,8 @@ class SignalBrowserPage extends Component
 
     public function submitAssign(): void
     {
+        Gate::authorize('edit-content');
+
         $this->validate();
 
         $signal = Signal::where('team_id', auth()->user()->current_team_id)->find($this->assignModalSignalId);
@@ -167,6 +170,7 @@ class SignalBrowserPage extends Component
             'selectedSignal' => $selectedSignal,
             'triggerRuns' => $triggerRuns,
             'teamMembers' => $teamMembers,
+            'canEdit' => Gate::allows('edit-content'),
         ])->layout('layouts.app', ['header' => 'Signals']);
     }
 }
