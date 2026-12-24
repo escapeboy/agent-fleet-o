@@ -81,6 +81,11 @@ class CrewOrchestrator
                     return;
                 }
 
+                // Terminated while the coordinator was planning: start nothing.
+                if ($execution->wasTerminated()) {
+                    return;
+                }
+
                 // Paused while the coordinator was planning: keep the plan, stay Paused and
                 // dispatch nothing. Resume continues these tasks without planning again.
                 if ($this->isPaused($execution)) {
@@ -474,7 +479,16 @@ class CrewOrchestrator
         $externalTasks = collect($taskExecutions)->filter(fn (CrewTaskExecution $t) => $t->isExternal());
 
         foreach ($externalTasks as $task) {
+            if ($execution->wasTerminated()) {
+                return;
+            }
+
             app(CrewExternalMemberDispatcher::class)->dispatch($task, $execution);
+        }
+
+        // External calls are synchronous: the run may have been terminated during the last one.
+        if ($execution->wasTerminated()) {
+            return;
         }
 
         $jobs = $internalTasks->map(fn (CrewTaskExecution $task) => new ExecuteCrewTaskJob(
@@ -511,6 +525,10 @@ class CrewOrchestrator
      */
     public function onTaskValidated(CrewExecution $execution, CrewTaskExecution $task): void
     {
+        if ($execution->wasTerminated()) {
+            return;
+        }
+
         $this->invalidateTaskCache($execution);
 
         // Run cap reached: no unblocked tasks, next round or synthesis.
@@ -542,6 +560,10 @@ class CrewOrchestrator
      */
     public function onTaskRejected(CrewExecution $execution, CrewTaskExecution $task): void
     {
+        if ($execution->wasTerminated()) {
+            return;
+        }
+
         $this->invalidateTaskCache($execution);
 
         if ($this->guardRunBudget($execution)) {
@@ -580,6 +602,10 @@ class CrewOrchestrator
      */
     public function onTaskFailed(CrewExecution $execution, CrewTaskExecution $task): void
     {
+        if ($execution->wasTerminated()) {
+            return;
+        }
+
         $this->invalidateTaskCache($execution);
 
         if ($this->guardRunBudget($execution)) {
@@ -899,6 +925,10 @@ class CrewOrchestrator
 
     public function synthesizeAndComplete(CrewExecution $execution): void
     {
+        if ($execution->wasTerminated()) {
+            return;
+        }
+
         try {
             // Competitive arbitration (idea D): opt-in reduction that picks the
             // single best candidate deterministically instead of LLM-merging
@@ -913,6 +943,10 @@ class CrewOrchestrator
                 'final_output' => $result['result'],
                 'total_cost_credits' => $execution->total_cost_credits + $result['cost'],
             ]);
+
+            if ($execution->wasTerminated()) {
+                return;
+            }
 
             // Run final QA on the assembled result
             $finalQa = $this->runFinalQa($execution);
@@ -935,6 +969,10 @@ class CrewOrchestrator
                     is_array($existingMetadata) ? $existingMetadata : [],
                     ['qa_error' => $qaError],
                 );
+            }
+
+            if ($execution->wasTerminated()) {
+                return;
             }
 
             $execution->update($completion);
@@ -998,7 +1036,14 @@ class CrewOrchestrator
         try {
             return retry(
                 self::FINAL_QA_ATTEMPTS,
-                fn () => $this->validateTaskOutput->execute($virtualTask, $execution),
+                function () use ($virtualTask, $execution) {
+                    // Terminated during a failed attempt or its backoff: start no new QA call.
+                    if ($execution->wasTerminated()) {
+                        throw new CrewExecutionCancelledException("Crew execution {$execution->id} was terminated.");
+                    }
+
+                    return $this->validateTaskOutput->execute($virtualTask, $execution);
+                },
                 self::FINAL_QA_BACKOFF_MS,
             );
         } catch (\Throwable $e) {
@@ -1149,6 +1194,10 @@ class CrewOrchestrator
 
     private function failExecution(CrewExecution $execution, string $error): void
     {
+        if ($execution->wasTerminated()) {
+            return;
+        }
+
         $execution->update([
             'status' => CrewExecutionStatus::Failed,
             'error_message' => $error,

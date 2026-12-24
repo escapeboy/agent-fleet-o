@@ -76,6 +76,20 @@ class CrewExecution extends Model
     }
 
     /**
+     * True when the run is Terminated in the database. Reads the current status, so a
+     * stale model in a long-running job still sees the termination.
+     *
+     * @phpstan-impure
+     */
+    public function wasTerminated(): bool
+    {
+        return self::withoutGlobalScopes()
+            ->whereKey($this->getKey())
+            ->where('status', CrewExecutionStatus::Terminated->value)
+            ->exists();
+    }
+
+    /**
      * The budget problem that currently blocks this run's jobs, if any: the linked
      * experiment's spent cap first, then the team's credits.
      */

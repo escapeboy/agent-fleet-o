@@ -4,14 +4,19 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Domain\Crew\Actions\CreateCrewAction;
 use App\Domain\Crew\Actions\ExecuteCrewAction;
+use App\Domain\Crew\Actions\PauseCrewExecutionAction;
+use App\Domain\Crew\Actions\ResumeCrewExecutionAction;
+use App\Domain\Crew\Actions\TerminateCrewExecutionAction;
 use App\Domain\Crew\Actions\UpdateCrewAction;
 use App\Domain\Crew\Enums\CrewProcessType;
 use App\Domain\Crew\Enums\CrewStatus;
+use App\Domain\Crew\Exceptions\InvalidCrewExecutionStateException;
 use App\Domain\Crew\Models\Crew;
 use App\Domain\Crew\Models\CrewExecution;
 use App\Domain\Orchestration\Exceptions\CostGateExceededException;
 use App\Domain\Orchestration\Services\OrchestrationCostEstimator;
 use App\Domain\Orchestration\Services\OrchestrationCostGate;
+use App\Domain\Shared\Models\Team;
 use App\Http\Controllers\Api\V1\Concerns\DocumentsResponses;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\Api\V1\CrewExecutionResource;
@@ -243,5 +248,54 @@ class CrewController extends Controller
         }
 
         return new CrewExecutionResource($execution->load('taskExecutions'));
+    }
+
+    /**
+     * Pause a planning or executing run. Returns 409 in any other status.
+     */
+    public function pauseExecution(Request $request, Crew $crew, CrewExecution $execution, PauseCrewExecutionAction $action): JsonResponse
+    {
+        return $this->transitionExecution($request, $crew, $execution, $action->execute(...));
+    }
+
+    /**
+     * Resume a paused run. Returns 409 in any other status.
+     */
+    public function resumeExecution(Request $request, Crew $crew, CrewExecution $execution, ResumeCrewExecutionAction $action): JsonResponse
+    {
+        return $this->transitionExecution($request, $crew, $execution, $action->execute(...));
+    }
+
+    /**
+     * Terminate a planning, executing or paused run. This is final. Returns 409 in any other status.
+     */
+    public function terminateExecution(Request $request, Crew $crew, CrewExecution $execution, TerminateCrewExecutionAction $action): JsonResponse
+    {
+        return $this->transitionExecution($request, $crew, $execution, $action->execute(...));
+    }
+
+    /**
+     * @param  callable(CrewExecution): CrewExecution  $transition
+     */
+    private function transitionExecution(Request $request, Crew $crew, CrewExecution $execution, callable $transition): JsonResponse
+    {
+        if ($execution->crew_id !== $crew->id) {
+            abort(404);
+        }
+
+        // Checked directly: the generic edit-content gate is always true.
+        $team = Team::withoutGlobalScopes()->find($execution->team_id);
+        abort_unless($team?->memberRole($request->user())?->canEdit() === true, 403);
+
+        try {
+            $execution = $transition($execution);
+        } catch (InvalidCrewExecutionStateException $e) {
+            return response()->json(['message' => $e->getMessage()], 409);
+        }
+
+        return (new CrewExecutionResource($execution))
+            ->invalidates('crews')
+            ->response()
+            ->setStatusCode(200);
     }
 }

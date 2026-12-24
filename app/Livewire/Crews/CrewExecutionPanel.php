@@ -5,7 +5,7 @@ namespace App\Livewire\Crews;
 use App\Domain\Crew\Actions\PauseCrewExecutionAction;
 use App\Domain\Crew\Actions\ResumeCrewExecutionAction;
 use App\Domain\Crew\Actions\ResumeFailedCrewExecutionAction;
-use App\Domain\Crew\Enums\CrewExecutionStatus;
+use App\Domain\Crew\Actions\TerminateCrewExecutionAction;
 use App\Domain\Crew\Enums\CrewTaskStatus;
 use App\Domain\Crew\Exceptions\InvalidCrewExecutionStateException;
 use App\Domain\Crew\Models\CrewExecution;
@@ -18,22 +18,11 @@ class CrewExecutionPanel extends Component
     #[Reactive]
     public string $executionId;
 
-    public function terminateExecution(): void
+    public function terminateExecution(TerminateCrewExecutionAction $action): void
     {
         Gate::authorize('edit-content');
 
-        // Rely on TeamScope: cross-tenant executionId resolves to null,
-        // so an attacker spoofing the Reactive prop cannot terminate
-        // another team's crew run.
-        $execution = CrewExecution::query()->find($this->executionId);
-
-        if ($execution && $execution->status->isActive()) {
-            $execution->update([
-                'status' => CrewExecutionStatus::Terminated,
-                'error_message' => 'Terminated by user.',
-                'completed_at' => now(),
-            ]);
-        }
+        $this->transitionExecution($action->execute(...));
     }
 
     public function pauseExecution(PauseCrewExecutionAction $action): void
