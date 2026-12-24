@@ -24,7 +24,7 @@ class CrewExecutionTerminateTool extends Tool
 
     protected string $name = 'crew_execution_terminate';
 
-    protected string $description = 'Terminate a crew execution (planning, executing or paused). Termination is final: the run cannot be resumed. Calls already in flight finish and are charged, but no new work is started.';
+    protected string $description = 'Terminate a crew execution (planning, executing or paused). Termination is final: the run cannot be resumed. Calls already in flight finish and are charged. No new step starts, but a planning, QA or synthesis step already in progress can still make its remaining AI calls.';
 
     public function schema(JsonSchema $schema): array
     {

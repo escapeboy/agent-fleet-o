@@ -278,7 +278,7 @@ Coordinated execution of multiple agents on a shared goal.
 **REST run control** (`/api/v1`):
 - `POST /crews/{crew}/executions/{execution}/pause` — pauses a planning or executing run.
 - `POST /crews/{crew}/executions/{execution}/resume` — resumes a paused run.
-- `POST /crews/{crew}/executions/{execution}/terminate` — permanently ends a planning, executing or paused run. Calls already in flight finish and are charged; no new work is started.
+- `POST /crews/{crew}/executions/{execution}/terminate` — permanently ends a planning, executing or paused run. Calls already in flight finish and are charged. No new step starts, but a planning, QA or synthesis step already in progress can still make its remaining AI calls.
 
 All three return 403 when the caller's role in the run's team cannot edit (viewer or non-member), 404 when the run does not belong to the crew or is not visible to the caller's team, and 409 when the run's status does not allow the change.
 

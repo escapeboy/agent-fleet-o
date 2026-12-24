@@ -14,7 +14,8 @@ class TerminateCrewExecutionAction
 
     /**
      * Terminate a planning/executing/paused crew run. This is final: calls already in
-     * flight finish and are charged, but no new work starts for a terminated run.
+     * flight finish and are charged. No new step starts, but a planning, QA or synthesis
+     * step already in progress can still make its remaining AI calls.
      *
      * @throws InvalidCrewExecutionStateException
      */
