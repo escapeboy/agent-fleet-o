@@ -9,6 +9,7 @@ enum WebhookEvent: string
     case ProjectRunCompleted = 'project.run.completed';
     case ProjectRunFailed = 'project.run.failed';
     case ApprovalPending = 'approval.pending';
+    case ApprovalExpiring = 'approval.expiring';
     case BudgetWarning = 'budget.warning';
     case AgentSessionCompleted = 'agent.session.completed';
     case AgentSessionFailed = 'agent.session.failed';
@@ -24,6 +25,7 @@ enum WebhookEvent: string
             self::ProjectRunCompleted => 'Project Run Completed',
             self::ProjectRunFailed => 'Project Run Failed',
             self::ApprovalPending => 'Approval Pending',
+            self::ApprovalExpiring => 'Approval Expiring',
             self::BudgetWarning => 'Budget Warning',
             self::AgentSessionCompleted => 'Agent Session Completed',
             self::AgentSessionFailed => 'Agent Session Failed',

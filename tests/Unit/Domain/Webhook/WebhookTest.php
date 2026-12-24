@@ -12,7 +12,9 @@ class WebhookTest extends TestCase
     {
         $cases = WebhookEvent::cases();
 
-        $this->assertCount(11, $cases);
+        $this->assertCount(12, $cases);
+        $this->assertEquals('approval.expiring', WebhookEvent::ApprovalExpiring->value);
+        $this->assertEquals('Approval Expiring', WebhookEvent::ApprovalExpiring->label());
         $this->assertEquals('experiment.completed', WebhookEvent::ExperimentCompleted->value);
         $this->assertEquals('experiment.failed', WebhookEvent::ExperimentFailed->value);
         $this->assertEquals('project.run.completed', WebhookEvent::ProjectRunCompleted->value);

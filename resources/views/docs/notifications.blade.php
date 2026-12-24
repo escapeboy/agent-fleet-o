@@ -39,7 +39,7 @@
                 <tr>
                     <td class="py-2.5 pl-4 pr-6 font-medium text-gray-900">Approval requests</td>
                     <td class="py-2.5 pr-6 text-xs text-gray-600">
-                        When a workflow node or experiment stage requires human approval before continuing
+                        When a workflow node or experiment stage requires human approval before continuing, and once more (in-app and push) shortly before a pending approval expires
                     </td>
                     <td class="py-2.5 pr-4 text-xs text-gray-600">In-app, Email</td>
                 </tr>

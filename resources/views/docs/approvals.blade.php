@@ -72,7 +72,8 @@
       </tbody>
     </table>
   </div>
-  <p class="mt-4 text-gray-600">The <code class="text-sm font-mono bg-gray-100 px-1.5 py-0.5 rounded">approvals:expire-stale</code> scheduled command runs every hour and moves overdue <code>pending</code> requests to <code>expired</code>.</p>
+  <p class="mt-4 text-gray-600">The <code class="text-sm font-mono bg-gray-100 px-1.5 py-0.5 rounded">approvals:expire-stale</code> scheduled command runs every five minutes and moves overdue <code>pending</code> requests to <code>expired</code>.</p>
+  <p class="mt-4 text-gray-600">Before a pending request expires, the team's approvers (every member except viewers and people who have already voted) get one reminder: in-app and push, following their <code>approval.requested</code> notification preferences, plus the <code>approval.expiring</code> webhook event. It is sent when 12 hours remain, or when a quarter of the request's time window remains if that is shorter. For a Human Task with no escalation level left, the SLA deadline counts when it comes first. Chatbot response approvals, on-the-loop requests and action proposals get no reminder.</p>
 
   {{-- Human Tasks --}}
   <h2 class="mt-12 text-2xl font-semibold tracking-tight text-gray-900" id="human-tasks">Human Tasks</h2>
