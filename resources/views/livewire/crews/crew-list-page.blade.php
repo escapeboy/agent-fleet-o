@@ -1,7 +1,7 @@
 <div>
     {{-- Toolbar --}}
     <form class="mb-6 flex flex-wrap items-center gap-4" onsubmit="return false" toolname="search_crews" tooldescription="Filter crews by status and search query">
-        <div class="relative flex-1">
+        <div class="relative min-w-full flex-1 sm:min-w-48">
             <x-form-input wire:model.live.debounce.300ms="search" type="text" placeholder="Search crews..." toolparamdescription="Free-text search across crew names and descriptions">
             </x-form-input>
         </div>
