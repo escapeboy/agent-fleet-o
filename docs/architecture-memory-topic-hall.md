@@ -7,7 +7,7 @@
 
 ```
 [StoreMemoryAction]
-    ↓ topic=null → dispatch ClassifyMemoryTopicJob (async, Haiku)
+    ↓ topic=null → dispatch ClassifyMemoryTopicJob (async, resolved provider's cheap model)
     ↓ topic set  → store directly with topic + category
 
 [RetrieveRelevantMemoriesAction]
@@ -20,9 +20,25 @@
 
 [AutoSaveConversationMemoryJob]
     ↓ fetch last 15 messages from conversation
-    ↓ LLM (Haiku) → extract facts/events/decisions as JSON array
+    ↓ LLM (resolved provider's cheap model) → extract facts/events/decisions as JSON array
     ↓ for each item → StoreMemoryAction (with classified category + topic)
 ```
+
+## Provider and model for memory helper calls
+
+Topic classification (memory and query), merging of similar facts and conversation auto-save use
+`MemoryHelperModelResolver`. It takes the provider resolved for the agent or team, with that
+provider's cheap-tier model where one is configured and the team's model allow-list permits it.
+
+No LLM call is made when:
+- the configured or resolved provider is a local CLI agent or a bridge agent;
+- resolution would move an explicit agent or team choice to another vendor;
+- resolution fails (for example a disallowed model or a data classification rule);
+- the resolved provider and model are not on the team's model allow-list;
+- for auto-save only, the assistant provider (team setting, else global assistant setting, else global
+  default provider) is local.
+
+The result is then: no topic, no merge (only scores, tags and last-access time are updated), or no auto-save.
 
 ## Files to Create
 
@@ -35,7 +51,7 @@
 ### Actions
 - `app/Domain/Memory/Actions/ClassifyMemoryTopicAction.php`
   - `execute(Memory $memory): void`
-  - Calls Haiku with memory content
+  - Calls the resolved provider's cheap model with memory content
   - Returns `topic` (snake_case slug, max 50 chars) + optional `category` suggestion
   - Updates `$memory->topic` (and `$memory->category` if currently null)
 
@@ -49,7 +65,7 @@
   - `__construct(string $conversationId, string $teamId, string $userId)`
   - Fetches last 15 messages from `assistant_messages` where `role IN (user, assistant)`
   - Builds conversation snippet
-  - LLM (Haiku) extracts: `[{content, category, topic, importance}]` (max 5 items)
+  - LLM (resolved provider's cheap model) extracts: `[{content, category, topic, importance}]` (max 5 items)
   - Calls `StoreMemoryAction` for each item with `source_type='assistant_conversation'`, `source_id=$conversationId`
   - Queue: `default`
 
@@ -120,7 +136,7 @@
 
 ## LLM Prompt Design
 
-### ClassifyMemoryTopicAction prompt (Haiku)
+### ClassifyMemoryTopicAction prompt
 ```
 You are a memory classifier. Given a memory content, return JSON with exactly two fields:
 - "topic": a snake_case slug (max 50 chars) naming the context, e.g. "auth_migration", "checkout_flow", "database_design", "user_onboarding". Use null if no clear topic.
@@ -132,7 +148,7 @@ Memory content:
 Return ONLY valid JSON, no explanation.
 ```
 
-### AutoSaveConversationMemoryJob prompt (Haiku)
+### AutoSaveConversationMemoryJob prompt
 ```
 Extract memorable facts from this assistant conversation. Return a JSON array of up to 5 items, each with:
 - "content": the fact/decision/insight to remember (1-2 sentences)

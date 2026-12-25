@@ -2,6 +2,8 @@
 
 namespace App\Domain\Memory\Actions;
 
+use App\Domain\Decision\Services\StructuredDecisionPrompt;
+use App\Domain\Memory\Services\MemoryHelperModelResolver;
 use App\Infrastructure\AI\Contracts\AiGatewayInterface;
 use App\Infrastructure\AI\DTOs\AiRequestDTO;
 use Illuminate\Support\Facades\Cache;
@@ -10,8 +12,6 @@ use Illuminate\Support\Str;
 
 class ClassifyQueryTopicAction
 {
-    private const MODEL = 'claude-haiku-4-5-20251001';
-
     private const SYSTEM_PROMPT = 'You are a memory classifier. Return ONLY valid JSON, no explanation.';
 
     private const USER_PROMPT = <<<'PROMPT'
@@ -28,40 +28,47 @@ PROMPT;
 
     public function __construct(
         private readonly AiGatewayInterface $gateway,
+        private readonly MemoryHelperModelResolver $models,
     ) {}
 
     /**
      * Classify a free-text query into a snake_case topic slug.
-     * Returns null when the query is empty, classification fails, or no clear topic exists.
-     * Caches by SHA-256 hash of the normalised query for 1 hour (Redis).
+     * Returns null when the query is empty, no LLM call is allowed, classification fails,
+     * or no clear topic exists.
+     * Caches by team, provider, model and SHA-256 hash of the normalised query for 1 hour (Redis).
      */
-    public function execute(string $query, ?string $teamId = null): ?string
+    public function execute(string $query, ?string $teamId = null, ?string $agentId = null): ?string
     {
         $query = trim($query);
         if ($query === '') {
             return null;
         }
 
-        $cacheKey = 'memory:query_topic:'.hash('sha256', mb_strtolower($query));
+        $target = $this->models->resolve($teamId, $agentId);
+        if ($target === null) {
+            return null;
+        }
+
+        $cacheKey = implode(':', ['memory:query_topic', $teamId, $target['provider'], $target['model'], hash('sha256', mb_strtolower($query))]);
         $startTime = hrtime(true);
         $gatewayInvoked = false;
 
-        $topic = Cache::remember($cacheKey, self::CACHE_TTL, function () use ($query, $teamId, &$gatewayInvoked) {
+        $topic = Cache::remember($cacheKey, self::CACHE_TTL, function () use ($query, $teamId, $target, &$gatewayInvoked) {
             $gatewayInvoked = true;
 
             try {
                 $response = $this->gateway->complete(new AiRequestDTO(
-                    provider: 'anthropic',
-                    model: self::MODEL,
+                    provider: $target['provider'],
+                    model: $target['model'],
                     systemPrompt: self::SYSTEM_PROMPT,
                     userPrompt: sprintf(self::USER_PROMPT, preg_replace('/[\x00-\x1F\x7F]/u', '', mb_substr($query, 0, self::MAX_QUERY_LENGTH))),
-                    maxTokens: 64,
+                    maxTokens: MemoryHelperModelResolver::MAX_OUTPUT_TOKENS,
                     teamId: $teamId,
                     purpose: 'memory.classify_query',
                     temperature: 0.0,
                 ));
 
-                $result = json_decode(trim($response->content), true);
+                $result = StructuredDecisionPrompt::extractFirstJsonObject($response->content);
                 if (! is_array($result) || empty($result['topic']) || ! is_string($result['topic'])) {
                     return null;
                 }
