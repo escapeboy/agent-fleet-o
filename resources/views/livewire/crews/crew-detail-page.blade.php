@@ -225,6 +225,9 @@
     {{-- Executions Tab --}}
     @if($activeTab === 'executions')
         <div class="space-y-4">
+            @error('rerun')
+                <div class="rounded-lg bg-red-50 p-3 text-sm text-red-700">{{ $message }}</div>
+            @enderror
             @forelse($executions as $execution)
                 <div class="rounded-xl border border-gray-200 bg-white p-6" x-data="{ expanded: false }">
                     <div class="flex items-center justify-between">
@@ -297,6 +300,17 @@
                                             @if($task->duration_ms) &middot; {{ number_format($task->duration_ms / 1000, 1) }}s @endif
                                             @if($task->qa_score) &middot; QA: {{ number_format($task->qa_score * 100) }}% @endif
                                         </span>
+                                        @if(isset($rerunnableTasks[$execution->id][$task->id]))
+                                            @php $dependentCount = $rerunnableTasks[$execution->id][$task->id]; @endphp
+                                            <button type="button"
+                                                wire:click="rerunTask('{{ $execution->id }}', '{{ $task->id }}')"
+                                                wire:confirm="Re-run this task? {{ $dependentCount }} dependent {{ Str::plural('task', $dependentCount) }} will also run. The other tasks are kept. This uses credits."
+                                                wire:loading.attr="disabled"
+                                                wire:target="rerunTask"
+                                                class="text-xs font-medium text-primary-600 hover:text-primary-800 disabled:opacity-50">
+                                                Re-run
+                                            </button>
+                                        @endif
                                     </div>
                                     @if($task->output)
                                         <div x-show="showTaskOutput" x-cloak class="ml-8 mb-2 rounded bg-gray-50 p-2 prose-output max-h-60 overflow-y-auto">
