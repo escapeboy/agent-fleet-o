@@ -40,6 +40,7 @@
                 </a>
             </div>
         @else
+            <div class="overflow-x-auto">
             <table class="min-w-full divide-y divide-gray-200">
                 <thead class="bg-gray-50">
                     <tr>
@@ -91,6 +92,7 @@
                     @endforeach
                 </tbody>
             </table>
+            </div>
 
             <div class="border-t border-gray-200 px-6 py-3">
                 {{ $repositories->links() }}
