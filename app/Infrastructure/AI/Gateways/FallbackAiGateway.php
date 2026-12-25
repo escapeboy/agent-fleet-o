@@ -6,10 +6,12 @@ use App\Domain\Shared\Models\TeamProviderCredential;
 use App\Infrastructure\AI\Contracts\AiGatewayInterface;
 use App\Infrastructure\AI\DTOs\AiRequestDTO;
 use App\Infrastructure\AI\DTOs\AiResponseDTO;
+use App\Infrastructure\AI\Exceptions\PaidProviderBlockedException;
 use App\Infrastructure\AI\Jobs\RunShadowComparisonJob;
 use App\Infrastructure\AI\Services\CircuitBreaker;
 use App\Infrastructure\AI\Services\EscalationStrategy;
 use App\Infrastructure\AI\Services\ProviderRanker;
+use App\Infrastructure\AI\Services\SubscriptionOnlyPolicy;
 use App\Infrastructure\Telemetry\TracerProvider as FleetTracerProvider;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Log;
@@ -81,6 +83,7 @@ class FallbackAiGateway implements AiGatewayInterface
         }
 
         $chain = $this->getFallbackChain($request->provider, $request->model, $request->fallbackChain);
+        [$chain, $blocked] = $this->removeBlockedProviders($chain, $request->teamId);
         $chain = $this->maybeRankChain($chain, $request->gatewaySort);
 
         $lastException = null;
@@ -241,7 +244,7 @@ class FallbackAiGateway implements AiGatewayInterface
 
         // Throw the first exception so the user sees the root cause (e.g. rate limit),
         // not a misleading error from a fallback provider they didn't configure.
-        throw $firstException ?? new \RuntimeException('No available providers in fallback chain');
+        throw $firstException ?? $this->exhaustedChainException($blocked);
     }
 
     public function stream(AiRequestDTO $request, ?callable $onChunk = null): AiResponseDTO
@@ -288,6 +291,7 @@ class FallbackAiGateway implements AiGatewayInterface
         }
 
         $chain = $this->getFallbackChain($request->provider, $request->model, $request->fallbackChain);
+        [$chain, $blocked] = $this->removeBlockedProviders($chain, $request->teamId);
         $chain = $this->maybeRankChain($chain, $request->gatewaySort);
         $firstException = null;
         $lastException = null;
@@ -424,7 +428,7 @@ class FallbackAiGateway implements AiGatewayInterface
             }
         }
 
-        throw $firstException ?? new \RuntimeException('No available providers in fallback chain');
+        throw $firstException ?? $this->exhaustedChainException($blocked);
     }
 
     public function estimateCost(AiRequestDTO $request): int
@@ -455,6 +459,51 @@ class FallbackAiGateway implements AiGatewayInterface
         }
 
         return $chain;
+    }
+
+    /**
+     * Drop providers billed by API key when the team allows only subscription
+     * and local models. The team setting is read only when the chain has one.
+     *
+     * @param  list<array{provider: string, model: string}>  $chain
+     * @return array{0: list<array{provider: string, model: string}>, 1: list<string>} remaining chain, blocked provider names
+     */
+    private function removeBlockedProviders(array $chain, ?string $teamId): array
+    {
+        $policy = app(SubscriptionOnlyPolicy::class);
+        $allowed = [];
+        $blocked = [];
+
+        foreach ($chain as $target) {
+            if ($policy->isPaidProvider($target['provider'])) {
+                $blocked[] = $target['provider'];
+            } else {
+                $allowed[] = $target;
+            }
+        }
+
+        if ($blocked === [] || ! $policy->enabledFor($teamId)) {
+            return [$chain, []];
+        }
+
+        $blocked = array_values(array_unique($blocked));
+
+        Log::warning('AI Gateway: team allows only subscription and local models, skipping paid providers', [
+            'team_id' => $teamId,
+            'providers' => $blocked,
+        ]);
+
+        return [$allowed, $blocked];
+    }
+
+    /**
+     * @param  list<string>  $blocked
+     */
+    private function exhaustedChainException(array $blocked): \RuntimeException
+    {
+        return $blocked === []
+            ? new \RuntimeException('No available providers in fallback chain')
+            : new PaidProviderBlockedException($blocked);
     }
 
     /**

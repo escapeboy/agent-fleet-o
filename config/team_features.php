@@ -35,6 +35,14 @@ return [
         'default' => true,
     ],
 
+    'subscription_only_ai' => [
+        'label' => 'Subscription and local models only',
+        'group' => 'LLM',
+        'description' => 'Refuse agent and assistant calls through the AI gateway instead of using a provider billed by API key. Local agents, Bridge and self-hosted endpoints stay allowed. Embeddings and some background helpers are not covered.',
+        'platform' => null,
+        'default' => false,
+    ],
+
     'loop_detection' => [
         'label' => 'Agent loop detection',
         'group' => 'Agents',

@@ -174,6 +174,26 @@ class TeamFeaturesTest extends TestCase
         $this->assertFalse($row['enabled']);
     }
 
+    public function test_subscription_only_ai_is_opt_in_from_settings_page(): void
+    {
+        [$user, $team] = $this->teamWith(TeamRole::Owner);
+        $this->actingAs($user);
+
+        $this->assertFalse($this->features()->enabled('subscription_only_ai', $team));
+
+        Livewire::test($this->settingsPage())
+            ->call('toggleTeamFeature', 'subscription_only_ai')
+            ->assertHasNoErrors();
+
+        $this->assertTrue($team->fresh()->settings['features']['subscription_only_ai']);
+
+        $list = json_decode((string) (new TeamFeatureListTool)->handle(new Request([]), $this->features())->content(), true);
+        $row = collect($list['features'])->firstWhere('key', 'subscription_only_ai');
+
+        $this->assertFalse($row['default']);
+        $this->assertTrue($row['enabled']);
+    }
+
     public function test_mcp_set_rejects_member_and_unknown_key(): void
     {
         $this->enforceTeamRoles();

@@ -7,6 +7,7 @@ use App\Domain\Shared\Exceptions\AiAccessUnavailableException;
 use App\Infrastructure\AI\Exceptions\LocalAgentErrorResultException;
 use App\Infrastructure\AI\Exceptions\LocalAgentModelUnavailableException;
 use App\Infrastructure\AI\Exceptions\LocalAgentRateLimitException;
+use App\Infrastructure\AI\Exceptions\PaidProviderBlockedException;
 use App\Infrastructure\AI\Exceptions\ProviderKeyRejectedException;
 use App\Mcp\ErrorClassifier;
 use ErrorException;
@@ -148,6 +149,12 @@ final class BeforeSendFilter
         // setup problem: the key is marked rejected and the team's owners/admins
         // are alerted in-app and by email. Not a FleetQ defect.
         if ($e instanceof ProviderKeyRejectedException) {
+            return null;
+        }
+
+        // The team allows only subscription and local models and the request had
+        // none to use. Expected team configuration result, not a FleetQ defect.
+        if ($e instanceof PaidProviderBlockedException) {
             return null;
         }
 

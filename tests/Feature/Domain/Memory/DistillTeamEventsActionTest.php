@@ -11,6 +11,7 @@ use App\Infrastructure\AI\Contracts\AiGatewayInterface;
 use App\Infrastructure\AI\DTOs\AiRequestDTO;
 use App\Infrastructure\AI\DTOs\AiResponseDTO;
 use App\Infrastructure\AI\DTOs\AiUsageDTO;
+use App\Infrastructure\AI\Exceptions\PaidProviderBlockedException;
 use App\Infrastructure\AI\Exceptions\VpsLocalAgentException;
 use App\Infrastructure\AI\Services\ProviderResolver;
 use App\Models\User;
@@ -153,6 +154,25 @@ class DistillTeamEventsActionTest extends TestCase
 
         $store = Mockery::mock(StoreMemoryAction::class);
         $store->shouldNotReceive('execute');
+
+        $result = $this->makeAction($gateway, $store)->execute($this->team->id);
+
+        $this->assertSame(1, $result['events']);
+        $this->assertSame(0, $result['stored']);
+        $this->assertNotNull($this->team->fresh()->settings['memory']['last_event_distill_at'] ?? null);
+    }
+
+    public function test_skips_when_the_team_blocks_paid_providers(): void
+    {
+        $this->auditEntry('experiment.transitioned', now()->subHour());
+
+        $gateway = $this->createMock(AiGatewayInterface::class);
+        $gateway->expects($this->once())
+            ->method('complete')
+            ->willThrowException(new PaidProviderBlockedException(['anthropic']));
+
+        $store = $this->createMock(StoreMemoryAction::class);
+        $store->expects($this->never())->method('execute');
 
         $result = $this->makeAction($gateway, $store)->execute($this->team->id);
 
