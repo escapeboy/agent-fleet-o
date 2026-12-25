@@ -14,19 +14,32 @@ class UpdateAgentRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        // Spending limits: only the team owner or an admin may change an agent's cap.
+        // Spending limits: only the team owner or an admin may change an agent's caps.
         $agent = $this->route('agent');
-        if (! $agent instanceof Agent || ! $this->has('budget_cap_credits')) {
+        if (! $agent instanceof Agent) {
             return true;
         }
 
-        $value = $this->input('budget_cap_credits');
-        $newCap = $value === null || $value === '' ? null : (int) $value;
-        if ($newCap === $agent->budget_cap_credits) {
-            return true;
+        // Field => [current value, value that an empty input stands for].
+        $limits = [
+            'budget_cap_credits' => [$agent->budget_cap_credits, null],
+            'run_cap' => [$agent->run_cap, null],
+            'run_cap_window_hours' => [$agent->runCapWindowHours(), 24],
+        ];
+
+        foreach ($limits as $field => [$current, $empty]) {
+            if (! $this->has($field)) {
+                continue;
+            }
+
+            $value = $this->input($field);
+            $new = $value === null || $value === '' ? $empty : (int) $value;
+            if ($new !== $current) {
+                return BudgetCapPermission::canChange($this->user(), $agent->team_id);
+            }
         }
 
-        return BudgetCapPermission::canChange($this->user(), $agent->team_id);
+        return true;
     }
 
     public function rules(): array
@@ -47,6 +60,8 @@ class UpdateAgentRequest extends FormRequest
             'config.callable_agent_ids.*' => ['uuid', Rule::exists('agents', 'id')->where('team_id', $teamId)],
             'constraints' => ['sometimes', 'array'],
             'budget_cap_credits' => ['sometimes', 'nullable', 'integer', 'min:0'],
+            'run_cap' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:1000000'],
+            'run_cap_window_hours' => ['sometimes', 'nullable', 'integer', Rule::in(Agent::RUN_CAP_WINDOWS)],
             // No 'sometimes' here: required_with must also fire when the other half of the pair is absent.
             'budget_saver_provider' => ['nullable', 'string', 'max:50', 'required_with:budget_saver_model'],
             'budget_saver_model' => ['nullable', 'string', 'max:100', 'required_with:budget_saver_provider'],

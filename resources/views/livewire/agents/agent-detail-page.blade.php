@@ -106,6 +106,20 @@
                     @endif
                 </div>
 
+                {{-- Run cap --}}
+                <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <x-form-input wire:model.number="editRunCap" label="Run cap" type="number" min="1" max="1000000"
+                        hint="Leave empty for unlimited" :error="$errors->first('editRunCap')" />
+
+                    <x-form-select wire:model.number="editRunCapWindowHours" label="Run cap window"
+                        hint="Starts with the first counted run and lasts this long"
+                        :error="$errors->first('editRunCapWindowHours')">
+                        <option value="24">24 hours</option>
+                        <option value="72">72 hours</option>
+                        <option value="168">7 days</option>
+                    </x-form-select>
+                </div>
+
                 {{-- Budget saver --}}
                 <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
                     <x-form-select wire:model="editBudgetSaverProvider" label="Budget Saver Provider"
@@ -581,6 +595,12 @@
                 <div class="text-sm text-gray-500">Budget Remaining</div>
                 @if($agent->resetsAt() !== null)
                     <div class="text-xs text-gray-400" title="{{ $agent->resetsAt()->toIso8601String() }}">Resets {{ $agent->resetsAt()->diffForHumans() }}</div>
+                @endif
+                @if($agent->run_cap !== null)
+                    <div class="mt-1 text-xs text-gray-500">{{ number_format($agent->effectiveRunCount()) }} / {{ number_format($agent->run_cap) }} runs used</div>
+                    @if($agent->runCapResetsAt() !== null)
+                        <div class="text-xs text-gray-400" title="{{ $agent->runCapResetsAt()->toIso8601String() }}">Run cap resets {{ $agent->runCapResetsAt()->diffForHumans() }}</div>
+                    @endif
                 @endif
             </div>
         </div>

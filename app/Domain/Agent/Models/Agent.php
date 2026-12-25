@@ -58,6 +58,11 @@ use Illuminate\Support\Facades\Log;
  * @property string|null $budget_saver_model
  * @property int|null $budget_saver_threshold_pct
  * @property int|null $max_credits_per_call
+ * @property int|null $run_cap
+ * @property int|null $run_cap_window_hours
+ * @property int $run_window_count
+ * @property Carbon|null $run_window_started_at
+ * @property Carbon|null $run_cap_notified_at
  * @property int $cost_per_1k_input
  * @property int $cost_per_1k_output
  * @property Carbon|null $last_health_check
@@ -68,6 +73,9 @@ class Agent extends Model
 
     /** Days after deletion during which an agent can still be restored. */
     public const RESTORE_WINDOW_DAYS = 30;
+
+    /** Allowed run cap window lengths in hours. */
+    public const RUN_CAP_WINDOWS = [24, 72, 168];
 
     /**
      * Text fields to be scanned for accidentally embedded secrets.
@@ -101,6 +109,8 @@ class Agent extends Model
         'budget_saver_model',
         'budget_saver_threshold_pct',
         'max_credits_per_call',
+        'run_cap',
+        'run_cap_window_hours',
         'evaluation_enabled',
         'evaluation_sample_rate',
         'evaluation_model',
@@ -161,6 +171,11 @@ class Agent extends Model
             'budget_warned_at' => 'datetime',
             'budget_saver_threshold_pct' => 'integer',
             'max_credits_per_call' => 'integer',
+            'run_cap' => 'integer',
+            'run_cap_window_hours' => 'integer',
+            'run_window_count' => 'integer',
+            'run_window_started_at' => 'datetime',
+            'run_cap_notified_at' => 'datetime',
             'evaluation_enabled' => 'boolean',
             'evaluation_sample_rate' => 'float',
             'evaluation_criteria' => 'array',
@@ -468,6 +483,92 @@ class Agent extends Model
                 ]);
             }
         }
+    }
+
+    public function runCapWindowHours(): int
+    {
+        return $this->run_cap_window_hours ?? 24;
+    }
+
+    /**
+     * Runs counted in the current window: 0 once the window has expired.
+     */
+    public function effectiveRunCount(): int
+    {
+        return $this->isRunWindowActive() ? (int) $this->run_window_count : 0;
+    }
+
+    /**
+     * When the current run window ends, or null when there is no cap or no active window.
+     */
+    public function runCapResetsAt(): ?Carbon
+    {
+        if ($this->run_cap === null || ! $this->isRunWindowActive()) {
+            return null;
+        }
+
+        return $this->run_window_started_at?->copy()->addHours($this->runCapWindowHours());
+    }
+
+    /**
+     * Take one run slot under a row lock. The window is fixed: it starts with the
+     * first counted run and lasts 24, 72 or 168 hours. A refused run is not
+     * counted. "notify" is true once per window, when the cap is reached.
+     *
+     * @return array{allowed: bool, notify: bool}
+     */
+    public function claimRun(): array
+    {
+        if ($this->run_cap === null) {
+            return ['allowed' => true, 'notify' => false];
+        }
+
+        [$locked, $result] = DB::transaction(function () {
+            $locked = self::withoutGlobalScopes()->lockForUpdate()->where('id', $this->id)->first();
+            if ($locked === null || $locked->run_cap === null) {
+                return [$locked, ['allowed' => true, 'notify' => false]];
+            }
+
+            if (! $locked->isRunWindowActive()) {
+                $locked->forceFill([
+                    'run_window_count' => 0,
+                    'run_window_started_at' => now(),
+                    'run_cap_notified_at' => null,
+                ]);
+            }
+
+            $allowed = $locked->run_window_count < $locked->run_cap;
+            if ($allowed) {
+                $locked->forceFill(['run_window_count' => $locked->run_window_count + 1]);
+            }
+
+            $notify = false;
+            if ($locked->run_window_count < $locked->run_cap) {
+                $locked->forceFill(['run_cap_notified_at' => null]);
+            } elseif ($locked->run_cap_notified_at === null) {
+                $locked->forceFill(['run_cap_notified_at' => now()]);
+                $notify = true;
+            }
+
+            $locked->save();
+
+            return [$locked, ['allowed' => $allowed, 'notify' => $notify]];
+        });
+
+        if ($locked instanceof self) {
+            $keys = ['run_cap', 'run_cap_window_hours', 'run_window_count', 'run_window_started_at', 'run_cap_notified_at'];
+            $fresh = array_intersect_key($locked->getAttributes(), array_flip($keys));
+            $this->setRawAttributes(array_merge($this->getAttributes(), $fresh));
+            $this->syncOriginalAttributes(array_keys($fresh));
+        }
+
+        return $result;
+    }
+
+    private function isRunWindowActive(): bool
+    {
+        return $this->run_window_started_at !== null
+            && $this->run_window_started_at->copy()->addHours($this->runCapWindowHours())->isFuture();
     }
 
     private function isBudgetSpendStale(): bool

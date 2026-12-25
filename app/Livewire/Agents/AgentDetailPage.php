@@ -84,6 +84,11 @@ class AgentDetailPage extends Component
     /** '' = lifetime cap, 'daily' or 'monthly' = cap resets at the UTC day/month start. */
     public string $editBudgetPeriod = '';
 
+    /** null = no run cap. */
+    public ?int $editRunCap = null;
+
+    public int $editRunCapWindowHours = 24;
+
     /** Cheaper provider/model used once spend reaches the saver threshold of the cap. */
     public string $editBudgetSaverProvider = '';
 
@@ -305,6 +310,8 @@ class AgentDetailPage extends Component
         $this->editModel = $this->agent->model;
         $this->editBudgetCap = $this->agent->budget_cap_credits;
         $this->editBudgetPeriod = $this->agent->budget_period ?? '';
+        $this->editRunCap = $this->agent->run_cap;
+        $this->editRunCapWindowHours = $this->agent->runCapWindowHours();
         $this->editBudgetSaverProvider = $this->agent->budget_saver_provider ?? '';
         $this->editBudgetSaverModel = $this->agent->budget_saver_model ?? '';
         $this->editBudgetSaverThresholdPct = $this->agent->budget_saver_threshold_pct;
@@ -403,6 +410,8 @@ class AgentDetailPage extends Component
             'editUseToolSearch' => ['nullable', 'boolean'],
             'editToolSearchTopK' => ['nullable', 'integer', 'min:1', 'max:20'],
             'editBudgetPeriod' => 'nullable|in:daily,monthly',
+            'editRunCap' => 'nullable|integer|min:1|max:1000000',
+            'editRunCapWindowHours' => ['required', 'integer', Rule::in(Agent::RUN_CAP_WINDOWS)],
             'editBudgetSaverProvider' => 'nullable|string|max:50|required_with:editBudgetSaverModel',
             'editBudgetSaverModel' => 'nullable|string|max:100|required_with:editBudgetSaverProvider',
             'editBudgetSaverThresholdPct' => 'nullable|integer|min:1|max:100',
@@ -410,9 +419,14 @@ class AgentDetailPage extends Component
 
         // Spending limits: only the team owner or an admin may change them.
         $budgetChanged = $this->editBudgetCap !== $this->agent->budget_cap_credits
-            || ($this->editBudgetPeriod ?: null) !== $this->agent->budget_period;
+            || ($this->editBudgetPeriod ?: null) !== $this->agent->budget_period
+            || $this->editRunCap !== $this->agent->run_cap
+            || $this->editRunCapWindowHours !== $this->agent->runCapWindowHours();
         if ($budgetChanged && ! BudgetCapPermission::canChange(auth()->user(), $this->agent->team_id)) {
-            $this->addError('editBudgetCap', BudgetCapPermission::DENIED_MESSAGE);
+            // Shown on the run cap field when only the run cap or its window changed.
+            $creditCapChanged = $this->editBudgetCap !== $this->agent->budget_cap_credits
+                || ($this->editBudgetPeriod ?: null) !== $this->agent->budget_period;
+            $this->addError($creditCapChanged ? 'editBudgetCap' : 'editRunCap', BudgetCapPermission::DENIED_MESSAGE);
 
             return;
         }
@@ -545,6 +559,11 @@ class AgentDetailPage extends Component
             'model' => $this->editModel,
             'budget_cap_credits' => $this->editBudgetCap,
             'budget_period' => $this->editBudgetPeriod ?: null,
+            'run_cap' => $this->editRunCap,
+            // An untouched default window stays null, so it records no revision.
+            'run_cap_window_hours' => $this->editRunCapWindowHours === $this->agent->runCapWindowHours()
+                ? $this->agent->run_cap_window_hours
+                : $this->editRunCapWindowHours,
             'budget_saver_provider' => $this->editBudgetSaverProvider ?: null,
             'budget_saver_model' => $this->editBudgetSaverModel ?: null,
             'budget_saver_threshold_pct' => $this->editBudgetSaverThresholdPct,
