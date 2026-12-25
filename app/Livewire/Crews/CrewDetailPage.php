@@ -7,11 +7,13 @@ use App\Domain\Agent\Models\Agent;
 use App\Domain\Budget\Services\BudgetCapPermission;
 use App\Domain\Crew\Actions\ExportCrewYamlAction;
 use App\Domain\Crew\Actions\ReorderCrewMembersAction;
+use App\Domain\Crew\Actions\RerunCrewTaskAction;
 use App\Domain\Crew\Actions\UpdateCrewAction;
 use App\Domain\Crew\Enums\CrewExecutionStatus;
 use App\Domain\Crew\Enums\CrewProcessType;
 use App\Domain\Crew\Enums\CrewStatus;
 use App\Domain\Crew\Enums\CrewTaskStatus;
+use App\Domain\Crew\Exceptions\InvalidCrewExecutionStateException;
 use App\Domain\Crew\Models\Crew;
 use App\Domain\Crew\Models\CrewExecution;
 use App\Domain\Crew\Models\CrewMember;
@@ -270,6 +272,26 @@ class CrewDetailPage extends Component
         session()->flash('message', 'Worker order updated.');
     }
 
+    /**
+     * Run one task of a completed run again, with the tasks that depend on it.
+     */
+    public function rerunTask(string $executionId, string $taskId, RerunCrewTaskAction $action): void
+    {
+        Gate::authorize('edit-content');
+
+        $this->resetErrorBag('rerun');
+
+        // Through the relation, so runs of another crew or team are not found.
+        /** @var CrewExecution $execution */
+        $execution = $this->crew->executions()->whereKey($executionId)->firstOrFail();
+
+        try {
+            $action->execute($execution, $taskId);
+        } catch (InvalidCrewExecutionStateException $e) {
+            $this->addError('rerun', $e->getMessage());
+        }
+    }
+
     public function deleteCrew(): void
     {
         Gate::authorize('edit-content');
@@ -377,10 +399,20 @@ class CrewDetailPage extends Component
         // Crew::executions() carries no generic annotation, so narrow explicitly for static analysis.
         $latestExecution = $executions->first();
 
+        $rerunnableTasks = [];
+        if ($this->activeTab === 'executions' && Gate::allows('edit-content')) {
+            $rerun = app(RerunCrewTaskAction::class);
+            /** @var CrewExecution $execution */
+            foreach ($executions as $execution) {
+                $rerunnableTasks[$execution->id] = $rerun->rerunnableTasks($execution);
+            }
+        }
+
         return view('livewire.crews.crew-detail-page', [
             'agents' => $agents,
             'members' => $members,
             'executions' => $executions,
+            'rerunnableTasks' => $rerunnableTasks,
             'processTypes' => CrewProcessType::cases(),
             'activeAgentIds' => $activeAgentIds,
             'hasActiveExecution' => count($activeAgentIds) > 0,
