@@ -4,6 +4,7 @@ namespace App\Domain\Memory\Actions;
 
 use App\Domain\Memory\Enums\MemoryCategory;
 use App\Domain\Memory\Models\Memory;
+use App\Domain\Memory\Services\MemoryHelperModelResolver;
 use App\Infrastructure\AI\Contracts\AiGatewayInterface;
 use App\Infrastructure\AI\DTOs\AiRequestDTO;
 use Illuminate\Support\Facades\Log;
@@ -11,8 +12,6 @@ use Illuminate\Support\Str;
 
 class ClassifyMemoryTopicAction
 {
-    private const MODEL = 'claude-haiku-4-5-20251001';
-
     private const SYSTEM_PROMPT = 'You are a memory classifier. Return ONLY valid JSON, no explanation.';
 
     private const USER_PROMPT = <<<'PROMPT'
@@ -26,6 +25,7 @@ PROMPT;
 
     public function __construct(
         private readonly AiGatewayInterface $gateway,
+        private readonly MemoryHelperModelResolver $models,
     ) {}
 
     /**
@@ -42,10 +42,15 @@ PROMPT;
             return;
         }
 
+        $target = $this->models->resolve($memory->team_id, $memory->agent_id);
+        if ($target === null) {
+            return;
+        }
+
         try {
             $response = $this->gateway->complete(new AiRequestDTO(
-                provider: 'anthropic',
-                model: self::MODEL,
+                provider: $target['provider'],
+                model: $target['model'],
                 systemPrompt: self::SYSTEM_PROMPT,
                 userPrompt: sprintf(self::USER_PROMPT, mb_substr($memory->content, 0, 500)),
                 maxTokens: 128,

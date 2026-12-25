@@ -2,12 +2,16 @@
 
 namespace Tests\Feature\Domain\Chatbot;
 
+use App\Domain\Agent\Models\Agent;
+use App\Domain\Chatbot\Enums\ChatbotType;
+use App\Domain\Chatbot\Models\Chatbot;
 use App\Domain\Chatbot\Services\ChatbotMemoryContextProvider;
 use App\Domain\Memory\Actions\ClassifyQueryTopicAction;
 use App\Domain\Memory\Actions\RetrieveRelevantMemoriesAction;
 use App\Domain\Shared\Models\Team;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Mockery;
+use Mockery\MockInterface;
 use Tests\TestCase;
 
 class ChatbotMemoryContextProviderTest extends TestCase
@@ -28,11 +32,12 @@ class ChatbotMemoryContextProviderTest extends TestCase
         return (object) ['content' => $content, 'tier' => $tier];
     }
 
-    private function makeProvider(
-        RetrieveRelevantMemoriesAction $retrieve,
-        ClassifyQueryTopicAction $classify,
-    ): ChatbotMemoryContextProvider {
-        return new ChatbotMemoryContextProvider($retrieve, $classify);
+    private function makeProvider(MockInterface $retrieve, MockInterface $classify): ChatbotMemoryContextProvider
+    {
+        $this->app->instance(RetrieveRelevantMemoriesAction::class, $retrieve);
+        $this->app->instance(ClassifyQueryTopicAction::class, $classify);
+
+        return $this->app->make(ChatbotMemoryContextProvider::class);
     }
 
     // ─── Flag OFF (default) ────────────────────────────────────────────────────
@@ -90,6 +95,31 @@ class ChatbotMemoryContextProviderTest extends TestCase
 
         $this->assertSame('auth_migration', $capturedTopic);
         $this->assertStringContainsString('Auth fact', $result);
+    }
+
+    public function test_chatbot_agent_id_is_passed_to_classifier(): void
+    {
+        config(['chat.memory.topic_filter_enabled' => true]);
+
+        $agent = Agent::factory()->create(['team_id' => $this->team->id]);
+        $chatbot = Chatbot::create([
+            'team_id' => $this->team->id,
+            'agent_id' => $agent->id,
+            'name' => 'Help',
+            'slug' => 'help',
+            'type' => ChatbotType::HelpBot,
+        ]);
+
+        $classify = Mockery::mock(ClassifyQueryTopicAction::class);
+        $classify->shouldReceive('execute')
+            ->once()
+            ->with('How do I pay?', $this->team->id, $agent->id)
+            ->andReturn(null);
+
+        $retrieve = Mockery::mock(RetrieveRelevantMemoriesAction::class);
+        $retrieve->shouldReceive('execute')->once()->andReturn(collect());
+
+        $this->assertNull($this->makeProvider($retrieve, $classify)->retrieveContext('How do I pay?', 'user', $chatbot->id));
     }
 
     // ─── Flag ON — classifier returns null ─────────────────────────────────────

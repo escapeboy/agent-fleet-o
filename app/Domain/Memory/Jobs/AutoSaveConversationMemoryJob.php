@@ -6,8 +6,11 @@ use App\Domain\Assistant\Models\AssistantConversation;
 use App\Domain\Memory\Actions\StoreMemoryAction;
 use App\Domain\Memory\Enums\MemoryCategory;
 use App\Domain\Memory\Enums\MemoryTier;
+use App\Domain\Memory\Services\MemoryHelperModelResolver;
+use App\Domain\Shared\Models\Team;
 use App\Infrastructure\AI\Contracts\AiGatewayInterface;
 use App\Infrastructure\AI\DTOs\AiRequestDTO;
+use App\Models\GlobalSetting;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\Log;
@@ -19,8 +22,6 @@ class AutoSaveConversationMemoryJob implements ShouldQueue
     public int $tries = 2;
 
     public int $timeout = 60;
-
-    private const MODEL = 'claude-haiku-4-5-20251001';
 
     private const SYSTEM_PROMPT = 'You are a memory extractor. Return ONLY valid JSON array, no explanation.';
 
@@ -48,7 +49,7 @@ PROMPT;
         $this->onQueue('ai-calls');
     }
 
-    public function handle(AiGatewayInterface $gateway, StoreMemoryAction $store): void
+    public function handle(AiGatewayInterface $gateway, StoreMemoryAction $store, MemoryHelperModelResolver $models): void
     {
         $conversation = AssistantConversation::withoutGlobalScopes()
             ->where('id', $this->conversationId)
@@ -56,6 +57,27 @@ PROMPT;
             ->first();
 
         if (! $conversation) {
+            return;
+        }
+
+        $assistantProvider = Team::withoutGlobalScopes()->find($this->teamId)?->settings['assistant_llm_provider']
+            ?? GlobalSetting::get('assistant_llm_provider');
+
+        if ($models->isLocalProvider($assistantProvider)) {
+            Log::debug('AutoSaveConversationMemoryJob: skipped, assistant provider is local', [
+                'conversation_id' => $this->conversationId,
+            ]);
+
+            return;
+        }
+
+        $target = $models->resolve($this->teamId);
+
+        if ($target === null) {
+            Log::debug('AutoSaveConversationMemoryJob: skipped, no provider for memory calls', [
+                'conversation_id' => $this->conversationId,
+            ]);
+
             return;
         }
 
@@ -79,8 +101,8 @@ PROMPT;
 
         try {
             $response = $gateway->complete(new AiRequestDTO(
-                provider: 'anthropic',
-                model: self::MODEL,
+                provider: $target['provider'],
+                model: $target['model'],
                 systemPrompt: self::SYSTEM_PROMPT,
                 userPrompt: sprintf(self::USER_PROMPT, $snippet),
                 maxTokens: 512,
