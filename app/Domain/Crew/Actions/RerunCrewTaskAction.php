@@ -231,8 +231,8 @@ class RerunCrewTaskAction
     }
 
     /**
-     * Why the task cannot be run again. The rules make sure the run cannot end in a
-     * deadlock after credits were spent.
+     * Why the task cannot be run again. The rules refuse a re-run whose dependents could
+     * never be unblocked, because of a kept task without a result or a skipped task.
      *
      * @param  Collection<int, CrewTaskExecution>  $tasks
      * @param  array<string, string>  $agentBlockReasons
@@ -269,6 +269,13 @@ class RerunCrewTaskAction
 
             if ($agentBlockReason !== null) {
                 return "Task \"{$task->title}\" cannot run: {$agentBlockReason}.";
+            }
+
+            // CrewOrchestrator::dispatchTask() does not unblock the dependents of a task it
+            // skips, so the run would stay in Executing with their outputs already erased.
+            if (! empty($task->getAttribute('skip_condition'))
+                && $this->dependencyGraph->downstreamIds($tasks, (string) $task->id) !== []) {
+                return "Task \"{$task->title}\" may be skipped by its condition, which would leave its dependent tasks blocked.";
             }
 
             foreach ((array) $task->getAttribute('depends_on') as $dependencyId) {
