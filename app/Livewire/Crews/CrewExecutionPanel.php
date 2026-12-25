@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Crews;
 
+use App\Domain\Budget\Services\BudgetCapPermission;
 use App\Domain\Crew\Actions\PauseCrewExecutionAction;
 use App\Domain\Crew\Actions\ResumeCrewExecutionAction;
 use App\Domain\Crew\Actions\ResumeFailedCrewExecutionAction;
@@ -9,6 +10,7 @@ use App\Domain\Crew\Actions\TerminateCrewExecutionAction;
 use App\Domain\Crew\Enums\CrewTaskStatus;
 use App\Domain\Crew\Exceptions\InvalidCrewExecutionStateException;
 use App\Domain\Crew\Models\CrewExecution;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Attributes\Reactive;
 use Livewire\Component;
@@ -17,6 +19,8 @@ class CrewExecutionPanel extends Component
 {
     #[Reactive]
     public string $executionId;
+
+    public string $newRunCap = '';
 
     public function terminateExecution(TerminateCrewExecutionAction $action): void
     {
@@ -44,6 +48,36 @@ class CrewExecutionPanel extends Component
         Gate::authorize('edit-content');
 
         $this->transitionExecution($action->execute(...));
+    }
+
+    public function raiseCapAndResume(ResumeFailedCrewExecutionAction $action): void
+    {
+        Gate::authorize('edit-content');
+
+        $execution = CrewExecution::query()->find($this->executionId);
+
+        if (! $execution) {
+            return;
+        }
+
+        if (! BudgetCapPermission::canChange(auth()->user(), $execution->team_id)) {
+            $this->addError('newRunCap', BudgetCapPermission::DENIED_MESSAGE);
+
+            return;
+        }
+
+        // The upper bound is the limit of a PostgreSQL integer column.
+        $this->validate(['newRunCap' => 'required|integer|min:1|max:2147483647'], attributes: ['newRunCap' => 'new cap']);
+
+        try {
+            $action->execute($execution, (int) $this->newRunCap, auth()->user());
+        } catch (InvalidCrewExecutionStateException|AuthorizationException $e) {
+            $this->addError('newRunCap', $e->getMessage());
+
+            return;
+        }
+
+        $this->reset('newRunCap');
     }
 
     /**
@@ -94,6 +128,8 @@ class CrewExecutionPanel extends Component
         $chatMessages = $execution->chatMessages ?? collect();
         $isChatRoom = ($execution->config_snapshot['process_type'] ?? '') === 'chat_room';
         $canResumeFailed = ResumeFailedCrewExecutionAction::canResume($execution);
+        $canRaiseCap = ResumeFailedCrewExecutionAction::canRaiseCapAndResume($execution)
+            && BudgetCapPermission::canChange(auth()->user(), $execution->team_id);
 
         return view('livewire.crews.crew-execution-panel', [
             'execution' => $execution,
@@ -105,6 +141,7 @@ class CrewExecutionPanel extends Component
             'chatMessages' => $chatMessages,
             'isChatRoom' => $isChatRoom,
             'canResumeFailed' => $canResumeFailed,
+            'canRaiseCap' => $canRaiseCap,
             'canEdit' => $canEdit,
         ]);
     }

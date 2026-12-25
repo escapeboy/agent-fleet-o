@@ -91,6 +91,31 @@
             </div>
         @endif
 
+        @if($canRaiseCap ?? false)
+            <form wire:submit="raiseCapAndResume" class="mb-4 rounded-lg border border-gray-200 p-3">
+                <div class="flex flex-wrap items-start gap-3">
+                    <div class="w-full sm:w-64">
+                        <x-form-input type="number" wire:model="newRunCap" id="new-run-cap-{{ $execution->id }}"
+                            label="New credit cap for this run" min="{{ $execution->total_cost_credits + 1 }}" compact
+                            :hint="'Spent '.$execution->total_cost_credits.' credits; current cap '.$execution->max_credits_per_run.'.'"
+                            :error="$errors->first('newRunCap')" />
+                    </div>
+                    <button type="submit" wire:loading.attr="disabled" wire:target="raiseCapAndResume"
+                        class="rounded bg-green-100 px-3 py-1.5 text-sm font-medium text-green-700 hover:bg-green-200 disabled:cursor-not-allowed disabled:opacity-50 sm:mt-6">
+                        Raise cap and resume
+                    </button>
+                </div>
+                <p class="mt-2 text-xs text-gray-500">
+                    Validated tasks are kept. Other tasks run again and use credits. The new cap applies to this run only.
+                </p>
+            </form>
+        @else
+            {{-- A refused submit can also hide the form; the reason must still show. --}}
+            @error('newRunCap')
+                <div class="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">{{ $message }}</div>
+            @enderror
+        @endif
+
         {{-- Task list --}}
         <div class="space-y-1">
             @foreach($tasks as $task)
