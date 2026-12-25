@@ -226,7 +226,9 @@
     @if($activeTab === 'executions')
         <div class="space-y-4">
             @error('rerun')
-                <div class="rounded-lg bg-red-50 p-3 text-sm text-red-700">{{ $message }}</div>
+                {{-- The button can be far down the list, so bring the refusal into view. --}}
+                <div role="alert" x-data x-init="$el.scrollIntoView({ block: 'nearest' })"
+                    class="rounded-lg bg-red-50 p-3 text-sm text-red-700">{{ $message }}</div>
             @enderror
             @forelse($executions as $execution)
                 <div class="rounded-xl border border-gray-200 bg-white p-6" x-data="{ expanded: false }">
@@ -287,12 +289,12 @@
                         @else
                             @foreach($execution->taskExecutions as $task)
                                 <div x-data="{ showTaskOutput: false }">
-                                    <div class="flex items-center gap-3 border-b border-gray-50 py-2 last:border-0">
+                                    <div class="flex flex-wrap items-center gap-3 border-b border-gray-50 py-2 last:border-0 sm:flex-nowrap">
                                         <span class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium
                                             bg-{{ $task->status->color() }}-100 text-{{ $task->status->color() }}-700">
                                             {{ $task->status->label() }}
                                         </span>
-                                        <button @click="showTaskOutput = !showTaskOutput" class="flex-1 text-left text-sm text-gray-700 hover:text-gray-900">
+                                        <button @click="showTaskOutput = !showTaskOutput" class="min-w-40 flex-1 text-left text-sm text-gray-700 hover:text-gray-900 sm:min-w-0">
                                             {{ $task->title }}
                                         </button>
                                         <span class="text-xs text-gray-400">
@@ -301,13 +303,21 @@
                                             @if($task->qa_score) &middot; QA: {{ number_format($task->qa_score * 100) }}% @endif
                                         </span>
                                         @if(isset($rerunnableTasks[$execution->id][$task->id]))
-                                            @php $dependentCount = $rerunnableTasks[$execution->id][$task->id]; @endphp
+                                            @php
+                                                $dependentCount = $rerunnableTasks[$execution->id][$task->id];
+                                                $dependentNote = $dependentCount === 0
+                                                    ? 'No other task depends on it.'
+                                                    : $dependentCount.' dependent '.Str::plural('task', $dependentCount).' will also run.';
+                                            @endphp
                                             <button type="button"
                                                 wire:click="rerunTask('{{ $execution->id }}', '{{ $task->id }}')"
-                                                wire:confirm="Re-run this task? {{ $dependentCount }} dependent {{ Str::plural('task', $dependentCount) }} will also run. The other tasks are kept. This uses credits."
+                                                wire:confirm="Re-run this task? {{ $dependentNote }} The other tasks are kept. This uses credits."
                                                 wire:loading.attr="disabled"
                                                 wire:target="rerunTask"
-                                                class="text-xs font-medium text-primary-600 hover:text-primary-800 disabled:opacity-50">
+                                                aria-label="Re-run task: {{ $task->title }}"
+                                                class="ml-auto inline-flex min-h-11 min-w-11 items-center justify-center gap-1 text-xs font-medium text-primary-600 hover:text-primary-800 disabled:opacity-50 sm:ml-0 sm:min-h-6">
+                                                <i wire:loading wire:target="rerunTask('{{ $execution->id }}', '{{ $task->id }}')"
+                                                    class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i>
                                                 Re-run
                                             </button>
                                         @endif
