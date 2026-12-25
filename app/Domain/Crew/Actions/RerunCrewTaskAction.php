@@ -2,6 +2,8 @@
 
 namespace App\Domain\Crew\Actions;
 
+use App\Domain\Agent\Enums\AgentStatus;
+use App\Domain\Agent\Models\Agent;
 use App\Domain\Crew\Enums\CrewExecutionStatus;
 use App\Domain\Crew\Enums\CrewProcessType;
 use App\Domain\Crew\Enums\CrewTaskStatus;
@@ -9,6 +11,7 @@ use App\Domain\Crew\Exceptions\InvalidCrewExecutionStateException;
 use App\Domain\Crew\Jobs\ExecuteCrewJob;
 use App\Domain\Crew\Models\Crew;
 use App\Domain\Crew\Models\CrewExecution;
+use App\Domain\Crew\Models\CrewMember;
 use App\Domain\Crew\Models\CrewTaskExecution;
 use App\Domain\Crew\Services\DependencyGraph;
 use App\Domain\Crew\Services\TaskDependencyResolver;
@@ -16,6 +19,7 @@ use App\Domain\Shared\Scopes\TeamScope;
 use App\Domain\Website\Models\Website;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 class RerunCrewTaskAction
 {
@@ -61,7 +65,12 @@ class RerunCrewTaskAction
                 throw new InvalidCrewExecutionStateException('This task does not belong to the run.');
             }
 
-            $this->refuseWhen($this->taskBlockReason($tasks, $target));
+            $this->refuseWhen($this->taskBlockReason(
+                $tasks,
+                $target,
+                $this->agentBlockReasons($current, $tasks),
+                $this->claimingAgentId($current),
+            ));
 
             $resetIds = [$taskId, ...$this->dependencyGraph->downstreamIds($tasks, $taskId)];
             $this->resetTasks($tasks, $target, $resetIds);
@@ -91,10 +100,12 @@ class RerunCrewTaskAction
         }
 
         $tasks = $this->loadTasks($execution);
+        $agentBlockReasons = $this->agentBlockReasons($execution, $tasks);
+        $claimingAgentId = $this->claimingAgentId($execution);
         $rerunnable = [];
 
         foreach ($tasks as $task) {
-            if ($this->taskBlockReason($tasks, $task) === null) {
+            if ($this->taskBlockReason($tasks, $task, $agentBlockReasons, $claimingAgentId) === null) {
                 $rerunnable[(string) $task->id] = count($this->dependencyGraph->downstreamIds($tasks, (string) $task->id));
             }
         }
@@ -142,6 +153,16 @@ class RerunCrewTaskAction
             return 'This run generated a website, so its tasks cannot be re-run.';
         }
 
+        // Both agents come from the snapshot; without them every task fails QA or synthesis fails.
+        $requiredIds = array_unique(array_filter([
+            data_get($snapshot, 'coordinator.id'),
+            data_get($snapshot, 'qa_agent.id'),
+        ]));
+
+        if (Agent::withoutGlobalScopes()->whereKey($requiredIds)->count() < count($requiredIds)) {
+            return 'The coordinator or QA agent of this run no longer exists.';
+        }
+
         if ($execution->runBudgetExceeded()) {
             return 'This run reached its credit cap.';
         }
@@ -151,13 +172,78 @@ class RerunCrewTaskAction
     }
 
     /**
+     * The agent that will claim the re-run task in a Self-Claim run, or null for other
+     * process types. CrewOrchestrator::dispatchSelfClaim() seeds one worker per pending
+     * task, so the single pending task always goes to the first worker of the snapshot,
+     * or to the coordinator when there are no workers.
+     */
+    private function claimingAgentId(CrewExecution $execution): ?string
+    {
+        $snapshot = $execution->getAttribute('config_snapshot');
+
+        if (data_get($snapshot, 'process_type') !== CrewProcessType::SelfClaim->value) {
+            return null;
+        }
+
+        $id = empty(data_get($snapshot, 'workers'))
+            ? data_get($snapshot, 'coordinator.id')
+            : data_get($snapshot, 'workers.0.id');
+
+        return is_string($id) ? $id : null;
+    }
+
+    /**
+     * Agents of this run that would refuse every task, keyed by agent ID. Re-running one
+     * of their tasks would only discard its output. Mirrors the checks made by
+     * ExecuteCrewTaskJob and ExecuteAgentAction.
+     *
+     * @param  Collection<int, CrewTaskExecution>  $tasks
+     * @return array<string, string>
+     */
+    private function agentBlockReasons(CrewExecution $execution, Collection $tasks): array
+    {
+        $agentIds = $tasks->pluck('agent_id')->push($this->claimingAgentId($execution))->filter()->unique()->values()->all();
+        $agents = Agent::withoutGlobalScopes()->whereKey($agentIds)->get()->keyBy('id');
+        $members = CrewMember::query()
+            ->where('crew_id', $execution->getAttribute('crew_id'))
+            ->whereIn('agent_id', $agentIds)
+            ->get();
+        $reasons = [];
+
+        foreach ($agentIds as $agentId) {
+            $agent = $agents->get($agentId);
+            $maxCredits = $members->firstWhere('agent_id', $agentId)?->max_credits;
+
+            $reason = match (true) {
+                $agent === null => 'its agent no longer exists',
+                $agent->getAttribute('status') === AgentStatus::Disabled => 'its agent is disabled',
+                ! $agent->hasBudgetRemaining() => 'its agent reached its budget cap',
+                $maxCredits !== null && $tasks->where('agent_id', $agentId)->sum('cost_credits') >= $maxCredits => 'its agent reached its credit limit for this run',
+                default => null,
+            };
+
+            if ($reason !== null) {
+                $reasons[(string) $agentId] = $reason;
+            }
+        }
+
+        return $reasons;
+    }
+
+    /**
      * Why the task cannot be run again. The rules make sure the run cannot end in a
      * deadlock after credits were spent.
      *
      * @param  Collection<int, CrewTaskExecution>  $tasks
+     * @param  array<string, string>  $agentBlockReasons
+     * @param  string|null  $claimingAgentId  the agent that takes over the target (Self-Claim only)
      */
-    private function taskBlockReason(Collection $tasks, CrewTaskExecution $target): ?string
-    {
+    private function taskBlockReason(
+        Collection $tasks,
+        CrewTaskExecution $target,
+        array $agentBlockReasons,
+        ?string $claimingAgentId,
+    ): ?string {
         if (! in_array($target->getAttribute('status'), self::RERUNNABLE_TASK_STATUSES, true)) {
             return 'Only finished tasks can be re-run.';
         }
@@ -176,6 +262,13 @@ class RerunCrewTaskAction
 
             if ($task->agent_id === null) {
                 return "Task \"{$task->title}\" has no agent to run it.";
+            }
+
+            $runningAgentId = $task->id === $target->id ? ($claimingAgentId ?? $task->agent_id) : $task->agent_id;
+            $agentBlockReason = $agentBlockReasons[(string) $runningAgentId] ?? null;
+
+            if ($agentBlockReason !== null) {
+                return "Task \"{$task->title}\" cannot run: {$agentBlockReason}.";
             }
 
             foreach ((array) $task->getAttribute('depends_on') as $dependencyId) {
@@ -200,9 +293,15 @@ class RerunCrewTaskAction
      */
     private function resetTasks(Collection $tasks, CrewTaskExecution $target, array $resetIds): void
     {
+        $rerunId = (string) Str::uuid7();
+
         foreach ($tasks->whereIn('id', $resetIds) as $task) {
             $context = (array) $task->getAttribute('input_context');
             unset($context['dependency_outputs']);
+
+            // The context is part of the prompt. Without a new value in it the prompt equals the
+            // first run's, and the gateway's IdempotencyCheck replays the stored answer.
+            $context['rerun_id'] = $rerunId;
 
             $isTarget = $task->id === $target->id;
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Crew;
 
+use App\Domain\Agent\Enums\AgentStatus;
 use App\Domain\Agent\Models\Agent;
 use App\Domain\Budget\Models\CreditLedger;
 use App\Domain\Crew\Actions\RerunCrewTaskAction;
@@ -14,6 +15,7 @@ use App\Domain\Crew\Exceptions\InvalidCrewExecutionStateException;
 use App\Domain\Crew\Jobs\ExecuteCrewJob;
 use App\Domain\Crew\Models\Crew;
 use App\Domain\Crew\Models\CrewExecution;
+use App\Domain\Crew\Models\CrewMember;
 use App\Domain\Crew\Models\CrewTaskExecution;
 use App\Domain\Experiment\Models\Experiment;
 use App\Domain\Shared\Models\Team;
@@ -128,14 +130,34 @@ class RerunCrewTaskActionTest extends TestCase
 
         $b = $this->reload($b);
         $this->assertSame(CrewTaskStatus::Pending, $b->status);
+        $rerunId = data_get($b->getAttribute('input_context'), 'rerun_id');
+        $this->assertIsString($rerunId);
         $this->assertEquals(
-            ['expected_output' => 'x', 'dependency_outputs' => ['A' => ['result' => 'A output']]],
+            ['expected_output' => 'x', 'dependency_outputs' => ['A' => ['result' => 'A output']], 'rerun_id' => $rerunId],
             $b->input_context,
         );
 
         $c = $this->reload($c);
         $this->assertSame(CrewTaskStatus::Blocked, $c->status);
-        $this->assertSame(['expected_output' => 'y'], $c->input_context);
+        $this->assertEquals(['expected_output' => 'y', 'rerun_id' => $rerunId], $c->input_context);
+    }
+
+    public function test_every_rerun_changes_the_prompt_context_so_no_stored_answer_is_replayed(): void
+    {
+        $execution = $this->makeExecution();
+        $a = $this->makeTask($execution, 'A', 0, ['input_context' => ['expected_output' => 'x']]);
+        Bus::fake();
+
+        app(RerunCrewTaskAction::class)->execute($execution, $a->id);
+        $first = $this->reload($a)->getAttribute('input_context');
+
+        $this->updateTask($execution, 'A', ['status' => CrewTaskStatus::Validated, 'output' => ['result' => 'A output']]);
+        $execution->update(['status' => CrewExecutionStatus::Completed]);
+        app(RerunCrewTaskAction::class)->execute($execution, $a->id);
+        $second = $this->reload($a)->getAttribute('input_context');
+
+        $this->assertNotEquals(['expected_output' => 'x'], $first);
+        $this->assertNotEquals($first, $second);
     }
 
     /** @return array<string, array{Closure}> */
@@ -161,6 +183,27 @@ class RerunCrewTaskActionTest extends TestCase
             'task without agent' => [fn (self $test, CrewExecution $execution) => $test->updateTask($execution, 'B', ['agent_id' => null])],
             'unfinished task outside the set' => [fn (self $test, CrewExecution $execution) => $test->updateTask($execution, 'D', ['status' => CrewTaskStatus::Pending])],
             'failed upstream of a dependent' => [fn (self $test, CrewExecution $execution) => $test->failOtherDependency($execution)],
+            'disabled agent' => [fn (self $test) => $test->agent->update(['status' => AgentStatus::Disabled])],
+            'disabled agent of a dependent' => [fn (self $test, CrewExecution $execution) => $test->updateTask($execution, 'B', [
+                'agent_id' => Agent::factory()->for($test->team)->disabled()->create()->id,
+            ])],
+            'agent budget cap reached' => [fn (self $test) => $test->agent->forceFill(['budget_cap_credits' => 0])->save()],
+            'member credit limit reached' => [fn (self $test, CrewExecution $execution) => CrewMember::factory()->create([
+                'crew_id' => $execution->crew_id,
+                'agent_id' => $test->agent->id,
+                'config' => ['max_credits' => 21],
+            ])],
+            'qa agent gone' => $run(['config_snapshot' => [
+                'process_type' => CrewProcessType::Parallel->value,
+                'qa_agent' => ['id' => '01900000-0000-7000-8000-000000000000'],
+            ]]),
+            'self-claim with a disabled first worker' => [fn (self $test, CrewExecution $execution) => $execution->forceFill(['config_snapshot' => [
+                'process_type' => CrewProcessType::SelfClaim->value,
+                'workers' => [
+                    ['id' => Agent::factory()->for($test->team)->disabled()->create()->id],
+                    ['id' => $test->agent->id],
+                ],
+            ]])->save()],
             'running target' => [fn (self $test, CrewExecution $execution) => $test->updateTask($execution, 'A', ['status' => CrewTaskStatus::Running])],
         ];
     }

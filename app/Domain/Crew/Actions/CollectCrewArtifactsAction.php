@@ -10,7 +10,9 @@ use App\Domain\Experiment\Services\ArtifactContentResolver;
 use App\Models\Artifact;
 use App\Models\ArtifactVersion;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Throwable;
 
 class CollectCrewArtifactsAction
 {
@@ -146,49 +148,66 @@ class CollectCrewArtifactsAction
         array $metadata,
         array $versionMetadata,
     ): ?Artifact {
-        if ($existing === null) {
-            $artifact = Artifact::withoutGlobalScopes()->create([
-                'team_id' => $teamId,
-                'crew_execution_id' => $executionId,
-                'type' => $type,
-                'name' => $name,
-                'current_version' => 1,
-                'metadata' => $metadata,
-            ]);
-            $version = 1;
-        } else {
-            $latest = ArtifactVersion::withoutGlobalScopes()
-                ->where('artifact_id', $existing->id)
-                ->orderByDesc('version')
-                ->first();
+        // One transaction, so current_version never points to a version that was not stored.
+        return DB::transaction(function () use ($existing, $teamId, $executionId, $name, $type, $content, $metadata, $versionMetadata): ?Artifact {
+            if ($existing === null) {
+                $artifact = Artifact::withoutGlobalScopes()->create([
+                    'team_id' => $teamId,
+                    'crew_execution_id' => $executionId,
+                    'type' => $type,
+                    'name' => $name,
+                    'current_version' => 1,
+                    'metadata' => $metadata,
+                ]);
+                $version = 1;
+            } else {
+                // Two tasks finishing together can both collect; the lock keeps version numbers unique.
+                $artifact = Artifact::withoutGlobalScopes()->whereKey($existing->id)->lockForUpdate()->firstOrFail();
+                $latest = ArtifactVersion::withoutGlobalScopes()
+                    ->where('artifact_id', $artifact->id)
+                    ->orderByDesc('version')
+                    ->first();
 
-            // The stored content may have had secrets redacted on save; compare like with like.
-            $comparable = config('ai_safety.redact_before_persist')
-                ? app(SecretRedactor::class)->redactWithCounts($content)['value']
-                : $content;
+                if ($latest !== null && $latest->content === $this->asStored($content)) {
+                    return null;
+                }
 
-            if ($latest !== null && $latest->content === $comparable) {
-                return null;
+                $version = (int) $latest?->version + 1;
+                $artifact->update([
+                    'type' => $type,
+                    'current_version' => $version,
+                    'metadata' => array_merge((array) $artifact->getAttribute('metadata'), $metadata),
+                ]);
             }
 
-            $artifact = $existing;
-            $version = (int) $latest?->version + 1;
-            $artifact->update([
-                'type' => $type,
-                'current_version' => $version,
-                'metadata' => array_merge((array) $artifact->getAttribute('metadata'), $metadata),
+            ArtifactVersion::withoutGlobalScopes()->create([
+                'team_id' => $teamId,
+                'artifact_id' => $artifact->id,
+                'version' => $version,
+                'content' => $content,
+                'metadata' => $versionMetadata,
             ]);
+
+            return $artifact;
+        });
+    }
+
+    /**
+     * The content as ArtifactVersion stores it: with secrets redacted when that is enabled,
+     * or the failure marker when redaction fails (see RedactsSecretsBeforePersist).
+     */
+    private function asStored(string $content): string
+    {
+        if (! config('ai_safety.redact_before_persist')) {
+            return $content;
         }
 
-        ArtifactVersion::withoutGlobalScopes()->create([
-            'team_id' => $teamId,
-            'artifact_id' => $artifact->id,
-            'version' => $version,
-            'content' => $content,
-            'metadata' => $versionMetadata,
-        ]);
-
-        return $artifact;
+        try {
+            return (string) app(SecretRedactor::class)->redactWithCounts($content)['value'];
+        } catch (Throwable) {
+            // The save below reports the same failure.
+            return SecretRedactor::FAILED;
+        }
     }
 
     private function extractContent(mixed $output): ?string

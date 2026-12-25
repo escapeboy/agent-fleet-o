@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Domain\Crew;
 
 use App\Domain\Agent\Models\Agent;
+use App\Domain\Credential\Services\SecretRedactor;
 use App\Domain\Crew\Actions\CollectCrewArtifactsAction;
 use App\Domain\Crew\Enums\CrewExecutionStatus;
 use App\Domain\Crew\Enums\CrewTaskStatus;
@@ -16,6 +17,8 @@ use App\Models\Artifact;
 use App\Models\ArtifactVersion;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Exceptions;
+use RuntimeException;
 use Tests\TestCase;
 
 class CollectCrewArtifactsActionTest extends TestCase
@@ -103,6 +106,39 @@ class CollectCrewArtifactsActionTest extends TestCase
         app(CollectCrewArtifactsAction::class)->execute($this->execution);
 
         $this->assertSame(1, ArtifactVersion::withoutGlobalScopes()->count());
+    }
+
+    public function test_a_redaction_failure_does_not_break_the_next_collection(): void
+    {
+        app(CollectCrewArtifactsAction::class)->execute($this->execution);
+
+        Exceptions::fake();
+        config(['ai_safety.redact_before_persist' => true]);
+        $this->app->bind(SecretRedactor::class, fn () => throw new RuntimeException('boom'));
+        app(CollectCrewArtifactsAction::class)->execute($this->execution);
+        app(CollectCrewArtifactsAction::class)->execute($this->execution);
+
+        $this->assertSame(['Final Synthesis' => [1 => 'final one', 2 => SecretRedactor::FAILED]], $this->versions());
+    }
+
+    public function test_a_failed_version_insert_keeps_the_current_version(): void
+    {
+        app(CollectCrewArtifactsAction::class)->execute($this->execution);
+        $this->execution->update(['final_output' => ['result' => 'final two']]);
+        ArtifactVersion::creating(fn () => throw new RuntimeException('boom'));
+
+        try {
+            app(CollectCrewArtifactsAction::class)->execute($this->execution);
+            $this->fail('Expected the version insert to fail');
+        } catch (RuntimeException $e) {
+            $this->assertSame('boom', $e->getMessage());
+        } finally {
+            ArtifactVersion::flushEventListeners();
+            ArtifactVersion::clearBootedModels();
+        }
+
+        $this->assertSame(1, Artifact::withoutGlobalScopes()->firstOrFail()->current_version);
+        $this->assertSame(['Final Synthesis' => [1 => 'final one']], $this->versions());
     }
 
     public function test_a_task_without_an_artifact_gets_one_on_the_next_collection(): void
