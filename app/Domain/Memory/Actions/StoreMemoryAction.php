@@ -425,7 +425,7 @@ PROMPT;
                 model: $target['model'],
                 systemPrompt: 'You are a memory consolidator. Output only the merged fact.',
                 userPrompt: sprintf(self::MERGE_PROMPT, $existing, $new),
-                maxTokens: 256,
+                maxTokens: MemoryHelperModelResolver::MAX_OUTPUT_TOKENS,
                 teamId: $teamId,
                 agentId: $agentId,
                 purpose: 'memory.merge',

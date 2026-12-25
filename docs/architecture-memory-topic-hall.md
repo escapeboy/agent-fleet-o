@@ -34,7 +34,9 @@ No LLM call is made when:
 - the configured or resolved provider is a local CLI agent or a bridge agent;
 - resolution would move an explicit agent or team choice to another vendor;
 - resolution fails (for example a disallowed model or a data classification rule);
-- for auto-save only, the assistant provider (team setting, else global setting) is local.
+- the resolved provider and model are not on the team's model allow-list;
+- for auto-save only, the assistant provider (team setting, else global assistant setting, else global
+  default provider) is local.
 
 The result is then: no topic, no merge (only scores, tags and last-access time are updated), or no auto-save.
 

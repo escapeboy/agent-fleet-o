@@ -2,6 +2,7 @@
 
 namespace App\Domain\Memory\Actions;
 
+use App\Domain\Decision\Services\StructuredDecisionPrompt;
 use App\Domain\Memory\Enums\MemoryCategory;
 use App\Domain\Memory\Models\Memory;
 use App\Domain\Memory\Services\MemoryHelperModelResolver;
@@ -53,13 +54,13 @@ PROMPT;
                 model: $target['model'],
                 systemPrompt: self::SYSTEM_PROMPT,
                 userPrompt: sprintf(self::USER_PROMPT, mb_substr($memory->content, 0, 500)),
-                maxTokens: 128,
+                maxTokens: MemoryHelperModelResolver::MAX_OUTPUT_TOKENS,
                 teamId: $memory->team_id,
                 purpose: 'memory.classify',
                 temperature: 0.0,
             ));
 
-            $result = json_decode(trim($response->content), true);
+            $result = StructuredDecisionPrompt::extractFirstJsonObject($response->content);
 
             if (! is_array($result)) {
                 return;

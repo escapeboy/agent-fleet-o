@@ -57,7 +57,7 @@ class ClassifyMemoryTopicActionTest extends TestCase
             $request = $dto;
 
             return new AiResponseDTO(
-                content: '{"topic": "auth_migration", "category": "facts"}',
+                content: "```json\n{\"topic\": \"auth_migration\", \"category\": \"facts\"}\n```",
                 parsedOutput: null,
                 usage: new AiUsageDTO(promptTokens: 1, completionTokens: 1, costCredits: 0),
                 provider: $dto->provider,

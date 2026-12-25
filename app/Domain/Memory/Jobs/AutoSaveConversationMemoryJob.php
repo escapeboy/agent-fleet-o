@@ -60,8 +60,10 @@ PROMPT;
             return;
         }
 
+        // Same order as SendAssistantMessageAction::resolveAssistantTarget().
         $assistantProvider = Team::withoutGlobalScopes()->find($this->teamId)?->settings['assistant_llm_provider']
-            ?? GlobalSetting::get('assistant_llm_provider');
+            ?? GlobalSetting::get('assistant_llm_provider')
+            ?? GlobalSetting::get('default_llm_provider');
 
         if ($models->isLocalProvider($assistantProvider)) {
             Log::debug('AutoSaveConversationMemoryJob: skipped, assistant provider is local', [
@@ -105,14 +107,17 @@ PROMPT;
                 model: $target['model'],
                 systemPrompt: self::SYSTEM_PROMPT,
                 userPrompt: sprintf(self::USER_PROMPT, $snippet),
-                maxTokens: 512,
+                maxTokens: MemoryHelperModelResolver::MAX_OUTPUT_TOKENS,
                 teamId: $this->teamId,
                 userId: $this->userId,
                 purpose: 'memory.auto_save',
                 temperature: 0.1,
             ));
 
-            $items = json_decode(trim($response->content), true);
+            // Some models wrap the array in a markdown fence or add text around it.
+            $items = preg_match('/\[.*\]/s', $response->content, $matches) === 1
+                ? json_decode($matches[0], true)
+                : null;
 
             if (! is_array($items) || empty($items)) {
                 return;

@@ -34,8 +34,11 @@ class AutoSaveConversationMemoryJobTest extends TestCase
     }
 
     /** @param  array<string, string>  $settings */
-    private function runJob(array $settings, bool $expectCall): ?AiRequestDTO
-    {
+    private function runJob(
+        array $settings,
+        bool $expectCall,
+        string $reply = '[{"content": "Deploys happen on Fridays.", "category": "facts", "topic": "deploys"}]',
+    ): ?AiRequestDTO {
         $this->team->update(['settings' => $settings]);
 
         $conversation = AssistantConversation::create([
@@ -54,11 +57,11 @@ class AutoSaveConversationMemoryJobTest extends TestCase
 
         $request = null;
         $gateway = Mockery::mock(AiGatewayInterface::class);
-        $gateway->shouldReceive('complete')->times($expectCall ? 1 : 0)->andReturnUsing(function (AiRequestDTO $dto) use (&$request) {
+        $gateway->shouldReceive('complete')->times($expectCall ? 1 : 0)->andReturnUsing(function (AiRequestDTO $dto) use (&$request, $reply) {
             $request = $dto;
 
             return new AiResponseDTO(
-                content: '[{"content": "Deploys happen on Fridays.", "category": "facts", "topic": "deploys"}]',
+                content: $reply,
                 parsedOutput: null,
                 usage: new AiUsageDTO(promptTokens: 1, completionTokens: 1, costCredits: 0),
                 provider: $dto->provider,
@@ -112,5 +115,23 @@ class AutoSaveConversationMemoryJobTest extends TestCase
         GlobalSetting::set('assistant_llm_provider', 'bridge_agent');
 
         $this->assertNull($this->runJob([], expectCall: false));
+    }
+
+    public function test_local_global_default_skips_when_no_assistant_provider_is_set(): void
+    {
+        GlobalSetting::set('default_llm_provider', 'claude-code');
+
+        $this->assertNull($this->runJob([
+            'default_llm_provider' => 'openai',
+            'default_llm_model' => 'gpt-4o',
+        ], expectCall: false));
+    }
+
+    public function test_items_wrapped_in_a_markdown_fence_are_stored(): void
+    {
+        $this->assertNotNull($this->runJob([
+            'default_llm_provider' => 'openai',
+            'default_llm_model' => 'gpt-4o',
+        ], expectCall: true, reply: "```json\n[{\"content\": \"Deploys happen on Fridays.\"}]\n```"));
     }
 }

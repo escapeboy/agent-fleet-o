@@ -127,6 +127,16 @@ class ClassifyQueryTopicActionTest extends TestCase
         $this->assertSame('auth_migration', $result);
     }
 
+    public function test_reads_json_wrapped_in_a_markdown_fence(): void
+    {
+        $gateway = Mockery::mock(AiGatewayInterface::class);
+        $gateway->shouldReceive('complete')
+            ->once()
+            ->andReturn($this->makeResponse("```json\n{\"topic\": \"auth_migration\"}\n```"));
+
+        $this->assertSame('auth_migration', $this->makeAction($gateway)->execute('How does login work?'));
+    }
+
     public function test_returns_null_when_gateway_throws(): void
     {
         $gateway = Mockery::mock(AiGatewayInterface::class);

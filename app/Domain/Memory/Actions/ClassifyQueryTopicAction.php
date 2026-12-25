@@ -2,6 +2,7 @@
 
 namespace App\Domain\Memory\Actions;
 
+use App\Domain\Decision\Services\StructuredDecisionPrompt;
 use App\Domain\Memory\Services\MemoryHelperModelResolver;
 use App\Infrastructure\AI\Contracts\AiGatewayInterface;
 use App\Infrastructure\AI\DTOs\AiRequestDTO;
@@ -61,13 +62,13 @@ PROMPT;
                     model: $target['model'],
                     systemPrompt: self::SYSTEM_PROMPT,
                     userPrompt: sprintf(self::USER_PROMPT, preg_replace('/[\x00-\x1F\x7F]/u', '', mb_substr($query, 0, self::MAX_QUERY_LENGTH))),
-                    maxTokens: 64,
+                    maxTokens: MemoryHelperModelResolver::MAX_OUTPUT_TOKENS,
                     teamId: $teamId,
                     purpose: 'memory.classify_query',
                     temperature: 0.0,
                 ));
 
-                $result = json_decode(trim($response->content), true);
+                $result = StructuredDecisionPrompt::extractFirstJsonObject($response->content);
                 if (! is_array($result) || empty($result['topic']) || ! is_string($result['topic'])) {
                     return null;
                 }

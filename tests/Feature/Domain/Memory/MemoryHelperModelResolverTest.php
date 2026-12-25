@@ -126,6 +126,16 @@ class MemoryHelperModelResolverTest extends TestCase
         $this->assertNull($this->resolver()->resolve($this->team->id));
     }
 
+    public function test_reroute_to_a_model_outside_the_allow_list_returns_null(): void
+    {
+        config(['services.platform_api_keys' => ['openai' => 'test-key']]);
+        GlobalSetting::set('default_llm_provider', 'anthropic');
+        GlobalSetting::set('default_llm_model', 'claude-sonnet-5-5');
+        $this->team->update(['allowed_models' => ['anthropic/claude-sonnet-5-5']]);
+
+        $this->assertNull($this->resolver()->resolve($this->team->id));
+    }
+
     public function test_unknown_team_returns_null(): void
     {
         $this->assertNull($this->resolver()->resolve((string) Str::uuid()));

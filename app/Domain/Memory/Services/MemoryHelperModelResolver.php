@@ -13,6 +13,13 @@ use Illuminate\Support\Facades\Log;
  */
 class MemoryHelperModelResolver
 {
+    /**
+     * Output cap for the helper calls. Reasoning models (e.g. gemini-2.5-flash) spend part of it
+     * on thinking, so a cap sized for the answer alone returns empty or cut-off text. Kept under
+     * the 1024 "standard" complexity threshold in config/ai_routing.php.
+     */
+    public const MAX_OUTPUT_TOKENS = 1000;
+
     /** Sources where the resolved model may be swapped for the cheap-tier one. */
     private const CHEAP_MODEL_SOURCES = ['agent', 'agent_budget_saver', 'team', 'platform', 'config'];
 
@@ -67,6 +74,11 @@ class MemoryHelperModelResolver
                 && ($allowed === [] || in_array($resolved['provider'].'/'.$cheap, $allowed, true))
             ) {
                 $model = $cheap;
+            }
+
+            // Rerouting happens after ProviderResolver's allow-list check, so check the final pair.
+            if ($allowed !== [] && ! in_array($resolved['provider'].'/'.$model, $allowed, true)) {
+                return null;
             }
 
             return ['provider' => $resolved['provider'], 'model' => $model];
