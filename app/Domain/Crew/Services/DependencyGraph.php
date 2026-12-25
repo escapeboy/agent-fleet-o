@@ -9,9 +9,47 @@ use App\Domain\Crew\Exceptions\CyclicDependencyException;
 use App\Domain\Crew\Jobs\ExecuteCrewTaskJob;
 use App\Domain\Crew\Models\CrewExecution;
 use App\Domain\Crew\Models\CrewTaskExecution;
+use Illuminate\Support\Collection;
 
 class DependencyGraph
 {
+    // Protected, not private: PHPStan treats autoUnblock() past its status check as
+    // unreachable (baselined), so it would report a private property as never read.
+    public function __construct(protected readonly TaskDependencyResolver $dependencyResolver) {}
+
+    /**
+     * All tasks that depend on $taskId, directly or indirectly (without the task itself).
+     *
+     * @param  Collection<int, CrewTaskExecution>  $tasks
+     * @return list<string>
+     */
+    public function downstreamIds(Collection $tasks, string $taskId): array
+    {
+        $dependents = [];
+
+        foreach ($tasks as $task) {
+            foreach ((array) $task->getAttribute('depends_on') as $dependencyId) {
+                $dependents[(string) $dependencyId][] = (string) $task->id;
+            }
+        }
+
+        $visited = [$taskId => true];
+        $queue = [$taskId];
+        $found = [];
+
+        while ($queue !== []) {
+            foreach ($dependents[array_shift($queue)] ?? [] as $id) {
+                if (! isset($visited[$id])) {
+                    $visited[$id] = true;
+                    $queue[] = $id;
+                    $found[] = $id;
+                }
+            }
+        }
+
+        return $found;
+    }
+
     /**
      * Detect cycles in the depends_on graph for a given crew execution.
      *
@@ -55,7 +93,8 @@ class DependencyGraph
      * Must be called inside an existing DB::transaction. Finds all Blocked tasks
      * in the same execution that list $completedTask->id in their depends_on array.
      * For each, checks whether ALL their dependencies are now terminal
-     * (Validated or Skipped). If so, marks the task Assigned and dispatches
+     * (Validated or Skipped). If so, stores their outputs in
+     * input_context.dependency_outputs, marks the task Assigned and dispatches
      * ExecuteCrewTaskJob. While the run is paused, or in a Sequential run, it only
      * marks the task Pending and dispatches nothing: resume() or dispatchSequential()
      * queues it.
@@ -121,15 +160,28 @@ class DependencyGraph
                 ->exists();
 
             if (! $hasPendingDep) {
+                // Pass the upstream results on, stored before any job can read the task.
+                $changes = [];
+                $outputs = $this->dependencyResolver->gatherDependencyOutputs(
+                    $locked,
+                    CrewTaskExecution::query()->whereIn('id', $depIds)->orderBy('sort_order')->get(),
+                );
+
+                if ($outputs !== []) {
+                    $context = $locked->input_context ?? [];
+                    $context['dependency_outputs'] = $outputs;
+                    $changes['input_context'] = $context;
+                }
+
                 if ($leavePending) {
                     // The orchestrator (or resume()) picks the task up through resolveReady.
-                    $locked->update(['status' => CrewTaskStatus::Pending]);
+                    $locked->update($changes + ['status' => CrewTaskStatus::Pending]);
 
                     continue;
                 }
 
                 // Assigned marks the task as queued so it is not dispatched a second time.
-                $locked->update(['status' => CrewTaskStatus::Assigned]);
+                $locked->update($changes + ['status' => CrewTaskStatus::Assigned]);
 
                 ExecuteCrewTaskJob::dispatch(
                     crewExecutionId: $execution->id,
