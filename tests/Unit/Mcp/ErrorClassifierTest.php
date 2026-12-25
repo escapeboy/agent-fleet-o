@@ -9,6 +9,7 @@ use App\Domain\Outbound\Exceptions\BlacklistedException;
 use App\Domain\Outbound\Exceptions\RateLimitExceededException as OutboundRateLimitException;
 use App\Domain\Signal\Exceptions\InvalidSignalTransitionException;
 use App\Infrastructure\AI\Exceptions\BridgeTimeoutException;
+use App\Infrastructure\AI\Exceptions\PaidProviderBlockedException;
 use App\Infrastructure\AI\Exceptions\RateLimitExceededException as AiRateLimitException;
 use App\Infrastructure\Git\Exceptions\GitAuthException;
 use App\Infrastructure\Git\Exceptions\GitFileNotFoundException;
@@ -44,6 +45,17 @@ class ErrorClassifierTest extends TestCase
 
         $this->assertSame('DEADLINE_EXCEEDED', $result['code']);
         $this->assertFalse($result['retryable']);
+    }
+
+    public function test_classifies_paid_provider_blocked_as_failed_precondition(): void
+    {
+        $exception = new PaidProviderBlockedException(['anthropic']);
+
+        $result = $this->classifier->classify($exception);
+
+        $this->assertSame('FAILED_PRECONDITION', $result['code']);
+        $this->assertFalse($result['retryable']);
+        $this->assertSame($exception->getMessage(), $result['message']);
     }
 
     public function test_classifies_bridge_timeout_as_deadline(): void

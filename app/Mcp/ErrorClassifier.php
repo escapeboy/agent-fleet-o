@@ -12,6 +12,7 @@ use App\Domain\Outbound\Exceptions\RateLimitExceededException as OutboundRateLim
 use App\Domain\Signal\Exceptions\InvalidSignalTransitionException;
 use App\Infrastructure\AI\Exceptions\BridgeTimeoutException;
 use App\Infrastructure\AI\Exceptions\ModelNotAllowedException;
+use App\Infrastructure\AI\Exceptions\PaidProviderBlockedException;
 use App\Infrastructure\AI\Exceptions\RateLimitExceededException as AiRateLimitException;
 use App\Infrastructure\Git\Exceptions\GitAuthException;
 use App\Infrastructure\Git\Exceptions\GitFileNotFoundException;
@@ -68,6 +69,7 @@ class ErrorClassifier
         InvalidSignalTransitionException::class => ErrorCode::FailedPrecondition,
         MaxDelegationDepthExceededException::class => ErrorCode::FailedPrecondition,
         CyclicDependencyException::class => ErrorCode::FailedPrecondition,
+        PaidProviderBlockedException::class => ErrorCode::FailedPrecondition,
 
         ConnectionException::class => ErrorCode::Unavailable,
     ];

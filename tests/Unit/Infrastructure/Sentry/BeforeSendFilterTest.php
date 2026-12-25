@@ -5,6 +5,7 @@ namespace Tests\Unit\Infrastructure\Sentry;
 use App\Infrastructure\AI\Exceptions\LocalAgentErrorResultException;
 use App\Infrastructure\AI\Exceptions\LocalAgentModelUnavailableException;
 use App\Infrastructure\AI\Exceptions\LocalAgentRateLimitException;
+use App\Infrastructure\AI\Exceptions\PaidProviderBlockedException;
 use App\Infrastructure\AI\Exceptions\ProviderKeyRejectedException;
 use App\Infrastructure\Sentry\BeforeSendFilter;
 use Illuminate\Database\QueryException;
@@ -203,6 +204,13 @@ class BeforeSendFilterTest extends TestCase
     public function test_drops_provider_key_rejected_exception(): void
     {
         [$event, $hint] = $this->eventFor(new ProviderKeyRejectedException('openai', new RuntimeException('Incorrect API key provided')));
+
+        $this->assertNull(BeforeSendFilter::filter($event, $hint));
+    }
+
+    public function test_drops_paid_provider_blocked_exception(): void
+    {
+        [$event, $hint] = $this->eventFor(new PaidProviderBlockedException(['anthropic']));
 
         $this->assertNull(BeforeSendFilter::filter($event, $hint));
     }

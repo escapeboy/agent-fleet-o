@@ -11,6 +11,7 @@ use App\Infrastructure\AI\Enums\BudgetPressureLevel;
 use App\Infrastructure\AI\Enums\ReasoningEffort;
 use App\Infrastructure\AI\Enums\RequestComplexity;
 use App\Infrastructure\AI\Services\ComplexityClassifier;
+use App\Infrastructure\AI\Services\SubscriptionOnlyPolicy;
 use Closure;
 use Illuminate\Support\Facades\Log;
 
@@ -76,6 +77,10 @@ class BudgetPressureRouting implements AiMiddlewareInterface
 
         $resolved = $this->resolveModelForTier($downgraded, $request);
 
+        if ($resolved !== null && $this->switchesToBlockedProvider($request, $resolved['provider'])) {
+            $resolved = null;
+        }
+
         Log::info('BudgetPressureRouting: downgraded request', [
             'team_id' => $request->teamId,
             'pressure' => $pressure->value,
@@ -115,6 +120,19 @@ class BudgetPressureRouting implements AiMiddlewareInterface
             escalationAttempts: $request->escalationAttempts,
             fastMode: $request->fastMode,
         ));
+    }
+
+    /**
+     * Whether routing would move a subscription or local request to a paid
+     * provider for a team that does not allow that.
+     */
+    private function switchesToBlockedProvider(AiRequestDTO $request, string $target): bool
+    {
+        $policy = app(SubscriptionOnlyPolicy::class);
+
+        return $policy->isPaidProvider($target)
+            && ! $policy->isPaidProvider($request->provider)
+            && $policy->enabledFor($request->teamId);
     }
 
     private function applyDowngrade(
