@@ -700,6 +700,9 @@ class WorkflowGraphExecutor
                 ->count();
 
             if ($failedSteps > 0) {
+                // A failed batch never runs its then-callback, so no wait may block a retry.
+                PlaybookStep::clearUsageLimitWaits($experimentId);
+
                 app(TransitionExperimentAction::class)->execute(
                     $experiment,
                     ExperimentStatus::ExecutionFailed,

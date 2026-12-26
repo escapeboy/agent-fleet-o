@@ -75,6 +75,16 @@ class ClaudeSessionContext
     }
 
     /**
+     * Run $fn so that a reached usage limit is recorded, without persisting
+     * or resuming a session: the key is not an agent id, so activeFor() stays
+     * false.
+     */
+    public function watchRateLimit(callable $fn): mixed
+    {
+        return $this->with('usage-limit-watch', null, null, $fn);
+    }
+
+    /**
      * Note that the run hit a Claude Code usage limit, resetting at
      * $resetsAt (null when the reset time is unknown).
      */

@@ -15,6 +15,8 @@ use App\Domain\Skill\Actions\ExecuteSkillAction;
 use App\Domain\Workflow\Models\WorkflowNode;
 use App\Domain\Workflow\Models\WorkflowNodeEvent;
 use App\Domain\Workflow\Services\WorkflowEventRecorder;
+use App\Infrastructure\AI\Services\ClaudeSessionContext;
+use App\Infrastructure\AI\Services\ClaudeUsageLimitWait;
 use App\Infrastructure\AI\Services\PhoenixTraceContext;
 use App\Infrastructure\Telemetry\Sentry\SentryEventCapturer;
 use App\Jobs\Middleware\CheckBudgetAvailable;
@@ -23,6 +25,7 @@ use App\Jobs\Middleware\HasSentryContext;
 use App\Jobs\Middleware\PerAgentSerialExecution;
 use App\Jobs\Middleware\SentryContextJobMiddleware;
 use App\Jobs\Middleware\TenantRateLimit;
+use Carbon\CarbonImmutable;
 use Illuminate\Bus\Batchable;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -30,6 +33,7 @@ use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 class ExecutePlaybookStepJob implements HasSentryContext, ShouldQueue
 {
@@ -57,6 +61,14 @@ class ExecutePlaybookStepJob implements HasSentryContext, ShouldQueue
 
     /** @var array<int> */
     public array $backoff = [10, 30, 60, 120];  // Progressive: 10s, 30s, 1min, 2min
+
+    // Not constructor parameters: jobs queued before a deploy must still unserialize.
+
+    /** Claude Code usage limit waits that led to this copy of the job. */
+    public int $limitWaits = 0;
+
+    /** Matches the step's usage_limit_wait_token while this copy is current. */
+    public ?string $limitWaitToken = null;
 
     public function __construct(
         public readonly string $stepId,
@@ -119,6 +131,12 @@ class ExecutePlaybookStepJob implements HasSentryContext, ShouldQueue
             return;
         }
 
+        if ($this->limitWaits > 0 && ! $this->isCurrentLimitWaitCopy($step)) {
+            $this->batch()?->cancel();
+
+            return;
+        }
+
         // If step is already completed or failed, nothing to do
         if ($step->isCompleted() || $step->isFailed()) {
             return;
@@ -164,6 +182,11 @@ class ExecutePlaybookStepJob implements HasSentryContext, ShouldQueue
             return;
         }
 
+        // Restart the stuck timeout after a usage limit wait.
+        if ($this->limitWaits > 0) {
+            $experiment->touch();
+        }
+
         // Resolve checkpoint durability mode from workflow config
         $checkpointMode = CheckpointMode::tryFrom(
             $experiment->constraints['workflow_graph']['checkpoint_mode'] ?? 'sync',
@@ -188,6 +211,7 @@ class ExecutePlaybookStepJob implements HasSentryContext, ShouldQueue
                 'output' => $cachedResult,
                 'idempotency_key' => $idempotencyKey,
                 'completed_at' => now(),
+                'resume_at' => null,
             ]);
 
             return;
@@ -204,6 +228,7 @@ class ExecutePlaybookStepJob implements HasSentryContext, ShouldQueue
             'status' => 'running',
             'started_at' => now(),
             'idempotency_key' => $idempotencyKey,
+            ...($this->limitWaits > 0 ? ['error_message' => null] : []),
         ]);
 
         // Broadcast real-time node status: running
@@ -269,6 +294,23 @@ class ExecutePlaybookStepJob implements HasSentryContext, ShouldQueue
                 }
             }
 
+            /** @var array{limited: bool, resets_at: CarbonImmutable|null} $rateLimit */
+            $rateLimit = ['limited' => false, 'resets_at' => null];
+            $sessionContext = app(ClaudeSessionContext::class);
+            // Read inside the closure: the context is restored when it returns.
+            $watched = function (callable $run) use ($sessionContext, &$rateLimit) {
+                return $sessionContext->watchRateLimit(function () use ($run, $sessionContext, &$rateLimit) {
+                    try {
+                        return $run();
+                    } finally {
+                        $rateLimit = [
+                            'limited' => $sessionContext->rateLimited,
+                            'resets_at' => $sessionContext->rateLimitResetsAt,
+                        ];
+                    }
+                });
+            };
+
             // Skill-only steps (e.g. boruna_step nodes) — no agent required
             if ($step->skill_id && ! $step->agent_id) {
                 $skill = $step->skill;
@@ -284,14 +326,14 @@ class ExecutePlaybookStepJob implements HasSentryContext, ShouldQueue
                     'attempt' => $this->attempts(),
                 ]);
 
-                $result = $executeSkill->execute(
+                $result = $watched(fn () => $executeSkill->execute(
                     skill: $skill,
                     input: $input,
                     teamId: $experiment->team_id,
                     userId: $experiment->user_id,
                     agentId: null,
                     experimentId: $experiment->id,
-                );
+                ));
             } else {
                 $agent = $step->agent;
 
@@ -306,14 +348,14 @@ class ExecutePlaybookStepJob implements HasSentryContext, ShouldQueue
                     'attempt' => $this->attempts(),
                 ]);
 
-                $result = $executeAgent->execute(
+                $result = $watched(fn () => $executeAgent->execute(
                     agent: $agent,
                     input: $input,
                     teamId: $experiment->team_id,
                     userId: $experiment->user_id,
                     experimentId: $experiment->id,
                     stepId: $this->stepId,
-                );
+                ));
             }
 
             // Stop heartbeat
@@ -334,6 +376,7 @@ class ExecutePlaybookStepJob implements HasSentryContext, ShouldQueue
                     'status' => 'pending',
                     'started_at' => null,
                     'idempotency_key' => null,
+                    'resume_at' => null,
                 ]);
 
                 return;
@@ -347,6 +390,7 @@ class ExecutePlaybookStepJob implements HasSentryContext, ShouldQueue
                 ]);
 
                 $checkpointManager->clearCheckpoint($this->stepId);
+                $step->update(['resume_at' => null]);
                 app(ProcessAgentHandoffAction::class)->execute(
                     experiment: $experiment,
                     step: $step,
@@ -354,6 +398,17 @@ class ExecutePlaybookStepJob implements HasSentryContext, ShouldQueue
                 );
 
                 return;
+            }
+
+            // Claude Code hit its usage limit: wait for the reset instead of failing.
+            if ($result['output'] === null && $rateLimit['limited'] && $this->limitWaits < ClaudeUsageLimitWait::MAX_WAITS) {
+                $status = Experiment::withoutGlobalScopes()->find($this->experimentId)?->status;
+
+                if ($status && ! $status->isTerminal() && ! $status->isFailed()) {
+                    $this->waitForLimitReset($step, $rateLimit['resets_at']);
+
+                    return;
+                }
             }
 
             Log::info('ExecutePlaybookStepJob: completed', [
@@ -371,6 +426,8 @@ class ExecutePlaybookStepJob implements HasSentryContext, ShouldQueue
                 'cost_credits' => $result['execution']->cost_credits,
                 'error_message' => $result['execution']->error_message,
                 'completed_at' => now(),
+                // Kept on failure so a framework retry of a waiting copy stays valid.
+                ...($result['output'] !== null ? ['resume_at' => null] : []),
             ]);
 
             // Broadcast real-time node status: completed or failed
@@ -501,6 +558,65 @@ class ExecutePlaybookStepJob implements HasSentryContext, ShouldQueue
 
             throw $e;
         }
+    }
+
+    private function isCurrentLimitWaitCopy(PlaybookStep $step): bool
+    {
+        $status = Experiment::withoutGlobalScopes()->find($this->experimentId)?->status;
+
+        return $step->usageLimitWaitToken() === $this->limitWaitToken
+            && $step->getAttribute('resume_at') !== null
+            && $status
+            && ! $status->isTerminal()
+            && ! $status->isFailed();
+    }
+
+    /**
+     * Put the step back to pending and queue a delayed copy of this job in the
+     * same batch. A new job (not release()) keeps the job's attempts unused.
+     */
+    private function waitForLimitReset(PlaybookStep $step, ?CarbonImmutable $resetsAt): void
+    {
+        $delay = ClaudeUsageLimitWait::delaySeconds($resetsAt);
+        $runAt = CarbonImmutable::now()->addSeconds($delay);
+        $token = (string) Str::uuid();
+
+        app(CheckpointManager::class)->clearCheckpoint($this->stepId);
+
+        $metadata = $step->getAttribute('error_metadata');
+
+        $step->update([
+            'status' => 'pending',
+            'started_at' => null,
+            'idempotency_key' => null,
+            'worker_id' => null,
+            'error_message' => ClaudeUsageLimitWait::message($runAt),
+            'resume_at' => $runAt,
+            'error_metadata' => array_replace(
+                is_array($metadata) ? $metadata : [],
+                ['usage_limit_wait_token' => $token],
+            ),
+        ]);
+
+        app(StepOutputBroadcaster::class)->broadcastNodeStatus($step, 'pending');
+
+        $copy = new self($this->stepId, $this->experimentId, $this->teamId, $this->inputOverrides);
+        $copy->limitWaits = $this->limitWaits + 1;
+        $copy->limitWaitToken = $token;
+        $copy->delay($delay);
+
+        $batch = $this->batch();
+        if ($batch) {
+            $batch->add([$copy]);
+        } else {
+            dispatch($copy);
+        }
+
+        Log::info('ExecutePlaybookStepJob: waiting for Claude Code usage limit reset', [
+            'step_id' => $this->stepId,
+            'resets_at' => $resetsAt?->toIso8601String(),
+            'wait' => $copy->limitWaits,
+        ]);
     }
 
     /**

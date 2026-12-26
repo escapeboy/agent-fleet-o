@@ -7,6 +7,7 @@ use App\Domain\Credential\Concerns\RedactsSecretsBeforePersist;
 use App\Domain\Crew\Models\Crew;
 use App\Domain\Experiment\Enums\ExecutionMode;
 use App\Domain\Skill\Models\Skill;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -130,6 +131,38 @@ class PlaybookStep extends Model
     public function isWaitingTime(): bool
     {
         return $this->status === 'waiting_time';
+    }
+
+    /**
+     * A delayed job is due to run this step after a Claude Code usage limit
+     * reset. A wait more than 60 minutes overdue counts as lost.
+     */
+    public function isWaitingForUsageLimit(): bool
+    {
+        $resumeAt = $this->getAttribute('resume_at');
+
+        return $this->isPending()
+            && $this->usageLimitWaitToken() !== null
+            && $resumeAt instanceof CarbonInterface
+            && $resumeAt->greaterThanOrEqualTo(now()->subMinutes(60));
+    }
+
+    public function usageLimitWaitToken(): ?string
+    {
+        $metadata = $this->getAttribute('error_metadata');
+
+        return is_array($metadata) ? ($metadata['usage_limit_wait_token'] ?? null) : null;
+    }
+
+    /** Forget the usage limit waits of an experiment's pending steps. */
+    public static function clearUsageLimitWaits(string $experimentId): void
+    {
+        self::where('experiment_id', $experimentId)
+            ->where('status', 'pending')
+            ->whereNotNull('resume_at')
+            ->get()
+            ->filter(fn (self $step) => $step->usageLimitWaitToken() !== null)
+            ->each(fn (self $step) => $step->update(['resume_at' => null, 'error_message' => null]));
     }
 
     public function isTerminal(): bool

@@ -93,6 +93,7 @@ class LocalAgentsDocsPageTest extends TestCase
         $response->assertSee('real input, output and cache token counts');
         $response->assertSee('hit its usage limit');
         $response->assertSee('up to '.ExecuteCrewTaskJob::MAX_LIMIT_WAITS.' times per attempt');
+        $response->assertSee('Agent and skill steps in workflows and playbooks also wait for the reset');
         // The usage tool exists only on the full MCP server and is super-admin only on the cloud.
         $response->assertSee('/mcp/full', false);
         $response->assertSee('open to super-admins only');

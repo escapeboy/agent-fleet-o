@@ -10,6 +10,8 @@ use App\Domain\Crew\Models\CrewExecution;
 use App\Domain\Crew\Models\CrewTaskExecution;
 use App\Domain\Experiment\Enums\ExperimentStatus;
 use App\Domain\Experiment\Models\Experiment;
+use App\Domain\Experiment\Models\PlaybookStep;
+use App\Domain\Experiment\Pipeline\ExecutePlaybookStepJob;
 use App\Domain\Shared\Actions\HaltTeamAgentsAction;
 use App\Domain\Shared\Models\Team;
 use Closure;
@@ -49,6 +51,10 @@ class CheckKillSwitch
         }
 
         if (Team::isHaltedById($experiment->team_id)) {
+            if ($this->dropUsageLimitWait($job)) {
+                return;
+            }
+
             Log::info('CheckKillSwitch: Team halted, releasing job back to queue', [
                 'experiment_id' => $experiment->id,
                 'team_id' => $experiment->team_id,
@@ -60,6 +66,10 @@ class CheckKillSwitch
         }
 
         if ($experiment->status === ExperimentStatus::Paused) {
+            if ($this->dropUsageLimitWait($job)) {
+                return;
+            }
+
             Log::info('CheckKillSwitch: Experiment paused, releasing job back to queue', [
                 'experiment_id' => $experiment->id,
                 'job' => class_basename($job),
@@ -70,6 +80,34 @@ class CheckKillSwitch
         }
 
         $next($job);
+    }
+
+    /**
+     * A step job waiting for a usage limit reset is not released: it drops
+     * itself and leaves the step pending, so resume dispatches it again.
+     */
+    private function dropUsageLimitWait(object $job): bool
+    {
+        if (! $job instanceof ExecutePlaybookStepJob || $job->limitWaits === 0) {
+            return false;
+        }
+
+        $step = PlaybookStep::find($job->stepId);
+
+        if (! $step || ! $step->isPending()
+            || $step->usageLimitWaitToken() !== $job->limitWaitToken) {
+            return false;
+        }
+
+        $step->update(['resume_at' => null, 'error_message' => null]);
+        $job->batch()?->cancel();
+
+        Log::info('CheckKillSwitch: Dropping usage limit wait', [
+            'experiment_id' => $job->experimentId,
+            'step_id' => $step->id,
+        ]);
+
+        return true;
     }
 
     /**

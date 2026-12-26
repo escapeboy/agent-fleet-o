@@ -18,6 +18,8 @@ use App\Domain\Crew\Models\CrewTaskExecution;
 use App\Domain\Crew\Services\CrewExecutionScope;
 use App\Domain\Crew\Services\CrewOrchestrator;
 use App\Domain\Experiment\Models\Experiment;
+use App\Domain\Experiment\Models\PlaybookStep;
+use App\Domain\Experiment\Pipeline\ExecutePlaybookStepJob;
 use App\Domain\Shared\Actions\HaltTeamAgentsAction;
 use App\Domain\Shared\Actions\ResumeTeamAgentsAction;
 use App\Domain\Shared\Models\Team;
@@ -31,6 +33,7 @@ use Illuminate\Pipeline\Pipeline;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
+use Illuminate\Support\Testing\Fakes\BatchFake;
 use Mockery;
 use Mockery\MockInterface;
 use Tests\TestCase;
@@ -415,6 +418,78 @@ class CheckKillSwitchTest extends TestCase
         $execution = $this->makeExecution('executing');
         $this->assertTrue($this->runMiddleware($this->makeCrewJob($execution->id)));
         $this->assertSame(CrewExecutionStatus::Executing, $execution->fresh()?->status);
+    }
+
+    /**
+     * @return array{ExecutePlaybookStepJob, PlaybookStep, BatchFake}
+     */
+    private function makeWaitingStepJob(Experiment $experiment): array
+    {
+        $step = PlaybookStep::create([
+            'experiment_id' => $experiment->id,
+            'order' => 1,
+            'status' => 'pending',
+            'error_message' => 'Waiting for Claude Code usage limit reset until 12:00 UTC (2026-01-10)',
+            'error_metadata' => ['usage_limit_wait_token' => 'T'],
+            'resume_at' => now()->addHour(),
+        ]);
+
+        $job = new ExecutePlaybookStepJob($step->id, $experiment->id, $this->team->id);
+        $job->limitWaits = 1;
+        $job->limitWaitToken = 'T';
+        [, $batch] = $job->withFakeBatch();
+
+        /** @var QueueJob&MockInterface $queueJob */
+        $queueJob = Mockery::mock(QueueJob::class);
+        $queueJob->shouldNotReceive('release');
+        $queueJob->shouldIgnoreMissing();
+        $job->setJob($queueJob);
+
+        return [$job, $step, $batch];
+    }
+
+    private function assertWaitDropped(ExecutePlaybookStepJob $job, PlaybookStep $step, BatchFake $batch): void
+    {
+        $this->assertFalse($this->runMiddleware($job));
+        $this->assertTrue($batch->cancelled());
+
+        $fresh = $step->fresh();
+        $this->assertSame('pending', $fresh?->status);
+        $this->assertNull($fresh->resume_at);
+        $this->assertNull($fresh->error_message);
+    }
+
+    public function test_waiting_copy_of_a_paused_experiment_drops_itself(): void
+    {
+        $this->assertWaitDropped(...$this->makeWaitingStepJob($this->makeExperiment('paused')));
+    }
+
+    public function test_waiting_copy_of_a_halted_team_drops_itself(): void
+    {
+        $this->haltTeam();
+
+        $this->assertWaitDropped(...$this->makeWaitingStepJob($this->makeExperiment('executing')));
+    }
+
+    public function test_waiting_copy_of_a_killed_experiment_does_not_run(): void
+    {
+        [$job, $step] = $this->makeWaitingStepJob($this->makeExperiment('killed'));
+
+        $this->assertFalse($this->runMiddleware($job));
+        $this->assertSame('pending', $step->fresh()?->status);
+    }
+
+    public function test_ordinary_step_job_of_a_paused_experiment_is_still_released(): void
+    {
+        $experiment = $this->makeExperiment('paused');
+        $job = new ExecutePlaybookStepJob((string) Str::uuid7(), $experiment->id, $this->team->id);
+
+        /** @var QueueJob&MockInterface $queueJob */
+        $queueJob = Mockery::mock(QueueJob::class);
+        $queueJob->shouldReceive('release')->once()->with(60);
+        $job->setJob($queueJob);
+
+        $this->assertFalse($this->runMiddleware($job));
     }
 
     public function test_runs_job_without_experiment_or_crew_execution(): void
