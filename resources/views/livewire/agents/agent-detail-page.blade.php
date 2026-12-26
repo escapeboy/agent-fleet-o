@@ -572,6 +572,40 @@
             <p id="agent-disable-note" class="text-xs text-gray-500">Disabling refuses new runs of this agent started from the API, MCP, workflow steps, schedules and crew tasks. It does not stop the agent acting as a crew coordinator or QA reviewer, or answering streamed chatbot replies. Runs already in progress finish. Enable it to run again.</p>
         </div>
 
+        {{-- Run a task: queues a real, recorded run --}}
+        @can('edit-content')
+            <div id="run-agent" class="mb-6 rounded-xl border border-gray-200 bg-white p-4">
+                <form wire:submit="runTask">
+                    <x-form-textarea wire:model="runTaskInput" label="Give this agent a task" rows="3" maxlength="10000"
+                        hint="Each run costs credits and is saved in the Executions tab."
+                        :error="$errors->first('runTaskInput')" />
+                    <button type="submit" wire:loading.attr="disabled" wire:target="runTask"
+                        @disabled(($runTaskState['status'] ?? null) === 'pending' || $agent->status === \App\Domain\Agent\Enums\AgentStatus::Disabled)
+                        class="mt-3 rounded-lg bg-primary-600 px-4 py-2 text-sm font-medium text-white hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50">
+                        Run
+                    </button>
+                </form>
+
+                <div aria-live="polite">
+                    @if($runTaskState)
+                        @if($runTaskState['status'] === 'pending')
+                            <p wire:poll.5s class="mt-3 text-sm text-gray-600">
+                                <i class="fa-solid fa-spinner fa-spin text-xs" aria-hidden="true"></i>
+                                Running your task…
+                            </p>
+                        @elseif($runTaskState['status'] === 'timed_out')
+                            <p class="mt-3 text-sm text-amber-700">No result yet. Check the Executions tab for this run.</p>
+                        @else
+                            <p class="mt-3 text-sm font-medium {{ $runTaskState['status'] === 'failed' ? 'text-red-700' : 'text-gray-900' }}">
+                                {{ ['completed' => 'Result', 'failed' => 'Run failed', 'awaiting_clarification' => 'The agent needs more detail. Submit a new, more precise task.'][$runTaskState['status']] }}
+                            </p>
+                            <div class="mt-1 break-words whitespace-pre-wrap text-sm text-gray-700">{{ $runTaskState['text'] }}</div>
+                        @endif
+                    @endif
+                </div>
+            </div>
+        @endcan
+
         {{-- Stats --}}
         <div class="mb-6 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
             <div class="rounded-xl border border-gray-200 bg-white p-4">

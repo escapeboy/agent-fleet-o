@@ -99,6 +99,17 @@ class DashboardNextStepsChecklistTest extends TestCase
             ->assertSeeHtml('data-step="approval" data-step-done="0"');
     }
 
+    public function test_open_run_step_links_to_the_task_box_and_other_steps_to_the_agent(): void
+    {
+        $agent = Agent::factory()->create(['team_id' => $this->team->id, 'budget_cap_credits' => null]);
+        $url = route('agents.show', $agent->id);
+
+        $html = Livewire::test(DashboardPage::class)->html();
+
+        $this->assertSame(1, substr_count($html, 'href="'.$url.'#run-agent"'));
+        $this->assertSame(2, substr_count($html, 'href="'.$url.'"'));
+    }
+
     public function test_run_step_done_after_agent_execution(): void
     {
         $agent = Agent::factory()->create(['team_id' => $this->team->id, 'budget_cap_credits' => null]);

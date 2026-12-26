@@ -350,7 +350,7 @@
                             <span class="text-gray-500 line-through">{{ $step['label'] }}<span class="sr-only"> (done)</span></span>
                         @else
                             <i class="fa-regular fa-circle text-gray-400" aria-hidden="true"></i>
-                            <a href="{{ route('agents.show', $nextSteps['agentId']) }}" wire:navigate class="font-medium text-primary-600 hover:text-primary-800">{{ $step['label'] }}</a>
+                            <a href="{{ route('agents.show', $nextSteps['agentId']) }}{{ $step['key'] === 'run' ? '#run-agent' : '' }}" wire:navigate class="font-medium text-primary-600 hover:text-primary-800">{{ $step['label'] }}</a>
                         @endif
                     </li>
                 @endforeach

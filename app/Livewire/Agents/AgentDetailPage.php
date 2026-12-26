@@ -5,6 +5,7 @@ namespace App\Livewire\Agents;
 use App\Domain\Agent\Actions\CloneAgentAction;
 use App\Domain\Agent\Actions\CreateAgentFeedbackAction;
 use App\Domain\Agent\Actions\DryRunAgentAction;
+use App\Domain\Agent\Actions\ExecuteAgentAction;
 use App\Domain\Agent\Actions\ExportAgentWorkspaceAction;
 use App\Domain\Agent\Actions\RecordAgentConfigRevisionAction;
 use App\Domain\Agent\DTOs\AgentHeartbeatTask;
@@ -14,6 +15,7 @@ use App\Domain\Agent\Enums\AgentScope;
 use App\Domain\Agent\Enums\AgentStatus;
 use App\Domain\Agent\Enums\FeedbackRating;
 use App\Domain\Agent\Jobs\ExecuteAgentHeartbeatJob;
+use App\Domain\Agent\Jobs\RunAgentTaskJob;
 use App\Domain\Agent\Models\Agent;
 use App\Domain\Agent\Models\AgentConfigRevision;
 use App\Domain\Agent\Models\AgentExecution;
@@ -29,6 +31,7 @@ use App\Domain\Audit\Models\AuditEntry;
 use App\Domain\Bridge\Services\BridgeRouter;
 use App\Domain\Budget\Services\BudgetCapPermission;
 use App\Domain\Budget\Services\CostCalculator;
+use App\Domain\Budget\Services\MemberSpendLimit;
 use App\Domain\GitRepository\Models\GitRepository;
 use App\Domain\Knowledge\Models\KnowledgeBase;
 use App\Domain\Memory\Models\Memory;
@@ -45,11 +48,13 @@ use App\Infrastructure\AI\Services\ProviderResolver;
 use App\Support\LlmDefaults;
 use Cron\CronExpression;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -212,6 +217,18 @@ class AgentDetailPage extends Component
 
     /** @var array<string, mixed>|null */
     public ?array $replayOriginal = null;
+
+    // Task box ("Run agent")
+    public string $runTaskInput = '';
+
+    #[Locked]
+    public ?string $runTaskId = null;
+
+    #[Locked]
+    public ?int $runTaskStartedAt = null;
+
+    /** How long a run is polled, and how long its lock lives. */
+    private const RUN_TASK_WAIT_SECONDS = 900;
 
     public function mount(Agent $agent): void
     {
@@ -844,6 +861,119 @@ class AgentDetailPage extends Component
     }
 
     /**
+     * Queue a real, recorded run of the agent with the typed task.
+     */
+    public function runTask(): void
+    {
+        $this->authorize('edit-content');
+        abort_unless($this->agent->team_id === auth()->user()->current_team_id, 403);
+
+        $this->runTaskInput = trim($this->runTaskInput);
+        $this->validate(['runTaskInput' => 'required|string|max:10000']);
+
+        $this->agent->refresh();
+        $userId = (string) auth()->id();
+
+        // Early feedback only: the job and ExecuteAgentAction check again.
+        $refusal = $this->runTaskRefusal($userId);
+        if ($refusal !== null) {
+            $this->addError('runTaskInput', $refusal);
+
+            return;
+        }
+
+        $lock = Cache::lock(RunAgentTaskJob::lockKey($this->agent->id, $userId), self::RUN_TASK_WAIT_SECONDS);
+        if (! $lock->get()) {
+            $this->addError('runTaskInput', 'A run you started for this agent is already in progress.');
+
+            return;
+        }
+
+        $runId = (string) Str::uuid();
+
+        try {
+            RunAgentTaskJob::dispatch(
+                $this->agent->id,
+                $this->agent->team_id,
+                $userId,
+                $this->runTaskInput,
+                $runId,
+                $lock->owner(),
+            );
+        } catch (\Throwable $e) {
+            $lock->release();
+
+            throw $e;
+        }
+
+        $this->runTaskId = $runId;
+        $this->runTaskStartedAt = (int) now()->timestamp;
+        $this->runTaskInput = '';
+    }
+
+    private function runTaskRefusal(string $userId): ?string
+    {
+        if (Team::isHaltedById($this->agent->team_id)) {
+            return RunAgentTaskJob::HALTED_MESSAGE;
+        }
+
+        if ($this->agent->status === AgentStatus::Disabled) {
+            return ExecuteAgentAction::DISABLED_ERROR;
+        }
+
+        if (! $this->agent->hasBudgetRemaining()) {
+            $resetsAt = $this->agent->resetsAt();
+
+            return 'Agent budget cap reached.'
+                .($resetsAt ? ' It resets on '.$resetsAt->format('Y-m-d H:i').' UTC.' : '');
+        }
+
+        return app(MemberSpendLimit::class)->check($this->agent->team_id, $userId);
+    }
+
+    /**
+     * State of the run started from this page, or null when there is none.
+     *
+     * @return array{status: string, text: string}|null
+     */
+    private function runTaskState(): ?array
+    {
+        if ($this->runTaskId === null) {
+            return null;
+        }
+
+        $result = Cache::get(RunAgentTaskJob::resultKey($this->runTaskId));
+
+        if (! is_array($result)) {
+            $waited = (int) now()->timestamp - (int) $this->runTaskStartedAt;
+
+            return ['status' => $waited >= self::RUN_TASK_WAIT_SECONDS ? 'timed_out' : 'pending', 'text' => ''];
+        }
+
+        if (isset($result['message'])) {
+            return ['status' => 'failed', 'text' => (string) $result['message']];
+        }
+
+        $execution = AgentExecution::withoutGlobalScopes()
+            ->where('agent_id', $this->agent->id)
+            ->where('team_id', $this->agent->team_id)
+            ->find($result['execution_id'] ?? null);
+
+        if (! $execution instanceof AgentExecution) {
+            return ['status' => 'failed', 'text' => 'The run result is not available. Check the Executions tab.'];
+        }
+
+        return match ($execution->status) {
+            'completed' => ['status' => 'completed', 'text' => $this->replayOutputText($execution->output)],
+            'awaiting_clarification' => [
+                'status' => 'awaiting_clarification',
+                'text' => (string) ($execution->output['question'] ?? ''),
+            ],
+            default => ['status' => 'failed', 'text' => (string) $execution->error_message],
+        };
+    }
+
+    /**
      * Run the agent through a single LLM completion without persisting any
      * execution record, artifact, or AiRun row (DryRunAgentAction).
      */
@@ -1307,6 +1437,7 @@ class AgentDetailPage extends Component
             'hooks' => $hooks,
             'recentToolSearches' => $recentToolSearches,
             'bridgeOffline' => $bridgeOffline,
+            'runTaskState' => $this->runTaskState(),
             'logOnlyMatchCounts' => $logOnlyMatchCounts,
             'bridgeDownloadUrl' => BridgeNotConnectedException::DOWNLOAD_URL,
             'teamMembers' => $agentTeam
