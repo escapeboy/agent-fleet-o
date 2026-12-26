@@ -599,7 +599,11 @@
                             <p class="mt-3 text-sm font-medium {{ $runTaskState['status'] === 'failed' ? 'text-red-700' : 'text-gray-900' }}">
                                 {{ ['completed' => 'Result', 'failed' => 'Run failed', 'awaiting_clarification' => 'The agent needs more detail. Submit a new, more precise task.'][$runTaskState['status']] }}
                             </p>
-                            <div class="mt-1 break-words whitespace-pre-wrap text-sm text-gray-700">{{ $runTaskState['text'] }}</div>
+                            @if($runTaskState['text'] !== '')
+                                <div class="mt-1 break-words whitespace-pre-wrap text-sm text-gray-700">{{ $runTaskState['text'] }}</div>
+                            @elseif($runTaskState['status'] !== 'awaiting_clarification')
+                                <p class="mt-1 text-sm text-gray-600">The run returned no details.</p>
+                            @endif
                         @endif
                     @endif
                 </div>

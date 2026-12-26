@@ -235,6 +235,16 @@ class AgentDetailRunTaskTest extends TestCase
             ->assertDontSeeHtml('wire:poll.5s');
     }
 
+    public function test_run_without_output_says_so(): void
+    {
+        $component = $this->submit();
+        $this->finishRun($this->execution($this->agent, ['output' => null]));
+
+        $component->call('$refresh')
+            ->assertSee('Result')
+            ->assertSee('The run returned no details.');
+    }
+
     public function test_degraded_run_is_shown_as_failed(): void
     {
         $component = $this->submit();
