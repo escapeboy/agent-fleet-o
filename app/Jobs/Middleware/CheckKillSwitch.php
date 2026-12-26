@@ -94,16 +94,37 @@ class CheckKillSwitch
 
         $step = PlaybookStep::find($job->stepId);
 
-        if (! $step || ! $step->isPending()
-            || $step->usageLimitWaitToken() !== $job->limitWaitToken) {
+        if (! $step) {
             return false;
         }
 
-        // Cancelling the batch also stops the copies of other waiting steps in it,
-        // so their waits are cleared too. Cancel first: a step that starts a wait
-        // now either sees the cancelled batch or gets its wait cleared here.
-        $job->batch()?->cancel();
-        PlaybookStep::clearUsageLimitWaits($job->experimentId);
+        $isCurrent = $step->usageLimitWaitToken() === $job->limitWaitToken;
+
+        // The step already finished: nothing to run, and its batch may go on.
+        if ($isCurrent && $step->isCompleted()) {
+            return true;
+        }
+
+        // A run interrupted before the pause is released like any other job.
+        if ($isCurrent && ! $step->isPending()) {
+            return false;
+        }
+
+        if ($step->workflow_node_id) {
+            // The batch stays alive for steps still running or waiting in it. Resume
+            // takes over the rest; see WorkflowGraphExecutor::nodesLeftWithBatch().
+            if ($isCurrent) {
+                $step->forgetUsageLimitWait(dropped: true);
+            }
+        } else {
+            // Resume dispatches the whole playbook group again, so the batch must not
+            // go on. Cancel first: a step that starts a wait now either sees the
+            // cancelled batch or gets its wait cleared here.
+            $job->batch()?->cancel();
+            if ($isCurrent) {
+                PlaybookStep::clearUsageLimitWaits($job->experimentId);
+            }
+        }
 
         Log::info('CheckKillSwitch: Dropping usage limit wait', [
             'experiment_id' => $job->experimentId,

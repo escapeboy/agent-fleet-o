@@ -15,6 +15,7 @@ use App\Domain\Workflow\Actions\RunCompensationChainAction;
 use App\Domain\Workflow\Enums\WorkflowNodeType;
 use App\Domain\Workflow\Models\Workflow;
 use App\Mcp\DeadlineContext;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -65,10 +66,20 @@ class WorkflowGraphExecutor
             'workflow_name' => $workflowModel->name,
         ]) : null;
 
-        $steps = PlaybookStep::where('experiment_id', $experiment->id)
-            ->orderBy('order')
-            ->get()
-            ->keyBy('workflow_node_id');
+        // Locked against continueAfterBatchStatic(): a step finishing right now is
+        // continued either here or by its batch, not by both and not by neither.
+        $steps = DB::transaction(function () use ($experiment) {
+            Experiment::withoutGlobalScopes()->lockForUpdate()->find($experiment->id);
+
+            $steps = PlaybookStep::where('experiment_id', $experiment->id)
+                ->orderBy('order')
+                ->get()
+                ->keyBy('workflow_node_id');
+
+            PlaybookStep::recordUsageLimitResume($steps);
+
+            return $steps;
+        });
 
         if ($steps->isEmpty()) {
             Log::warning('WorkflowGraphExecutor: No playbook steps', ['experiment_id' => $experiment->id]);
@@ -77,8 +88,6 @@ class WorkflowGraphExecutor
 
             return;
         }
-
-        PlaybookStep::recordUsageLimitResume($steps);
 
         // Find start node and resolve initial successors
         $startNode = collect($graph['nodes'])->firstWhere('type', 'start');
@@ -671,14 +680,12 @@ class WorkflowGraphExecutor
                 return;
             }
 
-            // Nodes a resume took over during a usage limit wait were continued by it.
             if ($batchId !== null) {
-                $takenOver = PlaybookStep::where('experiment_id', $experimentId)
-                    ->whereIn('workflow_node_id', $completedNodeIds)
-                    ->get()
-                    ->flatMap(fn (PlaybookStep $step) => $step->nodesTakenOverFrom($batchId))
-                    ->all();
-                $completedNodeIds = array_values(array_diff($completedNodeIds, $takenOver));
+                $completedNodeIds = self::nodesLeftWithBatch($experimentId, $completedNodeIds, $batchId);
+
+                if ($completedNodeIds === null) {
+                    return;
+                }
             }
 
             app(self::class)->continueAfterBatch($experiment, $completedNodeIds);
@@ -691,6 +698,40 @@ class WorkflowGraphExecutor
 
             self::handleBatchFailureStatic($experimentId);
         }
+    }
+
+    /**
+     * The nodes a finished batch must continue itself. Differs from the
+     * dispatched nodes only when a step of the batch waited for a usage limit
+     * reset: nodes a resume took over were continued by it. Null when a resume
+     * or retry is still to come and will continue all finished steps.
+     *
+     * @param  array<string>  $nodeIds
+     * @return array<string>|null
+     */
+    private static function nodesLeftWithBatch(string $experimentId, array $nodeIds, string $batchId): ?array
+    {
+        return DB::transaction(function () use ($experimentId, $nodeIds, $batchId) {
+            $status = Experiment::withoutGlobalScopes()->lockForUpdate()->find($experimentId)?->status;
+
+            $waited = PlaybookStep::where('experiment_id', $experimentId)
+                ->whereIn('workflow_node_id', $nodeIds)
+                ->get()
+                ->filter(fn (PlaybookStep $step) => $step->waitedInBatch($batchId));
+
+            if ($waited->isEmpty()) {
+                return $nodeIds;
+            }
+
+            if ($status === ExperimentStatus::Paused || $status?->isFailed()
+                || $waited->contains(fn (PlaybookStep $step) => $step->hasDroppedUsageLimitWait())) {
+                return null;
+            }
+
+            $takenOver = $waited->flatMap(fn (PlaybookStep $step) => $step->nodesTakenOverFrom($batchId))->all();
+
+            return array_values(array_diff($nodeIds, $takenOver));
+        });
     }
 
     /**

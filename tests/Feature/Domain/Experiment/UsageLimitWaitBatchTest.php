@@ -14,6 +14,7 @@ use App\Domain\Workflow\Models\Workflow;
 use App\Domain\Workflow\Models\WorkflowNode;
 use App\Domain\Workflow\Services\WorkflowGraphExecutor;
 use App\Domain\Workflow\Services\WorkflowNodeDispatcher;
+use App\Jobs\Middleware\CheckKillSwitch;
 use App\Models\User;
 use Illuminate\Bus\PendingBatch;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -247,6 +248,96 @@ class UsageLimitWaitBatchTest extends TestCase
         $this->assertSame([], $this->batchedStepIds());
         $this->assertNotContains($steps['B']->workflow_node_id, $steps['A']->fresh()?->nodesTakenOverFrom('old'));
         $this->assertSame([], $steps['A']->fresh()?->nodesTakenOverFrom('another batch'));
+    }
+
+    /**
+     * @param  array<string, PlaybookStep>  $steps
+     */
+    private function finishBatch(array $steps, string $batchId, string ...$names): void
+    {
+        WorkflowGraphExecutor::continueAfterBatchStatic(
+            $this->experiment->id,
+            array_map(fn (string $name) => $steps[$name]->workflow_node_id, $names),
+            $batchId,
+        );
+    }
+
+    /** A's delayed copy comes due while the experiment is paused. */
+    private function dropWaitDuringPause(PlaybookStep $step): BatchFake
+    {
+        $this->experiment->update(['status' => ExperimentStatus::Paused]);
+        $copy = new ExecutePlaybookStepJob($step->id, $this->experiment->id);
+        $copy->limitWaits = 1;
+        $copy->limitWaitToken = 'T';
+        [, $batch] = $copy->withFakeBatch();
+        (new CheckKillSwitch)->handle($copy, fn () => $this->fail('A dropped copy must not run.'));
+
+        return $batch;
+    }
+
+    public function test_sibling_running_through_a_pause_is_continued_by_its_batch(): void
+    {
+        $steps = $this->makeForkedWorkflow();
+        $steps['B']->update(['status' => 'running', 'output' => null, 'completed_at' => null]);
+
+        $this->assertFalse($this->dropWaitDuringPause($steps['A'])->cancelled());
+
+        // Resume while B is still running: only A is dispatched.
+        $this->experiment->update(['status' => ExperimentStatus::Executing]);
+        Bus::fake();
+        app(WorkflowGraphExecutor::class)->execute($this->experiment);
+        $this->assertSame([$steps['A']->id], $this->batchedStepIds());
+
+        // B completes in the old batch: its successor D runs, A's successor E does not yet.
+        $steps['B']->update(['status' => 'completed', 'output' => ['result' => 'b'], 'completed_at' => now()]);
+        $this->finishBatch($steps, 'old', 'A', 'B');
+        $this->assertEqualsCanonicalizing([$steps['A']->id, $steps['D']->id], $this->batchedStepIds());
+
+        // A completes in its new batch: E runs, D is not dispatched again.
+        $steps['A']->fresh()?->update(['status' => 'completed', 'output' => ['result' => 'a']]);
+        $this->finishBatch($steps, 'new', 'A');
+        $this->assertEqualsCanonicalizing([$steps['A']->id, $steps['D']->id, $steps['E']->id], $this->batchedStepIds());
+    }
+
+    public function test_batch_finished_during_a_pause_leaves_everything_to_the_resume(): void
+    {
+        $steps = $this->makeForkedWorkflow();
+        $this->dropWaitDuringPause($steps['A']);
+        Bus::fake();
+
+        $this->finishBatch($steps, 'old', 'A', 'B');
+        $this->assertSame([], $this->batchedStepIds());
+
+        // Resumed, but the executor has not run yet: still nothing.
+        $this->experiment->update(['status' => ExperimentStatus::Executing]);
+        $this->finishBatch($steps, 'old', 'A', 'B');
+        $this->assertSame([], $this->batchedStepIds());
+
+        app(WorkflowGraphExecutor::class)->execute($this->experiment);
+        $this->assertEqualsCanonicalizing([$steps['A']->id, $steps['D']->id], $this->batchedStepIds());
+    }
+
+    public function test_dropping_one_workflow_copy_keeps_the_wait_of_its_sibling(): void
+    {
+        $steps = $this->makeForkedWorkflow();
+        $steps['B']->update([
+            'status' => 'pending',
+            'output' => null,
+            'completed_at' => null,
+            'error_metadata' => ['usage_limit_wait_token' => 'S', 'usage_limit_wait_batch_id' => 'old'],
+            'resume_at' => now()->addHours(2),
+        ]);
+        $this->dropWaitDuringPause($steps['A']);
+        $this->assertTrue($steps['B']->fresh()?->isWaitingForUsageLimit());
+
+        $this->experiment->update(['status' => ExperimentStatus::Executing]);
+        Bus::fake();
+        app(WorkflowGraphExecutor::class)->execute($this->experiment);
+        $this->assertSame([$steps['A']->id], $this->batchedStepIds());
+
+        $steps['B']->refresh()->update(['status' => 'completed', 'output' => ['result' => 'b'], 'resume_at' => null]);
+        $this->finishBatch($steps, 'old', 'A', 'B');
+        $this->assertEqualsCanonicalizing([$steps['A']->id, $steps['D']->id], $this->batchedStepIds());
     }
 
     public function test_resume_after_a_dropped_copy_dispatches_the_step_again(): void

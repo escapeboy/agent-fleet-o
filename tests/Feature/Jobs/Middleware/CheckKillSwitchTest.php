@@ -497,6 +497,26 @@ class CheckKillSwitchTest extends TestCase
         Bus::assertBatched(fn (PendingBatch $pending) => $pending->jobs->pluck('stepId')->all() === [$dropped->id, $sibling->id]);
     }
 
+    public function test_redelivered_copy_of_a_completed_step_keeps_its_batch_during_a_pause(): void
+    {
+        [$job, $step, $batch] = $this->makeWaitingStepJob($this->makeExperiment('paused'));
+        $step->update(['status' => 'completed', 'resume_at' => null, 'error_message' => null]);
+
+        $this->assertFalse($this->runMiddleware($job));
+        $this->assertFalse($batch->cancelled());
+        $this->assertSame('completed', $step->fresh()?->status);
+    }
+
+    public function test_outdated_copy_is_not_released_during_a_pause(): void
+    {
+        [$job, $step, $batch] = $this->makeWaitingStepJob($this->makeExperiment('paused'));
+        $step->update(['error_metadata' => ['usage_limit_wait_token' => 'NEWER']]);
+
+        $this->assertFalse($this->runMiddleware($job));
+        $this->assertTrue($batch->cancelled());
+        $this->assertTrue($step->fresh()?->isWaitingForUsageLimit());
+    }
+
     public function test_waiting_copy_of_a_halted_team_drops_itself(): void
     {
         $this->haltTeam();

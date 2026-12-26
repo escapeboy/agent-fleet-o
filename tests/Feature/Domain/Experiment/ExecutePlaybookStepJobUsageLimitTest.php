@@ -19,9 +19,9 @@ use App\Domain\Workflow\Models\Workflow;
 use App\Domain\Workflow\Models\WorkflowNode;
 use App\Infrastructure\AI\Services\ClaudeSessionContext;
 use App\Infrastructure\AI\Services\ClaudeUsageLimitWait;
+use App\Jobs\Middleware\CheckKillSwitch;
 use App\Models\User;
 use Carbon\CarbonImmutable;
-use Illuminate\Bus\PendingBatch;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Bus;
@@ -144,27 +144,80 @@ class ExecutePlaybookStepJobUsageLimitTest extends TestCase
         Bus::assertNotDispatched(ExecutePlaybookStepJob::class);
     }
 
-    public function test_limit_in_a_cancelled_batch_of_a_resumed_workflow_dispatches_the_step_again(): void
+    private function makeWorkflowStep(PlaybookStep $step): void
     {
         $workflow = Workflow::factory()->create(['team_id' => $this->team->id]);
-        $node = WorkflowNode::factory()->create(['workflow_id' => $workflow->id]);
-        $this->step->update(['workflow_node_id' => $node->id]);
-        $this->experiment->update(['constraints' => ['workflow_graph' => [
-            'nodes' => [['id' => $node->id, 'type' => 'agent']],
-            'edges' => [],
-        ]]]);
-        [$job, $batch] = $this->makeJob()->withFakeBatch();
+        $step->update(['workflow_node_id' => WorkflowNode::factory()->create(['workflow_id' => $workflow->id])->id]);
+    }
 
-        $this->runJob($job, function () use ($batch) {
-            $batch->cancel();
+    public function test_workflow_sibling_can_still_retry_after_a_waiting_copy_is_dropped(): void
+    {
+        $this->makeWorkflowStep($this->step);
+        $waiting = PlaybookStep::create([
+            'experiment_id' => $this->experiment->id,
+            'order' => 2,
+            'status' => 'pending',
+            'error_metadata' => ['usage_limit_wait_token' => 'T'],
+            'resume_at' => now(),
+        ]);
+        $this->makeWorkflowStep($waiting);
 
-            return $this->limited(null)();
+        $copy = new ExecutePlaybookStepJob($waiting->id, $this->experiment->id, $this->team->id);
+        $copy->limitWaits = 1;
+        $copy->limitWaitToken = 'T';
+        [, $batch] = $copy->withFakeBatch();
+        $sibling = $this->makeJob();
+
+        // The waiting copy comes due during a pause, while the sibling is running and then fails.
+        $this->expectFailure($sibling, function () use ($copy): never {
+            $this->experiment->update(['status' => ExperimentStatus::Paused]);
+            (new CheckKillSwitch)->handle($copy, fn () => $this->fail('A dropped copy must not run.'));
+            $this->experiment->update(['status' => ExperimentStatus::Executing]);
+
+            throw new \RuntimeException('Temporary API error');
         });
 
-        $this->assertCount(0, $batch->added);
-        $this->assertFalse($this->step->fresh()?->isWaitingForUsageLimit());
-        Bus::assertBatchCount(1);
-        Bus::assertBatched(fn (PendingBatch $pending) => $pending->jobs->pluck('stepId')->all() === [$this->step->id]);
+        $this->assertFalse($batch->cancelled());
+        $this->assertTrue($waiting->fresh()?->hasDroppedUsageLimitWait());
+
+        $this->runJob($sibling, fn () => $this->succeeded());
+        $this->assertSame('completed', $this->step->fresh()?->status);
+    }
+
+    public function test_outdated_workflow_copy_does_not_cancel_the_batch_of_its_siblings(): void
+    {
+        $this->makeWorkflowStep($this->step);
+        $this->waiting('NEW');
+        [$job, $batch] = $this->makeJob(1, 'OLD')->withFakeBatch();
+        $this->mock(ExecuteAgentAction::class, fn (MockInterface $mock) => $mock->shouldNotReceive('execute'));
+
+        $job->handle(app(ExecuteAgentAction::class), app(ExecuteSkillAction::class));
+
+        $this->assertFalse($batch->cancelled());
+        $this->assertTrue($this->step->fresh()?->isWaitingForUsageLimit());
+    }
+
+    public function test_redelivered_copy_of_a_completed_step_does_not_cancel_its_batch(): void
+    {
+        $this->waiting('T');
+        $this->runJob($this->makeJob(1, 'T'), fn () => $this->succeeded());
+
+        [$job, $batch] = $this->makeJob(1, 'T')->withFakeBatch();
+        $this->mock(ExecuteAgentAction::class, fn (MockInterface $mock) => $mock->shouldNotReceive('execute'));
+        $job->handle(app(ExecuteAgentAction::class), app(ExecuteSkillAction::class));
+
+        $this->assertFalse($batch->cancelled());
+        $this->assertSame('completed', $this->step->fresh()?->status);
+    }
+
+    public function test_final_failure_clears_the_wait(): void
+    {
+        $this->waiting('T');
+
+        $this->makeJob(1, 'T')->failed(new \RuntimeException('boom'));
+
+        $this->assertSame('failed', $this->step->fresh()?->status);
+        $this->assertNull($this->step->fresh()->resume_at);
     }
 
     public function test_without_a_batch_the_copy_is_dispatched_with_the_default_delay(): void

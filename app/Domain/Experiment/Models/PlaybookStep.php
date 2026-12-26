@@ -153,34 +153,53 @@ class PlaybookStep extends Model
     }
 
     /**
-     * A resumed workflow continues from its finished steps itself, while the
-     * batch of a step waiting for a usage limit reset stays alive. Note on that
-     * step which nodes the resume took over, so the batch does not run their
-     * successors a second time. Running and waiting steps stay with their batch.
+     * End this step's wait: its delayed job no longer counts as current. When
+     * $dropped is true, the step is left for the next resume to dispatch.
+     */
+    public function forgetUsageLimitWait(bool $dropped = false): void
+    {
+        $metadata = $this->usageLimitMetadata();
+        unset($metadata['usage_limit_wait_token']);
+
+        if ($dropped) {
+            $metadata['usage_limit_dropped'] = true;
+        }
+
+        $this->update(['resume_at' => null, 'error_message' => null, 'error_metadata' => $metadata]);
+    }
+
+    /**
+     * A resumed workflow continues from its finished steps itself and dispatches
+     * pending ones, while a batch that had a usage limit wait may still be alive.
+     * Note on the steps that waited which nodes the resume took over, so that
+     * batch does not continue them a second time. Running and waiting steps stay
+     * with their batch.
      *
      * @param  iterable<PlaybookStep>  $steps  all steps of the experiment
      */
     public static function recordUsageLimitResume(iterable $steps): void
     {
-        $owners = [];
+        $waited = [];
         $takenOver = [];
 
         foreach ($steps as $step) {
+            if (isset($step->usageLimitMetadata()['usage_limit_wait_batch_id'])) {
+                $waited[] = $step;
+            }
             if (! $step->isRunning() && ! $step->isWaitingForUsageLimit()) {
                 $takenOver[] = $step->workflow_node_id;
-            } elseif (isset($step->usageLimitMetadata()['usage_limit_wait_batch_id'])) {
-                $owners[] = $step;
             }
         }
 
-        foreach ($owners as $step) {
+        foreach ($waited as $step) {
             $metadata = $step->usageLimitMetadata();
             $batchId = $metadata['usage_limit_wait_batch_id'];
 
-            $metadata['usage_limit_resume'] = [
-                'batch_id' => $batchId,
-                'node_ids' => array_values(array_unique([...$step->nodesTakenOverFrom($batchId), ...$takenOver])),
-            ];
+            $metadata['usage_limit_resumes'][$batchId] = array_values(array_unique([
+                ...$step->nodesTakenOverFrom($batchId),
+                ...$takenOver,
+            ]));
+            unset($metadata['usage_limit_dropped']);
             $step->update(['error_metadata' => $metadata]);
         }
     }
@@ -192,9 +211,22 @@ class PlaybookStep extends Model
      */
     public function nodesTakenOverFrom(string $batchId): array
     {
-        $resume = $this->usageLimitMetadata()['usage_limit_resume'] ?? null;
+        return $this->usageLimitMetadata()['usage_limit_resumes'][$batchId] ?? [];
+    }
 
-        return is_array($resume) && ($resume['batch_id'] ?? null) === $batchId ? $resume['node_ids'] : [];
+    /** Whether this step waited for a usage limit reset in the given batch. */
+    public function waitedInBatch(string $batchId): bool
+    {
+        $metadata = $this->usageLimitMetadata();
+
+        return ($metadata['usage_limit_wait_batch_id'] ?? null) === $batchId
+            || isset($metadata['usage_limit_resumes'][$batchId]);
+    }
+
+    /** Whether the wait was dropped during a pause and no resume has followed yet. */
+    public function hasDroppedUsageLimitWait(): bool
+    {
+        return isset($this->usageLimitMetadata()['usage_limit_dropped']);
     }
 
     /**
@@ -215,7 +247,7 @@ class PlaybookStep extends Model
             ->whereNotNull('resume_at')
             ->get()
             ->filter(fn (self $step) => $step->usageLimitWaitToken() !== null)
-            ->each(fn (self $step) => $step->update(['resume_at' => null, 'error_message' => null]));
+            ->each(fn (self $step) => $step->forgetUsageLimitWait());
     }
 
     public function isTerminal(): bool

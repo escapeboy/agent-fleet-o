@@ -5,7 +5,6 @@ namespace App\Domain\Experiment\Pipeline;
 use App\Domain\Agent\Actions\ExecuteAgentAction;
 use App\Domain\Agent\Actions\ProcessAgentHandoffAction;
 use App\Domain\Experiment\Enums\CheckpointMode;
-use App\Domain\Experiment\Enums\ExperimentStatus;
 use App\Domain\Experiment\Models\Experiment;
 use App\Domain\Experiment\Models\PlaybookStep;
 use App\Domain\Experiment\Services\CheckpointManager;
@@ -16,7 +15,6 @@ use App\Domain\Skill\Actions\ExecuteSkillAction;
 use App\Domain\Workflow\Models\WorkflowNode;
 use App\Domain\Workflow\Models\WorkflowNodeEvent;
 use App\Domain\Workflow\Services\WorkflowEventRecorder;
-use App\Domain\Workflow\Services\WorkflowNodeDispatcher;
 use App\Infrastructure\AI\Services\ClaudeSessionContext;
 use App\Infrastructure\AI\Services\ClaudeUsageLimitWait;
 use App\Infrastructure\AI\Services\PhoenixTraceContext;
@@ -134,7 +132,15 @@ class ExecutePlaybookStepJob implements HasSentryContext, ShouldQueue
         }
 
         if ($this->limitWaits > 0 && ! $this->isCurrentLimitWaitCopy($step)) {
-            $this->batch()?->cancel();
+            // Redelivered after its step finished: let the batch go on.
+            $finishedByThisWait = $step->isCompleted() && $step->usageLimitWaitToken() === $this->limitWaitToken;
+
+            // A workflow batch may still hold running siblings. It is not cancelled;
+            // WorkflowGraphExecutor::nodesLeftWithBatch() keeps it from running the
+            // successors of steps a resume or retry took over.
+            if (! $finishedByThisWait && ! $step->workflow_node_id) {
+                $this->batch()?->cancel();
+            }
 
             return;
         }
@@ -552,6 +558,7 @@ class ExecutePlaybookStepJob implements HasSentryContext, ShouldQueue
                     'status' => 'failed',
                     'error_message' => $e->getMessage(),
                     'completed_at' => now(),
+                    'resume_at' => null,
                 ]);
             }
 
@@ -603,10 +610,12 @@ class ExecutePlaybookStepJob implements HasSentryContext, ShouldQueue
 
         app(StepOutputBroadcaster::class)->broadcastNodeStatus($step, 'pending');
 
-        // Checked after the wait is saved; see CheckKillSwitch::dropUsageLimitWait().
+        // A playbook group cancelled during a pause never runs a copy: leave the step
+        // to the resume, which dispatches the whole group again. Checked after the
+        // wait is saved; see CheckKillSwitch::dropUsageLimitWait().
         $batch = $this->batch();
         if ($batch?->cancelled()) {
-            $this->leaveCancelledBatch($step);
+            $step->forgetUsageLimitWait();
 
             return;
         }
@@ -627,29 +636,6 @@ class ExecutePlaybookStepJob implements HasSentryContext, ShouldQueue
             'resets_at' => $resetsAt?->toIso8601String(),
             'wait' => $copy->limitWaits,
         ]);
-    }
-
-    /**
-     * The batch was cancelled during a pause while this step was running, so a
-     * copy in it would never run. Leave the step pending without a wait: a
-     * resume dispatches it. A workflow resumed in the meantime skipped the
-     * step because it was running, so dispatch it here in a batch of its own.
-     */
-    private function leaveCancelledBatch(PlaybookStep $step): void
-    {
-        $step->update(['resume_at' => null, 'error_message' => null]);
-
-        $experiment = Experiment::withoutGlobalScopes()->find($this->experimentId);
-        $graph = $experiment?->constraints['workflow_graph'] ?? null;
-
-        if ($experiment?->status === ExperimentStatus::Executing && $graph && $step->workflow_node_id) {
-            app(WorkflowNodeDispatcher::class)->dispatchBatch(
-                $experiment,
-                [$step->workflow_node_id],
-                $graph,
-                [$step->workflow_node_id => $step],
-            );
-        }
     }
 
     /**
@@ -683,6 +669,7 @@ class ExecutePlaybookStepJob implements HasSentryContext, ShouldQueue
                 'status' => 'failed',
                 'error_message' => 'Job failed: '.($exception?->getMessage() ?? 'Unknown error'),
                 'completed_at' => now(),
+                'resume_at' => null,
             ];
 
             if ($captured !== null && $exception !== null) {
