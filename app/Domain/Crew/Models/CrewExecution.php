@@ -41,6 +41,8 @@ class CrewExecution extends Model
         'quality_dimensions',
         'trust_mode',
         'max_credits_per_run',
+        'stalled_at',
+        'recovery_attempts',
     ];
 
     protected function casts(): array
@@ -61,6 +63,8 @@ class CrewExecution extends Model
             'error_metadata' => 'array',
             'trust_mode' => CrewExecutionTrustMode::class,
             'max_credits_per_run' => 'integer',
+            'stalled_at' => 'datetime',
+            'recovery_attempts' => 'integer',
         ];
     }
 

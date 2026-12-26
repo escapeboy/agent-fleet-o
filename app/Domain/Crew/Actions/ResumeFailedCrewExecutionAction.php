@@ -119,6 +119,8 @@ class ResumeFailedCrewExecutionAction
                 'completed_at' => null,
                 'duration_ms' => null,
                 'error_metadata' => json_encode($metadata),
+                'stalled_at' => null,
+                'recovery_attempts' => 0,
             ];
 
             if ($newCap !== null) {
@@ -170,6 +172,12 @@ class ResumeFailedCrewExecutionAction
                     'started_at' => null,
                     'completed_at' => null,
                 ]);
+
+            // QA is queued for every completed task below, so no stall marker is left to recover.
+            CrewTaskExecution::query()
+                ->where('crew_execution_id', $execution->id)
+                ->whereNotNull('stalled_at')
+                ->update(['stalled_at' => null]);
         });
 
         // A completed task was waiting for QA; its validation job may have died with the worker.

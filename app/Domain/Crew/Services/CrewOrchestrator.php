@@ -152,6 +152,19 @@ class CrewOrchestrator
                 throw new \UnexpectedValueException('Unknown crew process type.');
             }
 
+            if ($this->guardRunBudget($execution)) {
+                return;
+            }
+
+            // A QA job that died before unblocking would leave dependents Blocked forever.
+            $satisfied = [CrewTaskStatus::Validated, CrewTaskStatus::Skipped];
+            foreach ($this->getTasks($execution) as $task) {
+                if (in_array($task->getAttribute('status'), $satisfied, true)) {
+                    $this->dependencyGraph->autoUnblock($execution, $task);
+                }
+            }
+            $this->invalidateTaskCache($execution);
+
             match ($processType) {
                 CrewProcessType::Sequential => $this->dispatchSequential($execution, $scope),
                 CrewProcessType::Parallel => $this->dispatchParallel($execution, $scope),
@@ -341,6 +354,12 @@ class CrewOrchestrator
         if ($this->guardRunBudget($execution)) {
             return;
         }
+
+        // A new coordinator job makes an earlier stall marker stale.
+        CrewExecution::withoutGlobalScopes()
+            ->whereKey($execution->id)
+            ->whereNotNull('stalled_at')
+            ->update(['stalled_at' => null]);
 
         CoordinatorDecisionJob::dispatch(
             crewExecutionId: $execution->id,
@@ -729,6 +748,9 @@ class CrewOrchestrator
 
             // Dispatch the new round's tasks directly (they are created as Pending)
             foreach ($nextRoundTasks as $newTask) {
+                // Assigned before queuing (as in dispatchParallel), so Pending means "not queued".
+                $newTask->update(['status' => CrewTaskStatus::Assigned]);
+
                 ExecuteCrewTaskJob::dispatch(
                     crewExecutionId: $execution->id,
                     taskExecutionId: $newTask->id,

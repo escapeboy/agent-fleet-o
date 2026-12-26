@@ -252,5 +252,20 @@ class RecoverStuckCrewTasksTest extends TestCase
         $this->assertSame(2, $payload['recovery_attempts']);
 
         $this->assertContains('mail', $notification->via($this->creator));
+        $this->assertArrayNotHasKey('stalled_step', $payload);
+    }
+
+    public function test_stalled_step_notification_payload_without_a_task(): void
+    {
+        $execution = $this->makeExecution();
+
+        $notification = new StuckCrewExecutionNotification($execution, null, 2, '20 minutes', 'coordinator decision');
+
+        $payload = $notification->toArray($this->creator);
+        $this->assertNull($payload['task_id']);
+        $this->assertNull($payload['task_title']);
+        $this->assertSame('coordinator decision', $payload['stalled_step']);
+        $this->assertStringContainsString('coordinator decision', $payload['message']);
+        $this->assertStringContainsString('coordinator decision', (string) $notification->toMail($this->creator)->subject);
     }
 }

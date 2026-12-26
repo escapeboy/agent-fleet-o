@@ -246,6 +246,12 @@ class CoordinatorDecisionJob implements ShouldQueue
             taskExecutionId: $task->id,
             teamId: $execution->team_id,
         );
+
+        // The run moved forward, so a later stall gets the full number of recovery attempts.
+        CrewExecution::withoutGlobalScopes()
+            ->whereKey($execution->id)
+            ->where('recovery_attempts', '>', 0)
+            ->update(['recovery_attempts' => 0]);
     }
 
     private function spawnSubExperiment(CrewExecution $execution, array $decision): void
@@ -311,5 +317,17 @@ class CoordinatorDecisionJob implements ShouldQueue
             'execution_id' => $this->crewExecutionId,
             'error' => $exception->getMessage(),
         ]);
+
+        // Mark the run for tasks:recover-stuck, unless a task in flight will continue it.
+        CrewExecution::withoutGlobalScopes()
+            ->whereKey($this->crewExecutionId)
+            ->where('status', CrewExecutionStatus::Executing->value)
+            ->whereDoesntHave('taskExecutions', fn ($q) => $q->whereIn('status', [
+                CrewTaskStatus::Assigned->value,
+                CrewTaskStatus::Running->value,
+                CrewTaskStatus::Completed->value,
+                CrewTaskStatus::NeedsRevision->value,
+            ]))
+            ->update(['stalled_at' => now()]);
     }
 }

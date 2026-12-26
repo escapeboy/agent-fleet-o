@@ -3,6 +3,7 @@
 namespace App\Domain\Crew\Jobs;
 
 use App\Domain\Crew\Actions\ValidateTaskOutputAction;
+use App\Domain\Crew\Enums\CrewExecutionStatus;
 use App\Domain\Crew\Enums\CrewTaskStatus;
 use App\Domain\Crew\Models\CrewExecution;
 use App\Domain\Crew\Models\CrewTaskExecution;
@@ -106,5 +107,16 @@ class ValidateCrewTaskJob implements ShouldQueue
             'error' => $exception->getMessage(),
             'exception' => $exception,
         ]);
+
+        // Mark the task for tasks:recover-stuck. An assigned or running task belongs to a newer attempt.
+        CrewTaskExecution::query()
+            ->whereKey($this->taskExecutionId)
+            ->where('crew_execution_id', $this->crewExecutionId)
+            ->whereNotIn('status', [CrewTaskStatus::Assigned->value, CrewTaskStatus::Running->value])
+            ->whereHas('crewExecution', fn ($q) => $q->withoutGlobalScopes()->whereIn('status', [
+                CrewExecutionStatus::Executing->value,
+                CrewExecutionStatus::Paused->value,
+            ]))
+            ->update(['stalled_at' => now()]);
     }
 }
