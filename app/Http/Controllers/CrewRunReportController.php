@@ -31,7 +31,8 @@ class CrewRunReportController extends Controller
             ? (string) json_encode($report, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR)
             : $markdown->render($report);
 
-        $name = Str::slug((string) $run->crew?->getAttribute('name')) ?: 'crew';
+        // The report's crew name is already redacted.
+        $name = Str::slug((string) $report['run']['crew_name']) ?: 'crew';
         $filename = $name.'-'.substr($execution, 0, 8).'.'.$format;
 
         return response($body, 200, [

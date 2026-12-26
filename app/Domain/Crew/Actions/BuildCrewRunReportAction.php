@@ -184,7 +184,8 @@ class BuildCrewRunReportAction
     }
 
     /**
-     * Redacts first and cuts second, so a cut secret cannot slip through.
+     * Redacts before and after encoding, see text(). Cuts last, so a cut secret
+     * cannot slip through.
      *
      * @return array{text: string, truncated: bool}|null
      */
@@ -195,7 +196,8 @@ class BuildCrewRunReportAction
         }
 
         try {
-            $text = $this->redactor->redactString(ArtifactContentResolver::extractReadableText($value))->text;
+            $text = ArtifactContentResolver::extractReadableText($this->redactor->redact($value));
+            $text = $this->redactor->redactString($text)->text;
         } catch (Throwable $e) {
             report($e);
             $text = SecretRedactor::FAILED;
@@ -210,8 +212,10 @@ class BuildCrewRunReportAction
     }
 
     /**
-     * Arrays are encoded before redaction, because the redactor recognises some
-     * secrets only by their JSON field name.
+     * Arrays are redacted twice. The raw values go first, because encoding escapes
+     * the newlines and quotes that .env lines and nested JSON are recognised by.
+     * The encoded text goes second, because some secrets are recognised only by
+     * their JSON field name.
      */
     private function text(mixed $value): ?string
     {
@@ -221,7 +225,7 @@ class BuildCrewRunReportAction
 
         try {
             if (! is_string($value)) {
-                $value = json_encode($value, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
+                $value = json_encode($this->redactor->redact($value), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
             }
 
             return $this->redactor->redactString($value)->text;

@@ -220,6 +220,55 @@ class CrewRunReportTest extends TestCase
         }
     }
 
+    public function test_secrets_inside_structured_values_are_redacted(): void
+    {
+        $env = 'envpass'.'1234';
+        $json = 'jsonpass'.'5678';
+        $field = 'fieldpass'.'9012';
+        // Neither value is recognisable any more once the array is encoded.
+        $nested = [
+            'steps' => [['out' => "DB_HOST=db\nDB_PASSWORD={$env}\nDB_PORT=5432"]],
+            'data' => (string) json_encode(['password' => $json]),
+            'api_key' => $field,
+        ];
+
+        $run = $this->makeRun(['final_output' => ['result' => $nested]]);
+        $this->makeTask($run, [
+            'output' => $nested,
+            'qa_feedback' => [
+                'feedback' => $nested,
+                'issues' => [$nested],
+                'unverified' => $nested,
+                'criterion_scores' => $nested,
+            ],
+        ]);
+
+        foreach (['md', 'json'] as $format) {
+            $body = (string) $this->download($run, $format)->assertOk()->getContent();
+
+            foreach ([$env, $json, $field] as $secret) {
+                $this->assertStringNotContainsString($secret, $body);
+            }
+            $this->assertStringContainsString('DB_PASSWORD=[REDACTED]', $body);
+        }
+
+        $report = $this->downloadJson($run);
+        $this->assertStringContainsString('DB_PASSWORD=[REDACTED]', $report['tasks'][0]['output']);
+        $this->assertStringContainsString('DB_PASSWORD=[REDACTED]', $report['final_output']['text']);
+        $this->assertStringContainsString('DB_PORT=5432', $report['final_output']['text']);
+    }
+
+    public function test_a_secret_in_the_crew_name_is_not_in_the_file_name(): void
+    {
+        $secret = 'ghp_'.str_repeat('a1', 20);
+        $this->crew->update(['name' => 'Crew '.$secret]);
+
+        $response = $this->download($this->makeRun(), 'md')->assertOk();
+
+        $this->assertStringNotContainsString(str_repeat('a1', 20), (string) $response->headers->get('Content-Disposition'));
+        $this->assertStringNotContainsString($secret, (string) $response->getContent());
+    }
+
     public function test_access_is_limited_to_the_runs_team(): void
     {
         $run = $this->makeRun();
