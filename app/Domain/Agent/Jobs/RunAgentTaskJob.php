@@ -27,7 +27,7 @@ class RunAgentTaskJob implements ShouldQueue
 
     public const FAILED_MESSAGE = 'The run failed unexpectedly. Check the Executions tab or try again.';
 
-    private const RESULT_TTL_SECONDS = 3600;
+    public const RESULT_TTL_SECONDS = 3600;
 
     public int $tries = 1;
 
@@ -47,6 +47,12 @@ class RunAgentTaskJob implements ShouldQueue
     public static function lockKey(string $agentId, string $userId): string
     {
         return "agent:run-task:{$agentId}:{$userId}";
+    }
+
+    /** Where the page keeps the user's latest run, so that a reload finds it again. */
+    public static function latestRunKey(string $agentId, string $userId): string
+    {
+        return "agent:run-task-latest:{$agentId}:{$userId}";
     }
 
     public static function resultKey(string $runId): string

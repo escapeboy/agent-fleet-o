@@ -227,6 +227,14 @@ class AgentDetailPage extends Component
     #[Locked]
     public ?int $runTaskStartedAt = null;
 
+    /**
+     * Outcome of the run, kept here because the cached copy expires.
+     *
+     * @var array{execution_id?: string, message?: string}|null
+     */
+    #[Locked]
+    public ?array $runTaskResult = null;
+
     /** How long a run is polled, and how long its lock lives. */
     private const RUN_TASK_WAIT_SECONDS = 900;
 
@@ -248,6 +256,8 @@ class AgentDetailPage extends Component
             $this->editOutputSchemaJson = json_encode($this->agent->output_schema, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
         }
         $this->editOutputSchemaMaxRetries = $this->agent->output_schema_max_retries;
+
+        $this->restoreLatestRunTask();
     }
 
     /**
@@ -908,7 +918,27 @@ class AgentDetailPage extends Component
 
         $this->runTaskId = $runId;
         $this->runTaskStartedAt = (int) now()->timestamp;
+        $this->runTaskResult = null;
         $this->runTaskInput = '';
+
+        Cache::put(
+            RunAgentTaskJob::latestRunKey($this->agent->id, $userId),
+            ['run_id' => $runId, 'started_at' => $this->runTaskStartedAt],
+            RunAgentTaskJob::RESULT_TTL_SECONDS,
+        );
+    }
+
+    /**
+     * Pick up the user's latest run after a reload: the Executions tab does not show outputs.
+     */
+    private function restoreLatestRunTask(): void
+    {
+        $latest = Cache::get(RunAgentTaskJob::latestRunKey($this->agent->id, (string) auth()->id()));
+
+        if (is_array($latest)) {
+            $this->runTaskId = $latest['run_id'];
+            $this->runTaskStartedAt = $latest['started_at'];
+        }
     }
 
     private function runTaskRefusal(string $userId): ?string
@@ -942,9 +972,9 @@ class AgentDetailPage extends Component
             return null;
         }
 
-        $result = Cache::get(RunAgentTaskJob::resultKey($this->runTaskId));
+        $result = $this->runTaskResult ??= Cache::get(RunAgentTaskJob::resultKey($this->runTaskId));
 
-        if (! is_array($result)) {
+        if ($result === null) {
             $waited = (int) now()->timestamp - (int) $this->runTaskStartedAt;
 
             return ['status' => $waited >= self::RUN_TASK_WAIT_SECONDS ? 'timed_out' : 'pending', 'text' => ''];
@@ -963,8 +993,14 @@ class AgentDetailPage extends Component
             return ['status' => 'failed', 'text' => 'The run result is not available. Check the Executions tab.'];
         }
 
+        // A degraded run holds a canned notice, not a model answer: the API and MCP report it as failed too.
+        $degraded = isset($execution->quality_details['degraded']);
+
         return match ($execution->status) {
-            'completed' => ['status' => 'completed', 'text' => $this->replayOutputText($execution->output)],
+            'completed' => [
+                'status' => $degraded ? 'failed' : 'completed',
+                'text' => $this->replayOutputText($execution->output),
+            ],
             'awaiting_clarification' => [
                 'status' => 'awaiting_clarification',
                 'text' => (string) ($execution->output['question'] ?? ''),

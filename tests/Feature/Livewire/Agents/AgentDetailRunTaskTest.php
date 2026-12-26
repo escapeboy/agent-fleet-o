@@ -235,6 +235,50 @@ class AgentDetailRunTaskTest extends TestCase
             ->assertDontSeeHtml('wire:poll.5s');
     }
 
+    public function test_degraded_run_is_shown_as_failed(): void
+    {
+        $component = $this->submit();
+        $this->finishRun($this->execution($this->agent, [
+            'output' => ['result' => 'Canned recovery notice'],
+            'quality_details' => ['degraded' => 'tool_recovery_exhausted'],
+        ]));
+
+        $component->call('$refresh')
+            ->assertSee('Run failed')
+            ->assertSee('Canned recovery notice');
+    }
+
+    public function test_shown_result_survives_expiry_of_the_cached_copy(): void
+    {
+        $component = $this->submit();
+        $this->finishRun($this->execution($this->agent, ['output' => ['result' => 'The answer']]));
+        $component->call('$refresh')->assertSee('The answer');
+
+        Cache::flush();
+        $this->travel(61)->minutes();
+
+        $component->call('$refresh')
+            ->assertSee('The answer')
+            ->assertDontSee('No result yet');
+    }
+
+    public function test_reloaded_page_picks_up_the_users_own_latest_run(): void
+    {
+        $this->submit();
+
+        $this->page()->assertSee('Running your task');
+
+        $this->finishRun($this->execution($this->agent, ['output' => ['result' => 'The answer']]));
+        $this->page()->assertSee('The answer');
+
+        $member = User::factory()->create();
+        $this->team->users()->attach($member->id, ['role' => 'member']);
+        $member->update(['current_team_id' => $this->team->id]);
+        $this->actingAs($member);
+
+        $this->page()->assertDontSee('The answer');
+    }
+
     public function test_page_shows_clarification_question(): void
     {
         $component = $this->submit();
