@@ -232,8 +232,8 @@
             @enderror
             @forelse($executions as $execution)
                 <div class="rounded-xl border border-gray-200 bg-white p-6" x-data="{ expanded: false }">
-                    <div class="flex items-center justify-between">
-                        <div class="flex-1">
+                    <div class="flex items-center justify-between gap-3">
+                        <div class="min-w-0 flex-1">
                             <div class="flex items-center gap-3">
                                 <span class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium
                                     {{ match($execution->status->value) {
@@ -259,7 +259,7 @@
                             </div>
                             <p class="mt-1 text-sm text-gray-700">{{ Str::limit($execution->goal, 120) }}</p>
                         </div>
-                        <div class="flex items-center gap-3 text-xs text-gray-400">
+                        <div class="flex flex-wrap items-center justify-end gap-3 text-xs text-gray-400">
                             @if($execution->duration_ms)
                                 <span>{{ number_format($execution->duration_ms / 1000, 1) }}s</span>
                             @endif
@@ -270,6 +270,15 @@
                             <button @click="expanded = !expanded" class="text-primary-600 hover:text-primary-800">
                                 <span x-text="expanded ? 'Hide' : 'Show'"></span> details
                             </button>
+                            <span class="inline-flex items-center gap-2">
+                                <span>Report</span>
+                                <a href="{{ route('crews.report', ['execution' => $execution->id, 'format' => 'md']) }}"
+                                    aria-label="Download run report as Markdown"
+                                    class="text-primary-600 hover:text-primary-800">Markdown</a>
+                                <a href="{{ route('crews.report', ['execution' => $execution->id, 'format' => 'json']) }}"
+                                    aria-label="Download run report as JSON"
+                                    class="text-primary-600 hover:text-primary-800">JSON</a>
+                            </span>
                         </div>
                     </div>
 

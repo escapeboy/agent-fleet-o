@@ -282,6 +282,8 @@ Coordinated execution of multiple agents on a shared goal.
 
 All three return 403 when the caller's role in the run's team cannot edit (viewer or non-member), 404 when the run does not belong to the crew or is not visible to the caller's team, and 409 when the run's status does not allow the change.
 
+**Run report** (web): `GET /crew-executions/{execution}/report?format=md|json` (default `md`), linked from each run in the crew page's Executions tab. Downloads the goal, status, tasks, outputs, QA results, final result and credits spent. Secrets recognised by `SecretRedactor` are always redacted, and runs of other teams return 404. Approvals are those of the run's linked experiment (they may cover work outside the run); a standalone run has none.
+
 ---
 
 ## Integrations
