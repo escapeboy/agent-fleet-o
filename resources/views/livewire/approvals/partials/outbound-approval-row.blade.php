@@ -16,8 +16,10 @@
     <div class="flex items-center gap-3 px-4 py-3">
         @can('edit-content')
             @if($isPending && ! $approval->isClarification() && ! $approval->isHumanTask())
-                <x-form-checkbox wire:model.live="selectedApprovalIds" value="{{ $approval->id }}" wire:key="bulk-select-{{ $approval->id }}"
-                    aria-label="Select outbound action: {{ \Illuminate\Support\Str::limit((string) $contentPreview, 80) }}" />
+                <div class="shrink-0 [&>label]:relative [&>label]:-m-3 [&>label]:p-3">
+                    <x-form-checkbox wire:model.live="selectedApprovalIds" value="{{ $approval->id }}" wire:key="bulk-select-{{ $approval->id }}"
+                        aria-label="Select outbound action: {{ \Illuminate\Support\Str::limit((string) $contentPreview, 80) }}" />
+                </div>
             @endif
         @endcan
         <i class="fa-solid fa-paper-plane text-xs text-gray-400"></i>

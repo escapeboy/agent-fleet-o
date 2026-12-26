@@ -70,7 +70,7 @@
                 <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between">
                     @can('edit-content')
                         @if($approval->status === \App\Domain\Approval\Enums\ApprovalStatus::Pending && ! $approval->isClarification() && ! $approval->isHumanTask())
-                            <div class="mb-2 shrink-0 sm:mb-0 sm:mr-4 sm:mt-1">
+                            <div class="mb-2 shrink-0 sm:mb-0 sm:mr-4 sm:mt-1 [&>label]:relative [&>label]:-m-3 [&>label]:p-3">
                                 <x-form-checkbox wire:model.live="selectedApprovalIds" value="{{ $approval->id }}" wire:key="bulk-select-{{ $approval->id }}"
                                     aria-label="Select approval: {{ $approval->experiment?->title }}" />
                             </div>

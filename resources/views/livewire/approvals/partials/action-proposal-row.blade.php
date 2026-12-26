@@ -9,7 +9,7 @@
     <div class="flex items-center">
     @can('edit-content')
         @if($status === \App\Domain\Approval\Enums\ActionProposalStatus::Pending)
-            <div class="shrink-0 pl-4">
+            <div class="shrink-0 pl-4 [&>label]:relative [&>label]:-m-3 [&>label]:p-3">
                 <x-form-checkbox wire:model.live="selectedProposalIds" value="{{ $p->id }}" wire:key="bulk-select-{{ $p->id }}"
                     aria-label="Select proposal: {{ $p->summary }}" />
             </div>
