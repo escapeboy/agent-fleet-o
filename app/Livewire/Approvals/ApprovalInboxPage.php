@@ -12,6 +12,7 @@ use App\Domain\Approval\Models\ActionProposal;
 use App\Domain\Approval\Models\ApprovalRequest;
 use App\Domain\Approval\Services\PasskeyStepUp;
 use App\Domain\Tool\Services\ToolApprovalGate;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Attributes\Url;
 use Livewire\Component;
@@ -45,6 +46,18 @@ class ApprovalInboxPage extends Component
     public ?string $editingChatbotApprovalId = null;
 
     public string $editedChatbotContent = '';
+
+    public function updatedStatusTab(): void
+    {
+        $this->resetPage();
+        $this->resetPage('actionsPage');
+    }
+
+    public function updatedActiveView(): void
+    {
+        $this->resetPage();
+        $this->resetPage('actionsPage');
+    }
 
     public function approve(string $approvalId): void
     {
@@ -267,34 +280,12 @@ class ApprovalInboxPage extends Component
             'expired' => ApprovalRequest::where('status', ApprovalStatus::Expired)->count(),
         ];
 
-        // ActionProposals (the new generalized gate, Sprint 3a/3b/3c).
-        $actionProposalsCollection = ActionProposal::with(['actorUser', 'actorAgent', 'decidedByUser'])
-            ->where('status', $this->statusTab)
-            ->latest()
-            ->limit(50)
-            ->get();
-
-        // Outbound ApprovalRequests — surface them in the same view so the
-        // user gets one unified "Real-World Actions" inbox per Sprint 3d
-        // (read-side union; no bridge tables, no shadow rows).
-        $outboundApprovals = ApprovalRequest::with(['outboundProposal', 'experiment', 'reviewer'])
-            ->whereNotNull('outbound_proposal_id')
-            ->where('status', $this->statusTab)
-            ->latest()
-            ->limit(50)
-            ->get();
-
-        // Merge into a single time-sorted collection. Each item carries a
-        // `_source` flag that the partial branches on. Manually limited to
-        // 20 (sum of two paginators isn't trivial; this view is low-traffic).
-        $unifiedActions = $actionProposalsCollection
-            ->map(fn ($p) => (object) ['_source' => 'action_proposal', '_at' => $p->created_at, 'item' => $p])
-            ->concat(
-                $outboundApprovals->map(fn ($a) => (object) ['_source' => 'outbound_approval', '_at' => $a->created_at, 'item' => $a]),
-            )
-            ->sortByDesc('_at')
-            ->values()
-            ->take(20);
+        $unifiedActions = $this->paginatedActions();
+        if ($unifiedActions->currentPage() > $unifiedActions->lastPage()) {
+            // The page emptied, e.g. its last item was just decided.
+            $this->setPage($unifiedActions->lastPage(), 'actionsPage');
+            $unifiedActions = $this->paginatedActions();
+        }
 
         $outboundCounts = [
             'pending' => ApprovalRequest::whereNotNull('outbound_proposal_id')->where('status', ApprovalStatus::Pending)->count(),
@@ -316,5 +307,61 @@ class ApprovalInboxPage extends Component
             'unifiedActions' => $unifiedActions,
             'proposalCounts' => $proposalCounts,
         ])->layout('layouts.app', ['header' => 'Approval Inbox']);
+    }
+
+    /**
+     * One page of the "Real-World Actions" inbox: ActionProposals and outbound
+     * ApprovalRequests for the selected status, newest first (read-side union;
+     * no bridge tables, no shadow rows). Each row carries a `_source` flag that
+     * the partial branches on.
+     *
+     * @return LengthAwarePaginator<int, mixed>
+     */
+    private function paginatedActions(): LengthAwarePaginator
+    {
+        // toBase() applies the model's global scopes, TeamScope included.
+        $proposalKeys = ActionProposal::query()
+            ->select(['id', 'created_at'])
+            ->selectRaw("'action_proposal' as source")
+            ->where('status', $this->statusTab)
+            ->toBase();
+
+        $approvalKeys = ApprovalRequest::query()
+            ->select(['id', 'created_at'])
+            ->selectRaw("'outbound_approval' as source")
+            ->whereNotNull('outbound_proposal_id')
+            ->where('status', $this->statusTab)
+            ->toBase();
+
+        // Source and id break timestamp ties, so no row repeats or goes missing between pages.
+        $paginator = $proposalKeys->unionAll($approvalKeys)
+            ->orderByDesc('created_at')
+            ->orderBy('source')
+            ->orderByDesc('id')
+            ->paginate(20, ['*'], 'actionsPage');
+
+        $keys = collect($paginator->items());
+
+        $proposals = ActionProposal::with(['actorUser', 'actorAgent', 'decidedByUser'])
+            ->whereIn('id', $keys->where('source', 'action_proposal')->pluck('id'))
+            ->get()
+            ->keyBy('id');
+
+        $approvals = ApprovalRequest::with(['outboundProposal', 'experiment', 'reviewer'])
+            ->whereIn('id', $keys->where('source', 'outbound_approval')->pluck('id'))
+            ->get()
+            ->keyBy('id');
+
+        $rows = [];
+        foreach ($paginator->items() as $key) {
+            $item = $key->source === 'action_proposal' ? $proposals->get($key->id) : $approvals->get($key->id);
+
+            // Skip a row that disappeared between the two queries.
+            if ($item !== null) {
+                $rows[] = (object) ['_source' => $key->source, '_at' => $item->getAttribute('created_at'), 'item' => $item];
+            }
+        }
+
+        return $paginator->setCollection(collect($rows));
     }
 }
