@@ -4,6 +4,7 @@ namespace Tests\Feature\Domain\Experiment;
 
 use App\Domain\Agent\Actions\ExecuteAgentAction;
 use App\Domain\Agent\Models\Agent;
+use App\Domain\Experiment\Actions\ResumeFromCheckpointAction;
 use App\Domain\Experiment\Enums\ExperimentStatus;
 use App\Domain\Experiment\Enums\ExperimentTrack;
 use App\Domain\Experiment\Models\Experiment;
@@ -22,6 +23,7 @@ use App\Infrastructure\AI\Services\ClaudeUsageLimitWait;
 use App\Jobs\Middleware\CheckKillSwitch;
 use App\Models\User;
 use Carbon\CarbonImmutable;
+use Illuminate\Bus\PendingBatch;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Bus;
@@ -218,6 +220,38 @@ class ExecutePlaybookStepJobUsageLimitTest extends TestCase
 
         $this->assertSame('failed', $this->step->fresh()?->status);
         $this->assertNull($this->step->fresh()->resume_at);
+    }
+
+    private function assertResumeFromCheckpointDispatchesTheStep(): void
+    {
+        $this->step->fresh()?->update(['checkpoint_data' => ['phase' => 'failed']]);
+        Bus::fake();
+
+        $result = app(ResumeFromCheckpointAction::class)->execute($this->experiment);
+
+        $this->assertTrue($result['resumed']);
+        Bus::assertBatched(fn (PendingBatch $pending) => $pending->jobs->pluck('stepId')->all() === [$this->step->id]);
+    }
+
+    public function test_resume_from_checkpoint_runs_a_step_that_used_up_its_waits(): void
+    {
+        $this->waiting('T');
+        $job = $this->makeJob(ClaudeUsageLimitWait::MAX_WAITS, 'T');
+        $job->tries = 1; // The final attempt.
+
+        $this->expectFailure($job, $this->limited(null));
+
+        $this->assertSame('failed', $this->step->fresh()?->status);
+        $this->assertNull($this->step->fresh()->resume_at);
+        $this->assertResumeFromCheckpointDispatchesTheStep();
+    }
+
+    public function test_resume_from_checkpoint_runs_a_step_whose_copy_died_while_running(): void
+    {
+        $this->waiting('T');
+        $this->step->update(['status' => 'running', 'started_at' => now(), 'error_message' => null]);
+
+        $this->assertResumeFromCheckpointDispatchesTheStep();
     }
 
     public function test_without_a_batch_the_copy_is_dispatched_with_the_default_delay(): void

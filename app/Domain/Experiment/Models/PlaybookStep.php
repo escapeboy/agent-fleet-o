@@ -135,13 +135,16 @@ class PlaybookStep extends Model
 
     /**
      * A delayed job is due to run this step after a Claude Code usage limit
-     * reset. A wait more than 60 minutes overdue counts as lost.
+     * reset. A wait more than 60 minutes overdue counts as lost. started_at is
+     * null only until that job starts, so a step set back to pending after it
+     * ran (for example by a resume from checkpoint) is not waiting.
      */
     public function isWaitingForUsageLimit(): bool
     {
         $resumeAt = $this->getAttribute('resume_at');
 
         return $this->isPending()
+            && $this->getAttribute('started_at') === null
             && $this->usageLimitWaitToken() !== null
             && $resumeAt instanceof CarbonInterface
             && $resumeAt->greaterThanOrEqualTo(now()->subMinutes(60));

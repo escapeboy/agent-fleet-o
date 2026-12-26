@@ -558,9 +558,11 @@ class ExecutePlaybookStepJob implements HasSentryContext, ShouldQueue
                     'status' => 'failed',
                     'error_message' => $e->getMessage(),
                     'completed_at' => now(),
-                    'resume_at' => null,
                 ]);
             }
+
+            // No retry follows, so the wait is over (the step may already be failed).
+            $step->update(['resume_at' => null]);
 
             // Broadcast real-time node status: failed
             app(StepOutputBroadcaster::class)->broadcastNodeStatus($step, 'failed');
