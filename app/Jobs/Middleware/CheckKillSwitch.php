@@ -99,8 +99,11 @@ class CheckKillSwitch
             return false;
         }
 
-        $step->update(['resume_at' => null, 'error_message' => null]);
+        // Cancelling the batch also stops the copies of other waiting steps in it,
+        // so their waits are cleared too. Cancel first: a step that starts a wait
+        // now either sees the cancelled batch or gets its wait cleared here.
         $job->batch()?->cancel();
+        PlaybookStep::clearUsageLimitWaits($job->experimentId);
 
         Log::info('CheckKillSwitch: Dropping usage limit wait', [
             'experiment_id' => $job->experimentId,

@@ -149,9 +149,62 @@ class PlaybookStep extends Model
 
     public function usageLimitWaitToken(): ?string
     {
+        return $this->usageLimitMetadata()['usage_limit_wait_token'] ?? null;
+    }
+
+    /**
+     * A resumed workflow continues from its finished steps itself, while the
+     * batch of a step waiting for a usage limit reset stays alive. Note on that
+     * step which nodes the resume took over, so the batch does not run their
+     * successors a second time. Running and waiting steps stay with their batch.
+     *
+     * @param  iterable<PlaybookStep>  $steps  all steps of the experiment
+     */
+    public static function recordUsageLimitResume(iterable $steps): void
+    {
+        $owners = [];
+        $takenOver = [];
+
+        foreach ($steps as $step) {
+            if (! $step->isRunning() && ! $step->isWaitingForUsageLimit()) {
+                $takenOver[] = $step->workflow_node_id;
+            } elseif (isset($step->usageLimitMetadata()['usage_limit_wait_batch_id'])) {
+                $owners[] = $step;
+            }
+        }
+
+        foreach ($owners as $step) {
+            $metadata = $step->usageLimitMetadata();
+            $batchId = $metadata['usage_limit_wait_batch_id'];
+
+            $metadata['usage_limit_resume'] = [
+                'batch_id' => $batchId,
+                'node_ids' => array_values(array_unique([...$step->nodesTakenOverFrom($batchId), ...$takenOver])),
+            ];
+            $step->update(['error_metadata' => $metadata]);
+        }
+    }
+
+    /**
+     * Node ids a resume took over from the given batch; see recordUsageLimitResume().
+     *
+     * @return list<string>
+     */
+    public function nodesTakenOverFrom(string $batchId): array
+    {
+        $resume = $this->usageLimitMetadata()['usage_limit_resume'] ?? null;
+
+        return is_array($resume) && ($resume['batch_id'] ?? null) === $batchId ? $resume['node_ids'] : [];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function usageLimitMetadata(): array
+    {
         $metadata = $this->getAttribute('error_metadata');
 
-        return is_array($metadata) ? ($metadata['usage_limit_wait_token'] ?? null) : null;
+        return is_array($metadata) ? $metadata : [];
     }
 
     /** Forget the usage limit waits of an experiment's pending steps. */

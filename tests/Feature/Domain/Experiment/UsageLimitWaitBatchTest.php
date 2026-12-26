@@ -10,6 +10,8 @@ use App\Domain\Experiment\Models\PlaybookStep;
 use App\Domain\Experiment\Pipeline\ExecutePlaybookStepJob;
 use App\Domain\Experiment\Pipeline\PlaybookExecutor;
 use App\Domain\Shared\Models\Team;
+use App\Domain\Workflow\Models\Workflow;
+use App\Domain\Workflow\Models\WorkflowNode;
 use App\Domain\Workflow\Services\WorkflowGraphExecutor;
 use App\Domain\Workflow\Services\WorkflowNodeDispatcher;
 use App\Models\User;
@@ -143,6 +145,108 @@ class UsageLimitWaitBatchTest extends TestCase
         $this->dispatchWorkflowNode();
 
         Bus::assertBatchCount(0);
+    }
+
+    /**
+     * start -> A -> E and start -> B -> D. A waits in batch "old", B has completed.
+     *
+     * @return array<string, PlaybookStep>
+     */
+    private function makeForkedWorkflow(): array
+    {
+        $workflow = Workflow::factory()->create(['team_id' => $this->experiment->team_id]);
+        $steps = [];
+        $nodes = [['id' => 'start', 'type' => 'start']];
+
+        foreach (['A', 'B', 'D', 'E'] as $order => $name) {
+            $node = WorkflowNode::factory()->create(['workflow_id' => $workflow->id]);
+            $steps[$name] = $this->makeStep($order + 10);
+            $steps[$name]->update(['workflow_node_id' => $node->id]);
+            $nodes[] = ['id' => $node->id, 'type' => 'agent'];
+        }
+
+        $edges = array_map(fn (array $edge) => ['source_node_id' => $edge[0], 'target_node_id' => $edge[1]], [
+            ['start', $steps['A']->workflow_node_id],
+            ['start', $steps['B']->workflow_node_id],
+            [$steps['A']->workflow_node_id, $steps['E']->workflow_node_id],
+            [$steps['B']->workflow_node_id, $steps['D']->workflow_node_id],
+        ]);
+
+        PlaybookStep::whereKey([$this->first->id, $this->second->id])->update(['status' => 'skipped']);
+        $this->experiment->update(['constraints' => ['workflow_graph' => ['nodes' => $nodes, 'edges' => $edges]]]);
+
+        $steps['A']->update([
+            'error_metadata' => ['usage_limit_wait_token' => 'T', 'usage_limit_wait_batch_id' => 'old'],
+            'resume_at' => now()->addHour(),
+        ]);
+        $steps['B']->update(['status' => 'completed', 'output' => ['result' => 'b'], 'completed_at' => now()]);
+
+        return $steps;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function batchedStepIds(): array
+    {
+        return collect(Bus::dispatchedBatches())
+            ->flatMap(fn (PendingBatch $pending) => $pending->jobs->pluck('stepId'))
+            ->sort()->values()->all();
+    }
+
+    public function test_downstream_step_run_by_a_resume_does_not_run_again_after_the_wait(): void
+    {
+        $steps = $this->makeForkedWorkflow();
+        Bus::fake();
+
+        app(WorkflowGraphExecutor::class)->execute($this->experiment);
+        $this->assertSame([$steps['D']->id], $this->batchedStepIds());
+
+        // D finishes, then A runs after the reset and its original batch completes.
+        $steps['D']->update(['status' => 'completed', 'output' => ['result' => 'd'], 'completed_at' => now()]);
+        $steps['A']->fresh()?->update(['status' => 'completed', 'output' => ['result' => 'a'], 'resume_at' => null]);
+        WorkflowGraphExecutor::continueAfterBatchStatic(
+            $this->experiment->id,
+            [$steps['A']->workflow_node_id, $steps['B']->workflow_node_id],
+            'old',
+        );
+
+        $expected = [$steps['D']->id, $steps['E']->id];
+        sort($expected);
+        $this->assertSame($expected, $this->batchedStepIds());
+        $this->assertSame('completed', $steps['D']->fresh()?->status);
+        $this->assertSame(['result' => 'd'], $steps['D']->fresh()->output);
+        $this->assertSame(0, (int) $steps['D']->fresh()->loop_count);
+    }
+
+    public function test_batch_continues_every_node_when_there_was_no_resume_during_the_wait(): void
+    {
+        $steps = $this->makeForkedWorkflow();
+        $steps['A']->update(['status' => 'completed', 'output' => ['result' => 'a'], 'resume_at' => null]);
+        Bus::fake();
+
+        WorkflowGraphExecutor::continueAfterBatchStatic(
+            $this->experiment->id,
+            [$steps['A']->workflow_node_id, $steps['B']->workflow_node_id],
+            'old',
+        );
+
+        $expected = [$steps['D']->id, $steps['E']->id];
+        sort($expected);
+        $this->assertSame($expected, $this->batchedStepIds());
+    }
+
+    public function test_step_still_running_at_resume_stays_with_its_original_batch(): void
+    {
+        $steps = $this->makeForkedWorkflow();
+        $steps['B']->update(['status' => 'running', 'output' => null, 'completed_at' => null]);
+        Bus::fake();
+
+        app(WorkflowGraphExecutor::class)->execute($this->experiment);
+
+        $this->assertSame([], $this->batchedStepIds());
+        $this->assertNotContains($steps['B']->workflow_node_id, $steps['A']->fresh()?->nodesTakenOverFrom('old'));
+        $this->assertSame([], $steps['A']->fresh()?->nodesTakenOverFrom('another batch'));
     }
 
     public function test_resume_after_a_dropped_copy_dispatches_the_step_again(): void

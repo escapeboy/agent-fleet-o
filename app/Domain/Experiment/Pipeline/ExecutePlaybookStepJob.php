@@ -5,6 +5,7 @@ namespace App\Domain\Experiment\Pipeline;
 use App\Domain\Agent\Actions\ExecuteAgentAction;
 use App\Domain\Agent\Actions\ProcessAgentHandoffAction;
 use App\Domain\Experiment\Enums\CheckpointMode;
+use App\Domain\Experiment\Enums\ExperimentStatus;
 use App\Domain\Experiment\Models\Experiment;
 use App\Domain\Experiment\Models\PlaybookStep;
 use App\Domain\Experiment\Services\CheckpointManager;
@@ -15,6 +16,7 @@ use App\Domain\Skill\Actions\ExecuteSkillAction;
 use App\Domain\Workflow\Models\WorkflowNode;
 use App\Domain\Workflow\Models\WorkflowNodeEvent;
 use App\Domain\Workflow\Services\WorkflowEventRecorder;
+use App\Domain\Workflow\Services\WorkflowNodeDispatcher;
 use App\Infrastructure\AI\Services\ClaudeSessionContext;
 use App\Infrastructure\AI\Services\ClaudeUsageLimitWait;
 use App\Infrastructure\AI\Services\PhoenixTraceContext;
@@ -583,7 +585,8 @@ class ExecutePlaybookStepJob implements HasSentryContext, ShouldQueue
 
         app(CheckpointManager::class)->clearCheckpoint($this->stepId);
 
-        $metadata = $step->getAttribute('error_metadata');
+        // Fresh: a resume may have written to it while the agent was running.
+        $metadata = $step->fresh()?->getAttribute('error_metadata');
 
         $step->update([
             'status' => 'pending',
@@ -594,18 +597,25 @@ class ExecutePlaybookStepJob implements HasSentryContext, ShouldQueue
             'resume_at' => $runAt,
             'error_metadata' => array_replace(
                 is_array($metadata) ? $metadata : [],
-                ['usage_limit_wait_token' => $token],
+                ['usage_limit_wait_token' => $token, 'usage_limit_wait_batch_id' => $this->batch()?->id],
             ),
         ]);
 
         app(StepOutputBroadcaster::class)->broadcastNodeStatus($step, 'pending');
+
+        // Checked after the wait is saved; see CheckKillSwitch::dropUsageLimitWait().
+        $batch = $this->batch();
+        if ($batch?->cancelled()) {
+            $this->leaveCancelledBatch($step);
+
+            return;
+        }
 
         $copy = new self($this->stepId, $this->experimentId, $this->teamId, $this->inputOverrides);
         $copy->limitWaits = $this->limitWaits + 1;
         $copy->limitWaitToken = $token;
         $copy->delay($delay);
 
-        $batch = $this->batch();
         if ($batch) {
             $batch->add([$copy]);
         } else {
@@ -617,6 +627,29 @@ class ExecutePlaybookStepJob implements HasSentryContext, ShouldQueue
             'resets_at' => $resetsAt?->toIso8601String(),
             'wait' => $copy->limitWaits,
         ]);
+    }
+
+    /**
+     * The batch was cancelled during a pause while this step was running, so a
+     * copy in it would never run. Leave the step pending without a wait: a
+     * resume dispatches it. A workflow resumed in the meantime skipped the
+     * step because it was running, so dispatch it here in a batch of its own.
+     */
+    private function leaveCancelledBatch(PlaybookStep $step): void
+    {
+        $step->update(['resume_at' => null, 'error_message' => null]);
+
+        $experiment = Experiment::withoutGlobalScopes()->find($this->experimentId);
+        $graph = $experiment?->constraints['workflow_graph'] ?? null;
+
+        if ($experiment?->status === ExperimentStatus::Executing && $graph && $step->workflow_node_id) {
+            app(WorkflowNodeDispatcher::class)->dispatchBatch(
+                $experiment,
+                [$step->workflow_node_id],
+                $graph,
+                [$step->workflow_node_id => $step],
+            );
+        }
     }
 
     /**

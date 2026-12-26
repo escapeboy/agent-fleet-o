@@ -78,6 +78,8 @@ class WorkflowGraphExecutor
             return;
         }
 
+        PlaybookStep::recordUsageLimitResume($steps);
+
         // Find start node and resolve initial successors
         $startNode = collect($graph['nodes'])->firstWhere('type', 'start');
 
@@ -660,13 +662,23 @@ class WorkflowGraphExecutor
      * Static callback: continue execution after a batch completes.
      * Resolved from container to avoid serializing DI dependencies in closures.
      */
-    public static function continueAfterBatchStatic(string $experimentId, array $completedNodeIds): void
+    public static function continueAfterBatchStatic(string $experimentId, array $completedNodeIds, ?string $batchId = null): void
     {
         try {
             $experiment = Experiment::withoutGlobalScopes()->find($experimentId);
 
             if (! $experiment || $experiment->status->isTerminal()) {
                 return;
+            }
+
+            // Nodes a resume took over during a usage limit wait were continued by it.
+            if ($batchId !== null) {
+                $takenOver = PlaybookStep::where('experiment_id', $experimentId)
+                    ->whereIn('workflow_node_id', $completedNodeIds)
+                    ->get()
+                    ->flatMap(fn (PlaybookStep $step) => $step->nodesTakenOverFrom($batchId))
+                    ->all();
+                $completedNodeIds = array_values(array_diff($completedNodeIds, $takenOver));
             }
 
             app(self::class)->continueAfterBatch($experiment, $completedNodeIds);

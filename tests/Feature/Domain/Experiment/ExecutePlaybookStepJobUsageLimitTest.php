@@ -15,10 +15,13 @@ use App\Domain\Experiment\Services\WorkflowSnapshotRecorder;
 use App\Domain\Shared\Models\Team;
 use App\Domain\Skill\Actions\ExecuteSkillAction;
 use App\Domain\Skill\Models\Skill;
+use App\Domain\Workflow\Models\Workflow;
+use App\Domain\Workflow\Models\WorkflowNode;
 use App\Infrastructure\AI\Services\ClaudeSessionContext;
 use App\Infrastructure\AI\Services\ClaudeUsageLimitWait;
 use App\Models\User;
 use Carbon\CarbonImmutable;
+use Illuminate\Bus\PendingBatch;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Bus;
@@ -119,6 +122,49 @@ class ExecutePlaybookStepJobUsageLimitTest extends TestCase
         $this->assertSame($this->step->id, $copy->stepId);
         $this->assertSame(2 * 3600 + ClaudeUsageLimitWait::RESET_BUFFER_SECONDS, $copy->delay);
         Bus::assertNotDispatched(ExecutePlaybookStepJob::class);
+    }
+
+    public function test_limit_in_a_batch_cancelled_during_a_pause_leaves_the_step_for_resume(): void
+    {
+        [$job, $batch] = $this->makeJob()->withFakeBatch();
+
+        $this->runJob($job, function () use ($batch) {
+            $this->experiment->update(['status' => ExperimentStatus::Paused]);
+            $batch->cancel();
+
+            return $this->limited(null)();
+        });
+
+        $step = $this->step->fresh();
+        $this->assertSame('pending', $step?->status);
+        $this->assertFalse($step->isWaitingForUsageLimit());
+        $this->assertNull($step->error_message);
+        $this->assertCount(0, $batch->added);
+        Bus::assertBatchCount(0);
+        Bus::assertNotDispatched(ExecutePlaybookStepJob::class);
+    }
+
+    public function test_limit_in_a_cancelled_batch_of_a_resumed_workflow_dispatches_the_step_again(): void
+    {
+        $workflow = Workflow::factory()->create(['team_id' => $this->team->id]);
+        $node = WorkflowNode::factory()->create(['workflow_id' => $workflow->id]);
+        $this->step->update(['workflow_node_id' => $node->id]);
+        $this->experiment->update(['constraints' => ['workflow_graph' => [
+            'nodes' => [['id' => $node->id, 'type' => 'agent']],
+            'edges' => [],
+        ]]]);
+        [$job, $batch] = $this->makeJob()->withFakeBatch();
+
+        $this->runJob($job, function () use ($batch) {
+            $batch->cancel();
+
+            return $this->limited(null)();
+        });
+
+        $this->assertCount(0, $batch->added);
+        $this->assertFalse($this->step->fresh()?->isWaitingForUsageLimit());
+        Bus::assertBatchCount(1);
+        Bus::assertBatched(fn (PendingBatch $pending) => $pending->jobs->pluck('stepId')->all() === [$this->step->id]);
     }
 
     public function test_without_a_batch_the_copy_is_dispatched_with_the_default_delay(): void

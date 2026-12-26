@@ -105,7 +105,7 @@ class WorkflowNodeDispatcher
                     return;
                 }
 
-                WorkflowGraphExecutor::continueAfterBatchStatic($experimentId, $dispatchedNodeIds);
+                WorkflowGraphExecutor::continueAfterBatchStatic($experimentId, $dispatchedNodeIds, $batch->id);
             })
             ->catch(function () use ($experimentId) {
                 WorkflowGraphExecutor::handleBatchFailureStatic($experimentId);

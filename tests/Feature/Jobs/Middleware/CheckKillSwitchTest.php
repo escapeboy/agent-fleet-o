@@ -20,13 +20,16 @@ use App\Domain\Crew\Services\CrewOrchestrator;
 use App\Domain\Experiment\Models\Experiment;
 use App\Domain\Experiment\Models\PlaybookStep;
 use App\Domain\Experiment\Pipeline\ExecutePlaybookStepJob;
+use App\Domain\Experiment\Pipeline\PlaybookExecutor;
 use App\Domain\Shared\Actions\HaltTeamAgentsAction;
 use App\Domain\Shared\Actions\ResumeTeamAgentsAction;
 use App\Domain\Shared\Models\Team;
+use App\Infrastructure\AI\Services\LocalAgentDiscovery;
 use App\Jobs\Middleware\CheckBudgetAvailable;
 use App\Jobs\Middleware\CheckKillSwitch;
 use App\Models\User;
 use Closure;
+use Illuminate\Bus\PendingBatch;
 use Illuminate\Contracts\Queue\Job as QueueJob;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Pipeline\Pipeline;
@@ -462,6 +465,36 @@ class CheckKillSwitchTest extends TestCase
     public function test_waiting_copy_of_a_paused_experiment_drops_itself(): void
     {
         $this->assertWaitDropped(...$this->makeWaitingStepJob($this->makeExperiment('paused')));
+    }
+
+    public function test_dropping_one_copy_lets_resume_dispatch_every_waiting_step_of_the_batch(): void
+    {
+        $experiment = $this->makeExperiment('paused');
+        [$job, $dropped, $batch] = $this->makeWaitingStepJob($experiment);
+        $dropped->update(['execution_mode' => 'parallel', 'group_id' => $groupId = (string) Str::uuid7()]);
+        $sibling = PlaybookStep::create([
+            'experiment_id' => $experiment->id,
+            'order' => 2,
+            'status' => 'pending',
+            'execution_mode' => 'parallel',
+            'group_id' => $groupId,
+            'error_message' => 'Waiting for Claude Code usage limit reset until 13:00 UTC (2026-01-10)',
+            'error_metadata' => ['usage_limit_wait_token' => 'S'],
+            'resume_at' => now()->addHours(2),
+        ]);
+
+        $this->assertWaitDropped($job, $dropped, $batch);
+        $this->assertNull($sibling->fresh()?->resume_at);
+        $this->assertNull($sibling->fresh()?->error_message);
+
+        $experiment->update(['status' => 'executing']);
+        // Without the bridge, steps of one group run in one batch.
+        $this->mock(LocalAgentDiscovery::class)->shouldReceive('isBridgeMode')->andReturn(false);
+        Bus::fake();
+        app(PlaybookExecutor::class)->execute($experiment);
+
+        Bus::assertBatchCount(1);
+        Bus::assertBatched(fn (PendingBatch $pending) => $pending->jobs->pluck('stepId')->all() === [$dropped->id, $sibling->id]);
     }
 
     public function test_waiting_copy_of_a_halted_team_drops_itself(): void
