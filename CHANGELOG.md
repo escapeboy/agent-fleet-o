@@ -2,6 +2,72 @@
 
 All notable changes to Agent Fleet Community Edition are documented here.
 
+## [1.31.0] - 2026-12-25
+
+This release adds more control over crew runs, run and spend limits, a
+subscription-and-local-models-only setting, duplicating and restoring agents,
+reminders for pending approvals, and layout work.
+
+### Added — Agents
+
+- **Duplicate agent** — a button and a REST endpoint
+  (`POST /agents/{agent}/duplicate`) that copy an agent with its tools,
+  skills, toolsets and knowledge bases. The copy starts disabled.
+- **Restore deleted agents** from the Agents page within 30 days. A restored
+  agent comes back disabled.
+- **Run cap per agent** over 24 hours, 72 hours or 7 days. New runs are
+  refused until the window resets, and the agent's owner (or, without one, the
+  team's owners and admins) is notified.
+
+### Added — Crews
+
+- **Pause, resume and terminate crew runs** from the REST API, plus the MCP
+  tool `crew_execution_terminate`. Termination is final.
+- **Raise the credit cap and resume** a run that was stopped by its cap, for
+  people allowed to change budget caps.
+- **Re-run one task** of a completed crew run together with only the tasks
+  that depend on it. Other outputs are kept and the final result is
+  synthesized again.
+
+### Added — Approvals, spend and models
+
+- **Approval reminder** — approvers get one reminder before a pending approval
+  expires.
+- **Team spend against the limit** — today's and this month's spend on the
+  dashboard and in Team Settings, when a limit is set.
+- **Subscription and local models only** — an opt-in team setting that refuses
+  agent and assistant calls instead of moving to a provider billed by API key.
+  Embeddings and some background helpers are not covered.
+
+### Added — Onboarding
+
+- **Starter templates on use-case pages** — public use-case pages that have a
+  matching agent template name it, link to it and add it to their sign-up
+  links.
+
+### Changed
+
+- Pages share one container width aligned with the menu.
+- The create-agent form has more even columns.
+- On phones, wide list tables scroll sideways, so columns and row actions stay
+  reachable.
+
+### Security
+
+- Dependency updates fix 13 vulnerable packages flagged CRITICAL.
+- The Viewer role is enforced on the remaining UI actions that change data or
+  start runs.
+- The app-wide Content-Security-Policy is kept on pages that set only a
+  framing policy, such as the OAuth pages.
+
+### Fixed
+
+- A crew run ends with a clear reason when a job is skipped because the
+  experiment budget is spent or the team is out of credits, instead of being
+  left without an explanation.
+- Refunds issued with `admin_billing_refund` record the acting administrator
+  on the Stripe refund.
+
 ## [1.30.0] - 2026-12-17
 
 Ten days of work (44 commits) since 1.29.0: AI provider key checks and
