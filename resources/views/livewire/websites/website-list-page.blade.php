@@ -1,7 +1,7 @@
 <div>
     {{-- Toolbar --}}
     <form class="mb-6 flex flex-wrap items-center gap-4" onsubmit="return false">
-        <div class="relative flex-1">
+        <div class="relative min-w-full flex-1 sm:min-w-48">
             <x-form-input wire:model.live.debounce.300ms="search" type="text" placeholder="Search websites...">
                 <x-slot:leadingIcon>
                     <svg class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
@@ -25,7 +25,7 @@
     {{-- Table --}}
     <div class="overflow-hidden rounded-xl border border-gray-200 bg-white">
         <div class="overflow-x-auto">
-            <table class="w-full table-fixed divide-y divide-gray-200">
+            <table class="w-full {{ $websites->isEmpty() ? 'table-auto md:table-fixed' : 'table-fixed' }} divide-y divide-gray-200">
                 <thead class="bg-gray-50">
                     <tr>
                         <x-sortable-th field="name" :sort-field="$sortField" :sort-direction="$sortDirection" class="px-6 py-3">Name</x-sortable-th>

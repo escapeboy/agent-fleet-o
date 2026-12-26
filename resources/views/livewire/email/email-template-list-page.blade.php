@@ -30,6 +30,7 @@
     </div>
 
     <div class="overflow-hidden rounded-xl border border-gray-200 bg-white">
+        <div class="overflow-x-auto">
         <table class="w-full text-sm">
             <thead class="border-b border-gray-200 bg-gray-50">
                 <tr>
@@ -83,6 +84,7 @@
                 @endforelse
             </tbody>
         </table>
+        </div>
     </div>
 
     @if($templates->hasPages())

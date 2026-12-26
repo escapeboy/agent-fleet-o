@@ -60,6 +60,35 @@ class ToolHealthCheckTest extends TestCase
         $this->assertSame('unreachable', $tool->health_status);
     }
 
+    public function test_health_check_stores_the_redacted_reason_and_clears_it_on_success(): void
+    {
+        $tool = Tool::factory()->create([
+            'type' => ToolType::McpHttp,
+            'status' => ToolStatus::Active,
+            'transport_config' => ['url' => 'https://example.com/mcp?key=querysecret987'],
+        ]);
+
+        $mock = Mockery::mock(McpHttpClient::class);
+        $mock->shouldReceive('listTools')
+            ->twice()
+            ->andReturnUsing(
+                fn () => throw new \RuntimeException('Refused https://example.com/mcp?key=querysecret987'),
+                fn () => [],
+            );
+        $this->app->instance(McpHttpClient::class, $mock);
+
+        $this->artisan('tools:health-check')->assertSuccessful();
+
+        $tool->refresh();
+        $this->assertSame('Refused https://example.com/mcp', $tool->health_error);
+
+        $this->artisan('tools:health-check')->assertSuccessful();
+
+        $tool->refresh();
+        $this->assertSame('healthy', $tool->health_status);
+        $this->assertNull($tool->health_error);
+    }
+
     public function test_health_check_refreshes_changed_definitions(): void
     {
         $tool = Tool::factory()->create([

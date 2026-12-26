@@ -1,7 +1,7 @@
 <div>
     {{-- Toolbar --}}
     <form class="mb-6 flex flex-wrap items-center gap-4" onsubmit="return false" toolname="search_skills" tooldescription="Filter skills by type, status, and search query">
-        <div class="relative flex-1">
+        <div class="relative min-w-full flex-1 sm:min-w-48">
             <x-form-input wire:model.live.debounce.300ms="search" type="text" placeholder="Search skills..." class="pl-10" toolparamdescription="Free-text search across skill names and descriptions">
                 <x-slot:leadingIcon>
                     <i class="fa-solid fa-magnifying-glass pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-base text-gray-400"></i>
@@ -44,7 +44,7 @@
     {{-- Table --}}
     <div class="overflow-hidden rounded-xl border border-gray-200 bg-white">
         <div class="overflow-x-auto">
-        <table class="w-full table-fixed divide-y divide-gray-200">
+        <table class="w-full {{ $skills->isEmpty() ? 'table-auto md:table-fixed' : 'table-fixed' }} divide-y divide-gray-200">
             <thead class="bg-gray-50">
                 <tr>
                     <x-sortable-th field="name" :sort-field="$sortField" :sort-direction="$sortDirection" class="px-3 py-2 md:px-6 md:py-3">Name</x-sortable-th>

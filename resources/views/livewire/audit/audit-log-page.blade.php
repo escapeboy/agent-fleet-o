@@ -1,7 +1,7 @@
 <div>
     {{-- Filters --}}
     <form class="mb-6 flex flex-wrap items-center gap-4" onsubmit="return false" toolname="search_audit_log" tooldescription="Filter audit log entries by event type and search query">
-        <div class="relative flex-1">
+        <div class="relative min-w-full flex-1 sm:min-w-48">
             <x-form-input wire:model.live.debounce.300ms="search" type="text" placeholder="Search events or users..." class="pl-10" toolparamdescription="Free-text search across audit log descriptions and subjects">
                 <x-slot:leadingIcon>
                     <i class="fa-solid fa-magnifying-glass pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-base text-gray-400"></i>

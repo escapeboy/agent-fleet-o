@@ -33,6 +33,7 @@
 
         {{-- List --}}
         <div class="overflow-hidden rounded-xl border border-gray-200 bg-white">
+            <div class="overflow-x-auto">
             <table class="min-w-full divide-y divide-gray-200 text-sm">
                 <thead>
                     <tr class="text-left text-xs font-medium uppercase tracking-wide text-gray-500">
@@ -63,6 +64,7 @@
                     @endforelse
                 </tbody>
             </table>
+            </div>
         </div>
 
         <div>{{ $entries->links() }}</div>

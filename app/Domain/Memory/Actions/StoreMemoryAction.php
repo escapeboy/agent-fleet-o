@@ -12,6 +12,7 @@ use App\Domain\Memory\Enums\WriteGateDecision;
 use App\Domain\Memory\Jobs\ClassifyMemoryTopicJob;
 use App\Domain\Memory\Jobs\ContextualChunkEnricherJob;
 use App\Domain\Memory\Models\Memory;
+use App\Domain\Memory\Services\MemoryHelperModelResolver;
 use App\Infrastructure\AI\Contracts\AiGatewayInterface;
 use App\Infrastructure\AI\Contracts\EmbeddingProviderInterface;
 use App\Infrastructure\AI\DTOs\AiRequestDTO;
@@ -19,8 +20,6 @@ use Illuminate\Support\Facades\Log;
 
 class StoreMemoryAction
 {
-    private const MERGE_MODEL = 'claude-haiku-4-5';
-
     private const MERGE_PROMPT = <<<'PROMPT'
 Merge these two related facts into one concise statement that preserves all unique details.
 Drop redundancies. Keep specific details (dates, numbers, names).
@@ -416,12 +415,17 @@ PROMPT;
         }
 
         try {
+            $target = app(MemoryHelperModelResolver::class)->resolve($teamId, $agentId);
+            if ($target === null) {
+                return null;
+            }
+
             $response = $this->gateway->complete(new AiRequestDTO(
-                provider: 'anthropic',
-                model: self::MERGE_MODEL,
+                provider: $target['provider'],
+                model: $target['model'],
                 systemPrompt: 'You are a memory consolidator. Output only the merged fact.',
                 userPrompt: sprintf(self::MERGE_PROMPT, $existing, $new),
-                maxTokens: 256,
+                maxTokens: MemoryHelperModelResolver::MAX_OUTPUT_TOKENS,
                 teamId: $teamId,
                 agentId: $agentId,
                 purpose: 'memory.merge',

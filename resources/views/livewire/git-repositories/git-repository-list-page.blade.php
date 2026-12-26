@@ -1,7 +1,7 @@
 <div>
     {{-- Toolbar --}}
     <div class="mb-6 flex flex-wrap items-center gap-4">
-        <div class="relative flex-1">
+        <div class="relative min-w-full flex-1 sm:min-w-48">
             <x-form-input wire:model.live.debounce.300ms="search" type="text" placeholder="Search repositories..." class="pl-10">
                 <x-slot:leadingIcon>
                     <i class="fa-solid fa-magnifying-glass pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-base text-gray-400"></i>
@@ -40,6 +40,7 @@
                 </a>
             </div>
         @else
+            <div class="overflow-x-auto">
             <table class="min-w-full divide-y divide-gray-200">
                 <thead class="bg-gray-50">
                     <tr>
@@ -91,6 +92,7 @@
                     @endforeach
                 </tbody>
             </table>
+            </div>
 
             <div class="border-t border-gray-200 px-6 py-3">
                 {{ $repositories->links() }}

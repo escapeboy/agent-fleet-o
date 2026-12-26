@@ -401,7 +401,7 @@ class McpHttpClient
      * Scheme, host, port and path only: no user:password, query or fragment. Token-like path
      * segments (16+ characters mixing letters and digits, e.g. an API key or session id) are masked.
      */
-    private function redactUrl(string $url): string
+    public static function redactUrl(string $url): string
     {
         $parts = parse_url($url);
         if ($parts === false || ! isset($parts['host'])) {
@@ -423,7 +423,7 @@ class McpHttpClient
     /** " (METHOD redacted-url)" plus " Hint: ..." when there is a hint. */
     private function sseFailureContext(string $method, string $url, string $hint = ''): string
     {
-        return " ({$method} {$this->redactUrl($url)})".($hint !== '' ? " Hint: {$hint}" : '');
+        return " ({$method} ".self::redactUrl($url).')'.($hint !== '' ? " Hint: {$hint}" : '');
     }
 
     private function sseStatusHint(int $status): string

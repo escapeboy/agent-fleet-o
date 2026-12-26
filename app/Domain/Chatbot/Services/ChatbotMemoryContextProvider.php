@@ -42,7 +42,7 @@ class ChatbotMemoryContextProvider implements MemoryContextProviderInterface
         $topic = null;
         if (config('chat.memory.topic_filter_enabled', false)) {
             try {
-                $topic = $this->classifyQueryTopic->execute($query, $teamId);
+                $topic = $this->classifyQueryTopic->execute($query, $teamId, $agentId);
             } catch (\Throwable $e) {
                 Log::debug('ChatbotMemoryContextProvider: topic classifier failed, proceeding without filter', [
                     'error' => $e->getMessage(),
