@@ -6,8 +6,17 @@
 @endphp
 <div class="rounded-xl border border-gray-200 bg-white">
     {{-- Header row --}}
+    <div class="flex items-center">
+    @can('edit-content')
+        @if($status === \App\Domain\Approval\Enums\ActionProposalStatus::Pending)
+            <div class="shrink-0 pl-4">
+                <x-form-checkbox wire:model.live="selectedProposalIds" value="{{ $p->id }}" wire:key="bulk-select-{{ $p->id }}"
+                    aria-label="Select proposal: {{ $p->summary }}" />
+            </div>
+        @endif
+    @endcan
     <button wire:click="toggleProposal('{{ $p->id }}')"
-        class="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-gray-50">
+        class="flex w-full min-w-0 items-center gap-3 px-4 py-3 text-left hover:bg-gray-50">
         <i class="fa-solid {{ $expandedProposalId === $p->id ? 'fa-chevron-down' : 'fa-chevron-right' }} text-xs text-gray-400"></i>
 
         <span class="inline-flex shrink-0 items-center gap-1 rounded-full bg-{{ $color }}-50 px-2 py-0.5 text-xs font-medium text-{{ $color }}-700 ring-1 ring-inset ring-{{ $color }}-600/20">
@@ -25,6 +34,7 @@
             {{ $p->created_at?->diffForHumans() ?? '—' }}
         </span>
     </button>
+    </div>
 
     {{-- Expanded drawer --}}
     @if($expandedProposalId === $p->id)
