@@ -225,15 +225,17 @@
 >
     {{-- Toggle Button (FAB) --}}
     <button
+        type="button"
         x-on:click="open = !open; if (open) $nextTick(() => $refs.messageInput?.focus())"
         x-show="!open"
         x-transition:enter="transition ease-out duration-200"
         x-transition:enter-start="scale-75 opacity-0"
         x-transition:enter-end="scale-100 opacity-100"
-        class="fixed bottom-6 right-6 flex h-14 w-14 items-center justify-center rounded-full bg-indigo-600 text-white shadow-lg transition-colors hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
+        class="fixed bottom-20 right-6 lg:bottom-6 flex h-14 w-14 items-center justify-center rounded-full bg-indigo-600 text-white shadow-lg transition-colors hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
         title="Open Assistant (Cmd+K)"
+        aria-label="Open Assistant"
     >
-        <i class="fa-regular fa-comment-dots text-xl"></i>
+        <i class="fa-regular fa-comment-dots text-xl" aria-hidden="true"></i>
     </button>
 
     {{-- Slide-out Panel --}}
