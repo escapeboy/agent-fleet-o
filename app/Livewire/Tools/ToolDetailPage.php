@@ -5,15 +5,18 @@ namespace App\Livewire\Tools;
 use App\Domain\Credential\Enums\CredentialType;
 use App\Domain\Credential\Models\Credential;
 use App\Domain\Tool\Actions\ActivatePlatformToolAction;
+use App\Domain\Tool\Actions\CheckToolConnectionAction;
 use App\Domain\Tool\Actions\DeactivatePlatformToolAction;
 use App\Domain\Tool\Actions\DeleteToolAction;
 use App\Domain\Tool\Actions\UpdateToolAction;
 use App\Domain\Tool\Enums\ToolRiskLevel;
 use App\Domain\Tool\Enums\ToolStatus;
+use App\Domain\Tool\Enums\ToolType;
 use App\Domain\Tool\Models\TeamToolActivation;
 use App\Domain\Tool\Models\Tool;
 use App\Domain\Tool\Services\McpOAuthClient;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\RateLimiter;
 use Livewire\Component;
 
 class ToolDetailPage extends Component
@@ -186,6 +189,37 @@ class ToolDetailPage extends Component
 
         session()->flash('message', 'Tool deleted.');
         $this->redirect(route('tools.index'));
+    }
+
+    public function checkConnection(): void
+    {
+        Gate::authorize('edit-content');
+
+        if ($this->tool->isPlatformTool() || $this->tool->type !== ToolType::McpHttp) {
+            return;
+        }
+
+        $key = 'tool-connection-check:'.$this->tool->id;
+
+        if (RateLimiter::tooManyAttempts($key, 5)) {
+            $seconds = RateLimiter::availableIn($key);
+            session()->flash('error', "Too many connection checks. Please wait {$seconds} seconds.");
+
+            return;
+        }
+
+        RateLimiter::hit($key, 60);
+
+        $result = app(CheckToolConnectionAction::class)->execute($this->tool, 20);
+        $this->tool->refresh();
+
+        session()->forget(['message', 'error']);
+
+        if ($result->healthy) {
+            session()->flash('message', 'Connection successful.');
+        } else {
+            session()->flash('error', 'Connection check failed.');
+        }
     }
 
     /**

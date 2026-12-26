@@ -107,6 +107,9 @@
                         @if($tool->risk_level)
                             <span class="inline-flex rounded-full bg-gray-100 px-2 py-0.5 text-[10px] font-medium text-gray-600">{{ $tool->risk_level->label() }}</span>
                         @endif
+                        @if($tool->type === \App\Domain\Tool\Enums\ToolType::McpHttp || $tool->health_status !== null)
+                            <x-tool-health-badge :status="$tool->health_status" :checked-at="$tool->last_health_check" />
+                        @endif
                     </div>
 
                     {{-- Description --}}

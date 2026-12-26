@@ -173,7 +173,7 @@
                         </div>
                         <div class="flex justify-between">
                             <dt class="text-gray-500">Health</dt>
-                            <dd class="text-gray-700">{{ $tool->health_status ?? 'Unknown' }}</dd>
+                            <dd><x-tool-health-badge :status="$tool->health_status" :checked-at="$tool->last_health_check" /></dd>
                         </div>
                         <div class="flex justify-between">
                             <dt class="text-gray-500">Created</dt>
@@ -195,6 +195,28 @@
                 </div>
 
                 @if(! $tool->isPlatformTool() && $tool->type === \App\Domain\Tool\Enums\ToolType::McpHttp)
+                    <div class="rounded-xl border border-gray-200 bg-white p-5">
+                        <h4 class="mb-3 text-sm font-semibold uppercase tracking-wider text-gray-400">Connection</h4>
+                        <div class="flex flex-wrap items-center justify-between gap-3">
+                            <div class="flex items-center gap-2 text-sm">
+                                <x-tool-health-badge :status="$tool->health_status" :checked-at="$tool->last_health_check" />
+                                @if($tool->last_health_check)
+                                    <span class="text-xs text-gray-500">checked {{ $tool->last_health_check->diffForHumans() }}</span>
+                                @endif
+                            </div>
+                            @can('edit-content')
+                                <button wire:click="checkConnection" wire:loading.attr="disabled" wire:target="checkConnection"
+                                    class="rounded-lg bg-primary-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-primary-700 disabled:opacity-50">
+                                    <span wire:loading.remove wire:target="checkConnection">Check connection</span>
+                                    <span wire:loading wire:target="checkConnection">Checking...</span>
+                                </button>
+                            @endcan
+                        </div>
+                        @if($tool->health_status === 'unreachable' && $tool->health_error)
+                            <p class="mt-3 break-words text-xs text-red-600">{{ $tool->health_error }}</p>
+                        @endif
+                    </div>
+
                     @php $oauth = $this->oauthStatus(); @endphp
                     <div class="rounded-xl border border-gray-200 bg-white p-5">
                         <h4 class="mb-3 text-sm font-semibold uppercase tracking-wider text-gray-400">OAuth</h4>

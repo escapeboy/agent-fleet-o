@@ -36,6 +36,8 @@ use Illuminate\Support\Carbon;
  * @property array<string, mixed>|null $settings
  * @property array<string, mixed>|null $network_policy
  * @property array<int, string>|null $tags
+ * @property string|null $health_status
+ * @property string|null $health_error
  */
 class Tool extends Model
 {
@@ -66,6 +68,7 @@ class Tool extends Model
         'network_policy',
         'last_health_check',
         'health_status',
+        'health_error',
         'result_as_answer',
         'tags',
         'pending_tool_definitions',
@@ -73,7 +76,7 @@ class Tool extends Model
         'pending_definitions_detected_at',
     ];
 
-    protected $hidden = ['credentials'];
+    protected $hidden = ['credentials', 'health_error'];
 
     protected function casts(): array
     {
