@@ -25,7 +25,7 @@
     x-transition:enter="transition ease-out duration-300"
     x-transition:enter-start="opacity-0 translate-y-4"
     x-transition:enter-end="opacity-100 translate-y-0"
-    class="fixed bottom-4 left-4 z-50 flex items-center gap-3 rounded-xl border border-gray-700 bg-gray-900 px-4 py-3 shadow-2xl"
+    class="fixed bottom-20 left-4 lg:bottom-4 z-50 flex items-center gap-3 rounded-xl border border-gray-700 bg-gray-900 px-4 py-3 shadow-2xl"
     role="alert"
 >
     <i class="fa-solid fa-rotate text-lg flex-shrink-0 text-primary-400"></i>

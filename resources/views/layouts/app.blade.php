@@ -86,7 +86,7 @@
         <x-sidebar />
 
         {{-- Main Content --}}
-        <div class="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <div class="flex min-w-0 flex-1 flex-col overflow-hidden pb-14 lg:pb-0">
             {{-- Top Bar --}}
             <header class="flex h-16 shrink-0 items-center justify-between border-b border-(--color-header-border) bg-(--color-header-bg) px-4 lg:px-6">
                 <div class="flex min-w-0 items-center gap-2">
