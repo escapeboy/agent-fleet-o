@@ -363,6 +363,24 @@ LOCAL_LLM_TIMEOUT=180
 
 Then configure endpoints in **Settings > Local LLM Endpoints**.
 
+### Web search (SearXNG)
+
+Web search is optional and uses the bundled SearXNG service. Set these in `.env`:
+
+```bash
+SEARXNG_URL=http://searxng:8080
+SEARXNG_SECRET_KEY=<random-secret>
+```
+
+Then start the service and restart the workers so running ones read the new value:
+
+```bash
+docker compose --profile search up -d
+docker compose restart horizon
+```
+
+A search outage shows as a tool error; an empty result list means nothing was found.
+
 ## SSH Host Access
 
 Agents can execute commands on the host machine (or any remote server) via SSH using the built-in SSH tool type. This is useful for running local scripts, interacting with the filesystem, or orchestrating host-level processes from an agent.

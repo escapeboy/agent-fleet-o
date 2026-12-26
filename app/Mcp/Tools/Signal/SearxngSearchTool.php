@@ -2,6 +2,8 @@
 
 namespace App\Mcp\Tools\Signal;
 
+use App\Domain\Search\Exceptions\WebSearchRequestFailedException;
+use App\Domain\Search\Exceptions\WebSearchUnavailableException;
 use App\Domain\Shared\Services\SsrfGuard;
 use App\Domain\Signal\Actions\IngestSignalAction;
 use App\Domain\Signal\Connectors\SearxngConnector;
@@ -89,10 +91,16 @@ class SearxngSearchTool extends Tool
             app(SsrfGuard::class),
         );
 
-        $results = $connector->search($instanceUrl, $query, [
-            'categories' => $categories,
-            'max_results' => $maxResults,
-        ]);
+        try {
+            $results = $connector->search($instanceUrl, $query, [
+                'categories' => $categories,
+                'max_results' => $maxResults,
+            ]);
+        } catch (WebSearchRequestFailedException $e) {
+            return $this->unavailableError($e->getMessage());
+        } catch (WebSearchUnavailableException $e) {
+            return $this->failedPreconditionError($e->getMessage());
+        }
 
         if (empty($results)) {
             return Response::text(json_encode([

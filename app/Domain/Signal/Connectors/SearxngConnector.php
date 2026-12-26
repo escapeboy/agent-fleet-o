@@ -2,6 +2,8 @@
 
 namespace App\Domain\Signal\Connectors;
 
+use App\Domain\Search\Exceptions\WebSearchRequestFailedException;
+use App\Domain\Search\Exceptions\WebSearchUnavailableException;
 use App\Domain\Shared\Services\SsrfGuard;
 use App\Domain\Signal\Actions\IngestSignalAction;
 use App\Domain\Signal\Contracts\InputConnectorInterface;
@@ -141,7 +143,12 @@ class SearxngConnector implements InputConnectorInterface
      * This allows internal Docker hostnames like http://searxng:8888 to work
      * in production without being blocked as RFC 1918 addresses.
      *
+     * An empty array means the instance replied and found nothing.
+     *
      * @return array<int, array{title: string, url: string, content: string, score: float, engine: string}>
+     *
+     * @throws WebSearchRequestFailedException The instance is unreachable or replied with HTTP 5xx/429.
+     * @throws WebSearchUnavailableException Any other HTTP error, or a reply that is not SearXNG JSON.
      */
     public function search(string $instanceUrl, string $query, array $options = []): array
     {
@@ -152,44 +159,72 @@ class SearxngConnector implements InputConnectorInterface
         $maxResults = min((int) ($options['max_results'] ?? 5), 20);
         $timeout = min((int) ($options['timeout'] ?? 15), 30);
 
+        // NOTE: assertPublicUrl() is intentionally NOT called here.
+        // search() is always invoked with an operator-configured URL
+        // (from GlobalSetting or SEARXNG_URL env var), which may be an
+        // internal Docker hostname (RFC 1918). Calling SSRF guard here
+        // would block legitimate production deployments.
+
+        $params = array_filter([
+            'q' => $query,
+            'format' => 'json',
+            'categories' => $categories,
+            'engines' => $engines,
+            'language' => $language,
+        ]);
+
         try {
-            // NOTE: assertPublicUrl() is intentionally NOT called here.
-            // search() is always invoked with an operator-configured URL
-            // (from GlobalSetting or SEARXNG_URL env var), which may be an
-            // internal Docker hostname (RFC 1918). Calling SSRF guard here
-            // would block legitimate production deployments.
-
-            $params = array_filter([
-                'q' => $query,
-                'format' => 'json',
-                'categories' => $categories,
-                'engines' => $engines,
-                'language' => $language,
-            ]);
-
             $response = Http::timeout($timeout)->get("{$url}/search", $params);
-
-            if (! $response->successful()) {
-                return [];
-            }
-
-            $results = $response->json('results', []);
-
-            return array_map(fn (array $r) => [
-                'title' => $r['title'] ?? '',
-                'url' => $r['url'] ?? '',
-                'content' => $r['content'] ?? '',
-                'score' => (float) ($r['score'] ?? 0),
-                'engine' => $r['engine'] ?? '',
-            ], array_slice($results, 0, $maxResults));
         } catch (\Throwable $e) {
             Log::warning('SearxngConnector: search failed', [
                 'url' => $url,
                 'error' => $e->getMessage(),
             ]);
 
-            return [];
+            throw new WebSearchRequestFailedException('SearXNG could not be reached.', previous: $e);
         }
+
+        if (! $response->successful()) {
+            $status = $response->status();
+
+            Log::warning('SearxngConnector: search request failed', [
+                'url' => $url,
+                'status' => $status,
+            ]);
+
+            $message = "SearXNG request failed: HTTP {$status}.";
+
+            if ($status >= 500 || $status === 429) {
+                throw new WebSearchRequestFailedException($message);
+            }
+
+            if ($status === 403) {
+                $message .= ' Check that the json format is enabled in the SearXNG settings.';
+            }
+
+            throw new WebSearchUnavailableException($message);
+        }
+
+        $data = $response->json();
+
+        if (! is_array($data) || ! is_array($data['results'] ?? null)) {
+            Log::warning('SearxngConnector: unexpected search response', [
+                'url' => $url,
+                'status' => $response->status(),
+            ]);
+
+            throw new WebSearchUnavailableException('SearXNG returned an unexpected response instead of JSON results.');
+        }
+
+        $results = array_values(array_filter($data['results'], 'is_array'));
+
+        return array_map(fn (array $r) => [
+            'title' => $r['title'] ?? '',
+            'url' => $r['url'] ?? '',
+            'content' => $r['content'] ?? '',
+            'score' => (float) ($r['score'] ?? 0),
+            'engine' => $r['engine'] ?? '',
+        ], array_slice($results, 0, $maxResults));
     }
 
     public function supports(string $driver): bool

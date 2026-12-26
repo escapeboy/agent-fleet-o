@@ -33,7 +33,9 @@ Self-hosted meta-search engine (Google + Bing + DuckDuckGo + Wikipedia). Zero pe
 SEARXNG_URL=http://searxng:8080
 SEARXNG_SECRET_KEY=<random-secret>
 ```
-Start the `searxng` Docker service (already defined in `docker-compose.yml`).
+Start the `searxng` Docker service (already defined in `docker-compose.yml`): `docker compose --profile search up -d`.
+
+**Errors**: an unreachable instance, an HTTP error or a non-SearXNG reply returns a tool error; an empty result list means nothing was found.
 
 **MCP tool**: `searxng_search`
 - `query` (required)
@@ -370,7 +372,7 @@ Context-aware chat embedded in the platform. 28 role-gated tools for querying an
 
 | Profile | Service | Purpose | Env vars |
 |---------|---------|---------|---------|
-| *(default)* | `searxng` | Web search | `SEARXNG_URL`, `SEARXNG_SECRET_KEY` |
+| `search` | `searxng` | Web search | `SEARXNG_URL`, `SEARXNG_SECRET_KEY` |
 | `relay` | `relay` | Bridge relay for remote agents | `RELAY_PORT`, `FLEETQ_API_URL` |
 | `browser` | `browserless` | Headless Chrome for browser skills | `BROWSERLESS_TOKEN` |
 | `sandbox` | `bash_sidecar` | Sandboxed code execution | `BASH_SIDECAR_SECRET` |
