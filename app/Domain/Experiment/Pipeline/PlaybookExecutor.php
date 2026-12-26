@@ -10,6 +10,7 @@ use App\Domain\Experiment\Models\PlaybookStep;
 use App\Domain\Project\Enums\ProjectType;
 use App\Domain\Project\Models\ProjectRun;
 use App\Infrastructure\AI\Services\LocalAgentDiscovery;
+use Illuminate\Bus\Batch;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Log;
@@ -138,6 +139,11 @@ class PlaybookExecutor
             return;
         }
 
+        // A delayed job is waiting for a usage limit reset; its batch continues the run.
+        if (PlaybookStep::whereIn('id', $stepIds)->get()->contains(fn (PlaybookStep $step) => $step->isWaitingForUsageLimit())) {
+            return;
+        }
+
         $experimentId = $experiment->id;
         $teamId = $experiment->team_id;
 
@@ -151,7 +157,11 @@ class PlaybookExecutor
             Bus::batch($jobs)
                 ->name("playbook:{$experimentId}:group:{$groupIndex}")
                 ->onQueue('ai-calls')
-                ->then(function () use ($experimentId, $groupStepIds, $groupIndex) {
+                ->then(function (Batch $batch) use ($experimentId, $groupStepIds, $groupIndex) {
+                    if ($batch->cancelled()) {
+                        return;
+                    }
+
                     self::onGroupCompleted($experimentId, $groupStepIds, $groupIndex);
                 })
                 ->catch(function () use ($experimentId) {
@@ -164,7 +174,11 @@ class PlaybookExecutor
                 ->name("playbook:{$experimentId}:group:{$groupIndex}")
                 ->onQueue('ai-calls')
                 ->allowFailures()
-                ->then(function () use ($experimentId, $groupStepIds, $groupIndex) {
+                ->then(function (Batch $batch) use ($experimentId, $groupStepIds, $groupIndex) {
+                    if ($batch->cancelled()) {
+                        return;
+                    }
+
                     // Check if any step in this group actually failed
                     $anyFailed = PlaybookStep::whereIn('id', $groupStepIds[$groupIndex])
                         ->where('status', 'failed')
@@ -220,6 +234,9 @@ class PlaybookExecutor
     private static function onGroupFailed(string $experimentId): void
     {
         try {
+            // A failed batch never runs its then-callback, so no wait may block a retry.
+            PlaybookStep::clearUsageLimitWaits($experimentId);
+
             $experiment = Experiment::withoutGlobalScopes()->find($experimentId);
 
             if ($experiment && ! $experiment->status->isTerminal()) {

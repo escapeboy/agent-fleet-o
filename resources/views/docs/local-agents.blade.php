@@ -92,6 +92,8 @@
         <code class="rounded bg-gray-100 px-1 text-xs">Local agent '...' hit its usage limit (...); resets at ...</code>.
         Crew tasks instead wait for the reset and try again, up to {{ \App\Domain\Crew\Jobs\ExecuteCrewTaskJob::MAX_LIMIT_WAITS }} times per attempt.
         After that the attempt fails and the task's normal retries apply.
+        Agent and skill steps in workflows and playbooks also wait for the reset, with the same maximum of
+        {{ \App\Infrastructure\AI\Services\ClaudeUsageLimitWait::MAX_WAITS }} waits.
     </p>
 
     {{-- Session resume --}}

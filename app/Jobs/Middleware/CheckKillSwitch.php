@@ -10,6 +10,8 @@ use App\Domain\Crew\Models\CrewExecution;
 use App\Domain\Crew\Models\CrewTaskExecution;
 use App\Domain\Experiment\Enums\ExperimentStatus;
 use App\Domain\Experiment\Models\Experiment;
+use App\Domain\Experiment\Models\PlaybookStep;
+use App\Domain\Experiment\Pipeline\ExecutePlaybookStepJob;
 use App\Domain\Shared\Actions\HaltTeamAgentsAction;
 use App\Domain\Shared\Models\Team;
 use Closure;
@@ -49,6 +51,10 @@ class CheckKillSwitch
         }
 
         if (Team::isHaltedById($experiment->team_id)) {
+            if ($this->dropUsageLimitWait($job)) {
+                return;
+            }
+
             Log::info('CheckKillSwitch: Team halted, releasing job back to queue', [
                 'experiment_id' => $experiment->id,
                 'team_id' => $experiment->team_id,
@@ -60,6 +66,10 @@ class CheckKillSwitch
         }
 
         if ($experiment->status === ExperimentStatus::Paused) {
+            if ($this->dropUsageLimitWait($job)) {
+                return;
+            }
+
             Log::info('CheckKillSwitch: Experiment paused, releasing job back to queue', [
                 'experiment_id' => $experiment->id,
                 'job' => class_basename($job),
@@ -70,6 +80,58 @@ class CheckKillSwitch
         }
 
         $next($job);
+    }
+
+    /**
+     * A step job waiting for a usage limit reset is not released: it drops
+     * itself and leaves the step pending, so resume dispatches it again.
+     */
+    private function dropUsageLimitWait(object $job): bool
+    {
+        if (! $job instanceof ExecutePlaybookStepJob || $job->limitWaits === 0) {
+            return false;
+        }
+
+        $step = PlaybookStep::find($job->stepId);
+
+        if (! $step) {
+            return false;
+        }
+
+        $isCurrent = $step->usageLimitWaitToken() === $job->limitWaitToken;
+
+        // The step already finished: nothing to run, and its batch may go on.
+        if ($isCurrent && $step->isCompleted()) {
+            return true;
+        }
+
+        // A run interrupted before the pause is released like any other job.
+        if ($isCurrent && ! $step->isPending()) {
+            return false;
+        }
+
+        if ($step->workflow_node_id) {
+            // The batch stays alive for steps still running or waiting in it. Resume
+            // takes over the rest; see WorkflowGraphExecutor::nodesLeftWithBatch().
+            if ($isCurrent) {
+                $step->forgetUsageLimitWait(dropped: true);
+            }
+        } else {
+            // Resume dispatches the whole playbook group again, so the batch must not
+            // go on. Cancel first: a step that starts a wait now either sees the
+            // cancelled batch or gets its wait cleared here.
+            $job->batch()?->cancel();
+            if ($isCurrent) {
+                PlaybookStep::clearUsageLimitWaits($job->experimentId);
+            }
+        }
+
+        Log::info('CheckKillSwitch: Dropping usage limit wait', [
+            'experiment_id' => $job->experimentId,
+            'step_id' => $step->id,
+        ]);
+
+        return true;
     }
 
     /**

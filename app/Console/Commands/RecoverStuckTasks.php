@@ -487,6 +487,10 @@ class RecoverStuckTasks extends Command
             $stuckExperiments = $query->get();
 
             foreach ($stuckExperiments as $experiment) {
+                if ($state === ExperimentStatus::Executing && $this->isWaitingForUsageLimit($experiment)) {
+                    continue;
+                }
+
                 $recovered += $this->handleStuckExperiment(
                     $experiment,
                     $state,
@@ -531,6 +535,15 @@ class RecoverStuckTasks extends Command
         }
 
         return $recovered;
+    }
+
+    private function isWaitingForUsageLimit(Experiment $experiment): bool
+    {
+        return PlaybookStep::where('experiment_id', $experiment->id)
+            ->where('status', 'pending')
+            ->whereNotNull('resume_at')
+            ->get()
+            ->contains(fn (PlaybookStep $step) => $step->isWaitingForUsageLimit());
     }
 
     private function handleStuckExperiment(
