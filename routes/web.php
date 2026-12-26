@@ -11,6 +11,7 @@ use App\Http\Controllers\ArtifactPreviewController;
 use App\Http\Controllers\AuditLogExportController;
 use App\Http\Controllers\AuthMdController;
 use App\Http\Controllers\ComparisonsController;
+use App\Http\Controllers\CrewRunReportController;
 use App\Http\Controllers\DocsController;
 use App\Http\Controllers\EmailTemplatePreviewController;
 use App\Http\Controllers\IntegrationOAuthController;
@@ -500,6 +501,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/crews/{crew}/execute', CrewExecutionPage::class)->name('crews.execute');
     Route::get('/crews/{crew}', CrewDetailPage::class)->name('crews.show');
     Route::get('/crew-executions/{execution}/chat', CrewChatRoomPage::class)->name('crews.chat');
+    Route::get('/crew-executions/{execution}/report', CrewRunReportController::class)
+        ->whereUuid('execution')
+        ->middleware('throttle:30,1')
+        ->name('crews.report');
 
     Route::get('/releases', ReleaseListPage::class)->name('releases.index');
     Route::get('/releases/signing-keys', SigningKeysPage::class)->name('releases.signing-keys');
