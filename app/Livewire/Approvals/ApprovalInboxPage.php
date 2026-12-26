@@ -156,6 +156,7 @@ class ApprovalInboxPage extends Component
         foreach (['approvals', 'proposals'] as $type) {
             foreach ($selected[$type] as $id) {
                 $label = 'Selected item';
+                $pendingItem = null;
                 try {
                     // The explicit team filter matters: TeamScope also admits rows without a team.
                     $query = $type === 'approvals' ? ApprovalRequest::query() : ActionProposal::query();
@@ -165,23 +166,20 @@ class ApprovalInboxPage extends Component
                         [$outcome, $message] = ['failed', 'no longer available'];
                     } else {
                         $label = $this->bulkLabel($item);
+                        $pendingItem = $item->getRawOriginal('status') === 'pending' ? $item : null;
                         [$outcome, $message] = $item instanceof ApprovalRequest
                             ? $this->decideApproval($item, $decision, $reason)
                             : $this->decideProposal($item, $decision, $reason);
                     }
-                } catch (PDOException $e) {
-                    // Before RuntimeException, which it extends: database messages are not for display.
-                    report($e);
-                    [$outcome, $message] = ['failed', 'could not be processed'];
-                } catch (InvalidArgumentException|RuntimeException $e) {
-                    [$outcome, $message] = ['failed', $e->getMessage()];
                 } catch (Throwable $e) {
-                    report($e);
-                    [$outcome, $message] = ['failed', 'could not be processed'];
+                    [$outcome, $message] = $this->outcomeAfterException($e, $pendingItem, $decision);
                 }
 
                 $results['counts'][$outcome]++;
-                if (! in_array($outcome, ['approved', 'rejected'], true)) {
+                if (in_array($outcome, ['approved', 'rejected'], true)) {
+                    $this->forgetDecided($id);
+                }
+                if ($message !== '') {
                     $results['lines'][] = ['label' => $label, 'outcome' => $outcome, 'message' => $message];
                 }
             }
@@ -190,6 +188,68 @@ class ApprovalInboxPage extends Component
         $this->clearSelection();
         $this->expandedProposalId = null;
         $this->bulkResults = $results;
+    }
+
+    /**
+     * The actions run listeners and queue jobs after the decision is committed,
+     * so an exception does not prove that the item is still undecided.
+     *
+     * @param  ApprovalRequest|ActionProposal|null  $pendingItem  the item, when it was pending before the attempt
+     * @return array{string, string} outcome and message
+     */
+    private function outcomeAfterException(Throwable $e, ApprovalRequest|ActionProposal|null $pendingItem, string $decision): array
+    {
+        if ($pendingItem !== null && rescue(fn (): bool => $this->isDecidedByCurrentUser($pendingItem), false)) {
+            report($e);
+
+            return [$decision === 'approve' ? 'approved' : 'rejected', 'decision saved, but a follow-up step failed'];
+        }
+
+        // PDOException extends RuntimeException, but database messages are not for display.
+        $isDomainError = ($e instanceof InvalidArgumentException || $e instanceof RuntimeException) && ! $e instanceof PDOException;
+        if ($isDomainError && $e->getMessage() !== '') {
+            return ['failed', $e->getMessage()];
+        }
+
+        report($e);
+
+        return ['failed', 'could not be processed'];
+    }
+
+    private function isDecidedByCurrentUser(ApprovalRequest|ActionProposal $item): bool
+    {
+        return $item->newQueryWithoutScopes()
+            ->whereKey($item->getKey())
+            ->where('status', '!=', 'pending')
+            ->where($item instanceof ApprovalRequest ? 'reviewed_by' : 'decided_by_user_id', auth()->id())
+            ->exists();
+    }
+
+    /**
+     * Drops a decided item from the selection and closes any form still open
+     * for it, so neither can be submitted against an item that is not pending.
+     */
+    private function forgetDecided(string $id): void
+    {
+        $isOther = fn (mixed $selectedId): bool => $selectedId !== $id;
+        $this->selectedApprovalIds = array_values(array_filter($this->selectedApprovalIds, $isOther));
+        $this->selectedProposalIds = array_values(array_filter($this->selectedProposalIds, $isOther));
+
+        if ($this->selectedIds()['total'] === 0) {
+            $this->cancelBulkDecision();
+        }
+        if ($this->rejectingId === $id) {
+            $this->cancelReject();
+        }
+        if ($this->rejectingProposalId === $id) {
+            $this->cancelProposalReject();
+        }
+        if ($this->editingArgumentsProposalId === $id) {
+            $this->cancelArgumentEdit();
+        }
+        if ($this->editingChatbotApprovalId === $id) {
+            $this->cancelEditChatbot();
+        }
     }
 
     /**
@@ -279,6 +339,7 @@ class ApprovalInboxPage extends Component
         $action = app(ApproveAction::class);
         $action->execute($approval, auth()->id());
 
+        $this->forgetDecided($approvalId);
         session()->flash('message', 'Approved successfully.');
     }
 
@@ -302,6 +363,7 @@ class ApprovalInboxPage extends Component
         $this->editingChatbotApprovalId = null;
         $this->editedChatbotContent = '';
 
+        $this->forgetDecided($approvalId);
         session()->flash('message', 'Approved with edits successfully.');
     }
 
@@ -330,6 +392,7 @@ class ApprovalInboxPage extends Component
         $action = app(RejectAction::class);
         $action->execute($approval, auth()->id(), $this->rejectionReason ?: 'Rejected by operator');
 
+        $this->forgetDecided($this->rejectingId);
         $this->rejectingId = null;
         $this->rejectionReason = '';
 
@@ -362,6 +425,7 @@ class ApprovalInboxPage extends Component
 
             return;
         }
+        $this->forgetDecided($proposalId);
         $this->expandedProposalId = null;
         session()->flash('message', 'Proposal approved.');
     }
@@ -411,6 +475,7 @@ class ApprovalInboxPage extends Component
             return;
         }
 
+        $this->forgetDecided($this->editingArgumentsProposalId);
         $this->cancelArgumentEdit();
         $this->expandedProposalId = null;
         session()->flash('message', 'Proposal approved with edited arguments.');
@@ -466,6 +531,7 @@ class ApprovalInboxPage extends Component
         $proposal = ActionProposal::findOrFail($this->rejectingProposalId);
         app(RejectActionProposalAction::class)->execute($proposal, auth()->user(), $reason);
 
+        $this->forgetDecided($this->rejectingProposalId);
         $this->rejectingProposalId = null;
         $this->proposalRejectionReason = '';
         $this->expandedProposalId = null;
@@ -483,6 +549,13 @@ class ApprovalInboxPage extends Component
         $query = ApprovalRequest::with(['experiment', 'outboundProposal', 'reviewer', 'worktreeExecution', 'chatbotMessage'])
             ->where('status', $this->statusTab)
             ->latest();
+
+        $approvals = $query->paginate(20);
+        if ($approvals->currentPage() > $approvals->lastPage()) {
+            // The page emptied, e.g. all its items were just decided in bulk.
+            $this->setPage($approvals->lastPage());
+            $approvals = $query->paginate(20);
+        }
 
         $counts = [
             'pending' => ApprovalRequest::where('status', ApprovalStatus::Pending)->count(),
@@ -527,7 +600,7 @@ class ApprovalInboxPage extends Component
         return view('livewire.approvals.approval-inbox-page', [
             'selectedCount' => $selected['total'],
             'passkeySkipCount' => $passkeySkipCount,
-            'approvals' => $query->paginate(20),
+            'approvals' => $approvals,
             'counts' => $counts,
             'unifiedActions' => $unifiedActions,
             'proposalCounts' => $proposalCounts,

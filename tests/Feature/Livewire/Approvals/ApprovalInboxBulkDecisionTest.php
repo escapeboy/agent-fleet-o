@@ -5,21 +5,25 @@ namespace Tests\Feature\Livewire\Approvals;
 use App\Domain\Approval\Actions\CreateActionProposalAction;
 use App\Domain\Approval\Enums\ActionProposalStatus;
 use App\Domain\Approval\Enums\ApprovalStatus;
+use App\Domain\Approval\Events\ActionProposalApproved;
 use App\Domain\Approval\Models\ActionProposal;
 use App\Domain\Approval\Models\ApprovalRequest;
 use App\Domain\Approval\Services\PasskeyStepUp;
 use App\Domain\Experiment\Enums\ExperimentStatus;
+use App\Domain\Experiment\Events\ExperimentTransitioned;
 use App\Domain\Experiment\Models\Experiment;
 use App\Domain\Outbound\Models\OutboundProposal;
 use App\Domain\Shared\Models\Team;
 use App\Livewire\Approvals\ApprovalInboxPage;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 use Mockery;
+use RuntimeException;
 use Tests\TestCase;
 
 class ApprovalInboxBulkDecisionTest extends TestCase
@@ -189,6 +193,30 @@ class ApprovalInboxBulkDecisionTest extends TestCase
         $this->assertSame(ActionProposalStatus::Approved, $fresh->fresh()->status);
     }
 
+    public function test_committed_decision_is_not_reported_as_failed_when_a_follow_up_throws(): void
+    {
+        $proposal = $this->proposal('Committed proposal');
+        $approval = $this->outboundApproval();
+        $failure = function (): void {
+            throw new RuntimeException('INTERNAL-QUEUE-HOST refused the connection');
+        };
+        Event::listen(ActionProposalApproved::class, $failure);
+        Event::listen(ExperimentTransitioned::class, $failure);
+
+        $this->actionsInbox()
+            ->set('selectedProposalIds', [$proposal->id])
+            ->set('selectedApprovalIds', [$approval->id])
+            ->call('openBulkConfirm', 'approve')
+            ->call('bulkApprove')
+            ->assertSet('bulkResults.counts.approved', 2)
+            ->assertSet('bulkResults.counts.failed', 0)
+            ->assertSee('decision saved, but a follow-up step failed')
+            ->assertDontSee('INTERNAL-QUEUE-HOST');
+
+        $this->assertSame(ActionProposalStatus::Approved, $proposal->fresh()->status);
+        $this->assertSame(ApprovalStatus::Approved, $approval->fresh()->status);
+    }
+
     public function test_quorum_vote_is_not_reported_as_approved(): void
     {
         $approval = $this->outboundApproval();
@@ -287,6 +315,73 @@ class ApprovalInboxBulkDecisionTest extends TestCase
                 ->assertSet('selectedApprovalIds', [])
                 ->assertSet('bulkDecision', null);
         }
+    }
+
+    public function test_deciding_one_item_individually_removes_it_from_the_selection(): void
+    {
+        $approved = $this->proposal('Approved alone');
+        $rejected = $this->proposal('Rejected alone');
+        $approval = $this->outboundApproval();
+        $rejectedApproval = $this->outboundApproval();
+
+        $this->actionsInbox()
+            ->set('selectedProposalIds', [$approved->id, $rejected->id])
+            ->set('selectedApprovalIds', [$approval->id, $rejectedApproval->id])
+            ->call('openBulkConfirm', 'approve')
+            ->call('approveProposal', $approved->id)
+            ->assertSet('selectedProposalIds', [$rejected->id])
+            ->assertSet('bulkDecision', 'approve')
+            ->call('openProposalReject', $rejected->id)
+            ->call('confirmProposalReject')
+            ->assertSet('selectedProposalIds', [])
+            ->call('approve', $approval->id)
+            ->assertSet('selectedApprovalIds', [$rejectedApproval->id])
+            ->call('openRejectModal', $rejectedApproval->id)
+            ->call('confirmReject')
+            ->assertSet('selectedApprovalIds', [])
+            ->assertSet('bulkDecision', null);
+    }
+
+    public function test_bulk_decision_closes_forms_open_for_decided_items_only(): void
+    {
+        $decided = $this->proposal('Decided in bulk');
+        $approval = $this->outboundApproval();
+        $other = $this->proposal('Still pending');
+
+        $this->actionsInbox()
+            ->call('openProposalReject', $decided->id)
+            ->call('openRejectModal', $approval->id)
+            ->set('editingArgumentsProposalId', $other->id)
+            ->set('editedArgumentsJson', '{"a": 1}')
+            ->set('selectedProposalIds', [$decided->id])
+            ->set('selectedApprovalIds', [$approval->id])
+            ->call('openBulkConfirm', 'approve')
+            ->call('bulkApprove')
+            ->assertSet('bulkResults.counts.approved', 2)
+            ->assertSet('rejectingProposalId', null)
+            ->assertSet('rejectingId', null)
+            ->assertSet('editingArgumentsProposalId', $other->id)
+            ->assertSet('editedArgumentsJson', '{"a": 1}');
+    }
+
+    public function test_deciding_a_whole_last_page_of_approvals_returns_to_the_previous_page(): void
+    {
+        for ($i = 0; $i < 21; $i++) {
+            $this->outboundApproval();
+        }
+
+        $component = Livewire::test(ApprovalInboxPage::class)->call('gotoPage', 2);
+        $lastPageIds = $component->viewData('approvals')->pluck('id')->all();
+        $this->assertCount(1, $lastPageIds);
+
+        $component->set('selectedApprovalIds', $lastPageIds)
+            ->call('openBulkConfirm', 'approve')
+            ->call('bulkApprove')
+            ->assertSet('paginators.page', 1)
+            ->assertSet('bulkResults.counts.approved', 1)
+            ->assertDontSee('No pending approvals.');
+
+        $this->assertCount(20, $component->viewData('approvals'));
     }
 
     public function test_selection_is_capped_at_fifty(): void
