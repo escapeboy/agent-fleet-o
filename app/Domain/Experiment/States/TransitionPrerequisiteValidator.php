@@ -3,6 +3,8 @@
 namespace App\Domain\Experiment\States;
 
 use App\Domain\Agent\Models\AgentExecution;
+use App\Domain\Approval\Enums\ApprovalStatus;
+use App\Domain\Approval\Models\ApprovalRequest;
 use App\Domain\Experiment\DTOs\DoneVerdict;
 use App\Domain\Experiment\Enums\ExperimentStatus;
 use App\Domain\Experiment\Enums\StageStatus;
@@ -30,8 +32,25 @@ class TransitionPrerequisiteValidator
             ExperimentStatus::Executing => $this->validateExecutingPrereqs($experiment),
             ExperimentStatus::CollectingMetrics => $this->validateMetricsPrereqs($experiment),
             ExperimentStatus::Completed => $this->validateDoneCondition($experiment),
+            ExperimentStatus::AwaitingApproval => $this->validateAwaitingApprovalPrereqs($experiment),
             default => null,
         };
+    }
+
+    private function validateAwaitingApprovalPrereqs(Experiment $experiment): ?string
+    {
+        if ($experiment->status !== ExperimentStatus::Expired) {
+            return null;
+        }
+
+        $reopened = ApprovalRequest::withoutGlobalScopes()
+            ->where('experiment_id', $experiment->id)
+            ->where('team_id', $experiment->team_id)
+            ->where('status', ApprovalStatus::Pending)
+            ->whereNotNull('context->reopened_from_approval_id')
+            ->exists();
+
+        return $reopened ? null : 'An expired run can only return to approval through "Ask again".';
     }
 
     private function validateBuildingPrereqs(Experiment $experiment): ?string

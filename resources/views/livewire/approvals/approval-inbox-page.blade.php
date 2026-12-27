@@ -338,6 +338,17 @@
                             </button>
                         </div>
                     @endif
+
+                    @can('edit-content')
+                        @if(in_array($approval->id, $reopenableIds, true))
+                            <div class="mt-3 flex shrink-0 sm:ml-4 sm:mt-0">
+                                <button wire:click="askAgain('{{ $approval->id }}')" wire:loading.attr="disabled"
+                                    class="self-start rounded-lg border border-blue-300 px-3 py-1.5 text-sm font-medium text-blue-700 hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50">
+                                    Ask again
+                                </button>
+                            </div>
+                        @endif
+                    @endcan
                 </div>
 
                 {{-- Inline reject confirmation for this card --}}

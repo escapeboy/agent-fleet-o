@@ -63,6 +63,18 @@
         </div>
     @endif
 
+    @can('edit-content')
+        @if(in_array($approval->id, $reopenableIds, true))
+            <div class="flex gap-2 border-t border-gray-100 px-4 py-2">
+                <button wire:click="askAgain('{{ $approval->id }}')" wire:loading.attr="disabled"
+                    class="rounded-lg border border-blue-300 bg-blue-50 px-3 py-1.5 text-sm font-medium text-blue-700 hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-50">
+                    <i class="fa-solid fa-rotate-right mr-1"></i>
+                    Ask again
+                </button>
+            </div>
+        @endif
+    @endcan
+
     {{-- Inline reject confirmation for this outbound action --}}
     @if($rejectingId === $approval->id)
         <div class="border-t border-gray-100 px-4 pb-4 pt-3">

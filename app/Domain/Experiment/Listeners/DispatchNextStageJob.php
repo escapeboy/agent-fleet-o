@@ -37,6 +37,15 @@ class DispatchNextStageJob
         $newState = $event->toState->value;
         $experiment = $event->experiment;
 
+        // A reopened approval: the proposals and the request already exist.
+        if ($event->fromState === ExperimentStatus::Expired && $event->toState === ExperimentStatus::AwaitingApproval) {
+            Log::info('DispatchNextStageJob: Expired approval reopened, nothing to dispatch', [
+                'experiment_id' => $experiment->id,
+            ]);
+
+            return;
+        }
+
         // AwaitingChildren: no job to dispatch — waiting for child experiments to complete
         if ($newState === 'awaiting_children') {
             Log::info('DispatchNextStageJob: Experiment awaiting children', [

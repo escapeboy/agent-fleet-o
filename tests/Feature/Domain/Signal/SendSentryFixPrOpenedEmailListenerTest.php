@@ -121,6 +121,21 @@ class SendSentryFixPrOpenedEmailListenerTest extends TestCase
         });
     }
 
+    public function test_listener_does_not_repeat_the_email_when_an_expired_approval_is_reopened(): void
+    {
+        $experiment = $this->makeDebugExperimentWithSentrySignal(
+            'https://github.com/escapeboy/agent-fleet/pull/512',
+        );
+
+        app(SendSentryFixPrOpenedEmailListener::class)->handle(new ExperimentTransitioned(
+            experiment: $experiment,
+            fromState: ExperimentStatus::Expired,
+            toState: ExperimentStatus::AwaitingApproval,
+        ));
+
+        Mail::assertNothingSent();
+    }
+
     public function test_listener_skips_when_transition_is_not_to_awaiting_approval(): void
     {
         $experiment = $this->makeDebugExperimentWithSentrySignal(
