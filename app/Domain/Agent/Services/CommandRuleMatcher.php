@@ -19,8 +19,11 @@ use InvalidArgumentException;
  */
 final class CommandRuleMatcher
 {
-    /** Shell keywords dropped before matching, when unquoted. */
-    private const KEYWORDS = ['then', 'do', 'else', 'elif', 'if', 'while', 'until', '!', '{', 'coproc'];
+    /**
+     * Shell keywords dropped before matching, when unquoted. The closing ones
+     * are here because a keyword can follow them directly: "} then ls".
+     */
+    private const KEYWORDS = ['then', 'do', 'else', 'elif', 'if', 'while', 'until', '!', '{', 'coproc', '}', 'fi', 'done', 'esac'];
 
     /** Wrappers dropped before matching (sudo is kept so it can be ruled on). */
     private const WRAPPERS = ['env', 'time', 'nohup', 'command', 'exec', 'builtin'];
@@ -114,6 +117,7 @@ final class CommandRuleMatcher
                 if (count($rawWords) > self::MAX_LAUNCHER_WORDS) {
                     $unverifiable = true;
                 } else {
+                    $unverifiable = $unverifiable || $this->launchesExpansion($rawWords);
                     for ($i = $part['launchFrom']; $i < count($rawWords); $i++) {
                         $candidate = $this->normalise(array_slice($rawWords, $i));
                         $words = $candidate['words'];
@@ -214,6 +218,10 @@ final class CommandRuleMatcher
                     // past this word, where # and operators are plain text.
                     || ($followedByParen && preg_match('/[?*+@!]$/', $raw) === 1)
                     || (preg_match('/^[A-Za-z_][A-Za-z0-9_]*\[/', $raw) === 1 && substr_count($raw, '[') > substr_count($raw, ']'));
+                // "[[ a ]] then ls": the test ends here, a keyword may follow.
+                if ($raw === ']]' && (array_values(array_diff($current, self::KEYWORDS))[0] ?? '') === '[[') {
+                    self::endPart($parts, $current);
+                }
 
                 continue;
             }
@@ -477,27 +485,107 @@ final class CommandRuleMatcher
     }
 
     /**
+     * Whether a launcher may run a program named by a variable, glob or brace
+     * expansion. Only the words where its command can start are checked, so
+     * "timeout 5 ls *.php" is fine. Nested launchers are followed.
+     *
+     * @param  list<string>  $rawWords
+     */
+    private function launchesExpansion(array $rawWords): bool
+    {
+        $queue = [0];
+        $seen = [0 => true];
+        while ($queue !== []) {
+            $at = array_shift($queue);
+            $part = $this->normalise(array_slice($rawWords, $at));
+            if ($part['program'] !== null && self::expands($part['program'])) {
+                return true;
+            }
+            if ($part['launchFrom'] === null) {
+                continue;
+            }
+            foreach (self::launchStarts($rawWords, $at + $part['launchFrom'], $part['launcher']) as $start) {
+                if (! isset($seen[$start])) {
+                    $seen[$start] = true;
+                    $queue[] = $start;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * The indexes from $from on where the command of $launcher can start. A
+     * word after a flag is either the flag's value or the command, so both it
+     * and the next word count.
+     *
+     * @param  list<string>  $rawWords
+     * @return list<int>
+     */
+    private static function launchStarts(array $rawWords, int $from, ?string $launcher): array
+    {
+        $starts = [];
+        $afterFlag = false;
+        $durationSeen = $launcher !== 'timeout';
+
+        for ($i = $from; $i < count($rawWords); $i++) {
+            $text = self::unquote($rawWords[$i]);
+            if ($launcher === 'find') {
+                if (in_array($text, ['-exec', '-execdir', '-ok', '-okdir'], true) && isset($rawWords[$i + 1])) {
+                    $starts[] = $i + 1;
+                }
+
+                continue;
+            }
+            if (str_starts_with($text, '-')) {
+                $afterFlag = true;
+
+                continue;
+            }
+            if ($launcher === 'env' && preg_match('/^[A-Za-z_][A-Za-z0-9_]*=/', $text) === 1) {
+                continue;
+            }
+            $starts[] = $i;
+            if ($afterFlag) {
+                $afterFlag = false;
+            } elseif (! $durationSeen) {
+                $durationSeen = true;
+            } else {
+                break;
+            }
+        }
+
+        return $starts;
+    }
+
+    private static function unquote(string $raw): string
+    {
+        $pos = 0;
+
+        return LocalAgentOutputParser::nextShellWord($raw, $pos, strlen($raw))[1] ?? $raw;
+    }
+
+    /**
      * Unquoted words with leading keywords, NAME=value assignments and
      * wrappers dropped and the program reduced to its basename. `program` is
      * the raw program word; `launchFrom` is the index of the first raw word
-     * that a launcher, or a wrapper with flags, may run as a command;
+     * that a launcher, or a wrapper with flags, may run as a command, and
+     * `launcher` is its name;
      * `wrapped` holds the words from each dropped wrapper on; `splitsString`
      * is set for env -S, which runs the text of its argument.
      *
      * @param  list<string>  $rawWords
-     * @return array{words: list<string>, program: string|null, launchFrom: int|null, wrapped: list<list<string>>, splitsString: bool}
+     * @return array{words: list<string>, program: string|null, launchFrom: int|null, launcher: string|null, wrapped: list<list<string>>, splitsString: bool}
      */
     private function normalise(array $rawWords): array
     {
-        $texts = array_map(static function (string $raw): string {
-            $pos = 0;
-
-            return LocalAgentOutputParser::nextShellWord($raw, $pos, strlen($raw))[1] ?? $raw;
-        }, $rawWords);
+        $texts = array_map(self::unquote(...), $rawWords);
 
         $words = [];
         $program = null;
         $launchFrom = null;
+        $launcher = null;
         $wrapper = null;
         $wrapped = [];
         $splitsString = false;
@@ -513,12 +601,24 @@ final class CommandRuleMatcher
             }
             if (preg_match('/^[A-Za-z_][A-Za-z0-9_]*(\[[^\]]*\])?\+?=/', $raw) === 1
                 || in_array($raw, self::KEYWORDS, true)) {
+                // "coproc NAME { ls": a name before a compound command.
+                if ($raw === 'coproc' && in_array($rawWords[$i + 2] ?? '', self::KEYWORDS, true)) {
+                    $i++;
+                }
+
+                continue;
+            }
+            // "for x do ls" loops over the positional parameters.
+            if (in_array($raw, ['for', 'select'], true) && ($rawWords[$i + 2] ?? '') === 'do') {
+                $i += 2;
+
                 continue;
             }
             if ($wrapper !== null && str_starts_with($text, '-')) {
                 // A flag may take a value (time -f FORMAT), so the command can
                 // start at any later word.
                 $launchFrom ??= $i;
+                $launcher ??= $wrapper;
                 $splitsString = $splitsString || ($wrapper === 'env'
                     && preg_grep('/^-[A-Za-z0-9]*S|^--s/', array_slice($texts, $i)) !== []);
 
@@ -544,10 +644,11 @@ final class CommandRuleMatcher
             $words[] = $text;
             if (in_array($text, self::LAUNCHERS, true)) {
                 $launchFrom ??= $i + 1;
+                $launcher ??= $text;
             }
         }
 
-        return ['words' => $words, 'program' => $program, 'launchFrom' => $launchFrom, 'wrapped' => $wrapped, 'splitsString' => $splitsString];
+        return ['words' => $words, 'program' => $program, 'launchFrom' => $launchFrom, 'launcher' => $launcher, 'wrapped' => $wrapped, 'splitsString' => $splitsString];
     }
 
     /**
