@@ -7,8 +7,10 @@ use App\Domain\Shared\Models\Team;
 use App\Domain\Tool\Enums\ToolType;
 use App\Domain\Tool\Models\Tool;
 use App\Infrastructure\AI\Gateways\ClaudeCodeSettingsBuilder;
+use App\Infrastructure\AI\Services\ClaudeCodeCommandRuleHook;
 use App\Infrastructure\AI\Services\ClaudeCodeMcpConfigBuilder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use RuntimeException;
 use Tests\TestCase;
 
 class ClaudeCodeSettingsBuilderTest extends TestCase
@@ -218,6 +220,58 @@ class ClaudeCodeSettingsBuilderTest extends TestCase
         $this->assertFalse(ClaudeCodeSettingsBuilder::isGrantableAllowRule('Bash()'));
         $this->assertFalse(ClaudeCodeSettingsBuilder::isGrantableAllowRule('1Bash'));
         $this->assertFalse(ClaudeCodeSettingsBuilder::isGrantableAllowRule('Bash('.str_repeat('a', 301).')'));
+    }
+
+    public function test_agent_settings_contain_the_command_rule_hook(): void
+    {
+        $agent = Agent::factory()->create(['team_id' => $this->team->id, 'config' => []]);
+
+        $settings = $this->settingsBuilder()->forAgent($agent, $this->workdir, null);
+
+        $this->assertSame('Bash|Monitor', $settings['hooks']['PreToolUse'][0]['matcher'] ?? null);
+        $this->assertFalse($settings['disableAllHooks'] ?? null);
+        $this->assertContains('Bash', $settings['permissions']['allow']);
+    }
+
+    public function test_no_hook_for_empty_rules_or_a_null_agent(): void
+    {
+        $agent = Agent::factory()->create(['team_id' => $this->team->id, 'config' => ['command_rules' => []]]);
+
+        $this->assertArrayNotHasKey('hooks', $this->settingsBuilder()->forAgent($agent, $this->workdir, null));
+        $this->assertArrayNotHasKey('hooks', $this->settingsBuilder()->forAgent(null, $this->workdir, null));
+    }
+
+    public function test_an_invalid_stored_rule_turns_the_shell_off(): void
+    {
+        $agent = Agent::factory()->create(['team_id' => $this->team->id, 'config' => [
+            'command_rules' => [['prefix' => 'ls', 'action' => 'maybe']],
+            ClaudeCodeSettingsBuilder::GRANTS_CONFIG_KEY => ['allow' => ['Bash(git:*)']],
+        ]]);
+
+        $this->assertShellDenied($this->settingsBuilder()->forAgent($agent, $this->workdir, null));
+    }
+
+    public function test_a_hook_that_cannot_be_built_turns_the_shell_off(): void
+    {
+        $agent = Agent::factory()->create(['team_id' => $this->team->id, 'config' => []]);
+        $hook = $this->createStub(ClaudeCodeCommandRuleHook::class);
+        $hook->method('preToolUseEntry')->willThrowException(new RuntimeException('no php'));
+
+        $builder = new ClaudeCodeSettingsBuilder(new ClaudeCodeMcpConfigBuilder, $hook);
+
+        $this->assertShellDenied($builder->forAgent($agent, $this->workdir, null));
+    }
+
+    /**
+     * @param  array<string, mixed>  $settings
+     */
+    private function assertShellDenied(array $settings): void
+    {
+        foreach ($settings['permissions']['allow'] as $rule) {
+            $this->assertStringStartsNotWith('Bash', $rule);
+        }
+        $this->assertContains('Bash', $settings['permissions']['deny']);
+        $this->assertContains('Monitor', $settings['permissions']['deny']);
     }
 
     public function test_cli_args_use_dont_ask_and_json_settings(): void

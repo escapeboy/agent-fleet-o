@@ -2,11 +2,15 @@
 
 namespace App\Domain\Approval\Actions;
 
+use App\Domain\Agent\DTOs\CommandRule;
+use App\Domain\Agent\Enums\CommandRuleAction;
 use App\Domain\Agent\Models\Agent;
+use App\Domain\Agent\Services\CommandRuleMatcher;
 use App\Domain\Approval\Enums\ActionProposalStatus;
 use App\Domain\Approval\Models\ActionProposal;
 use App\Infrastructure\AI\Gateways\ClaudeCodeSettingsBuilder;
 use App\Infrastructure\AI\Gateways\LocalAgentOutputParser;
+use App\Infrastructure\AI\Services\ClaudeCodeCommandRuleHook;
 
 /**
  * Turns the tool calls Claude Code denied in dontAsk mode into approval
@@ -33,9 +37,10 @@ class CreatePermissionDenialProposalsAction
 
     /**
      * @param  array<int, array{tool_name: string, tool_input: array<mixed>}>  $denials
+     * @param  list<string>  $refusedPrefixes  Ask rule prefixes the command rule hook refused
      * @return int number of proposals created
      */
-    public function execute(string $teamId, string $agentId, array $denials, ?string $experimentId = null): int
+    public function execute(string $teamId, string $agentId, array $denials, ?string $experimentId = null, array $refusedPrefixes = []): int
     {
         $agent = Agent::withoutGlobalScopes()
             ->where('team_id', $teamId)
@@ -50,11 +55,16 @@ class CreatePermissionDenialProposalsAction
         $grants = $config[ClaudeCodeSettingsBuilder::GRANTS_CONFIG_KEY]['allow'] ?? [];
         $granted = is_array($grants) ? $grants : [];
 
-        $rules = [];
+        $candidates = array_map(fn (string $prefix): array => ["Bash({$prefix}:*)", 'Bash'], $refusedPrefixes);
         foreach ($denials as $denial) {
-            $toolName = $denial['tool_name'];
-            $rule = $this->ruleForDenial($toolName, $denial['tool_input']);
-            if ($rule === null || isset($rules[$rule])) {
+            foreach ($this->rulesForAgentDenial($denial['tool_name'], $denial['tool_input'], $config) as $rule) {
+                $candidates[] = [$rule, $denial['tool_name']];
+            }
+        }
+
+        $rules = [];
+        foreach ($candidates as [$rule, $toolName]) {
+            if (isset($rules[$rule])) {
                 continue;
             }
             if ($shellOff && str_starts_with($rule, 'Bash')) {
@@ -107,6 +117,37 @@ class CreatePermissionDenialProposalsAction
         }
 
         return $created;
+    }
+
+    /**
+     * The rules to propose for one denied call. A shell command is first
+     * checked against the agent's command rules: a blocked or unverifiable one
+     * gives nothing, an Ask one gives the matching rule prefixes.
+     *
+     * @param  array<mixed>  $input
+     * @param  array<mixed>  $config  the agent's config
+     * @return list<string>
+     */
+    private function rulesForAgentDenial(string $toolName, array $input, array $config): array
+    {
+        $command = $input['command'] ?? null;
+        if (in_array($toolName, ['Bash', 'Monitor'], true) && is_string($command)) {
+            $result = (new CommandRuleMatcher)->explain(
+                $command,
+                CommandRule::listFromConfig($config),
+                app(ClaudeCodeCommandRuleHook::class)->grantPrefixes($config),
+            );
+            if ($result['action'] === CommandRuleAction::Block || $result['unverifiable']) {
+                return [];
+            }
+            if ($result['action'] === CommandRuleAction::Ask) {
+                return array_map(fn (string $prefix): string => "Bash({$prefix}:*)", $result['rules']);
+            }
+        }
+
+        $rule = $this->ruleForDenial($toolName, $input);
+
+        return $rule === null ? [] : [$rule];
     }
 
     /**

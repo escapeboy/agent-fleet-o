@@ -759,6 +759,40 @@ SH);
         $this->assertStringNotContainsString('npm test', json_encode($proposal->payload) ?: '');
     }
 
+    public function test_vps_run_receives_the_command_rule_hook_and_proposes_refused_ask_rules(): void
+    {
+        $sidecar = $this->shimDir.'/hook-probe.json';
+        $this->writeShim('#!'.PHP_BINARY."\n<?php\n\$sidecar = ".var_export($sidecar, true).";\n".<<<'PHP'
+$settings = json_decode($argv[array_search('--settings', $argv, true) + 1], true);
+$hook = $settings['hooks']['PreToolUse'][0]['hooks'][0]['command'];
+$process = proc_open(['sh', '-c', $hook], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+fwrite($pipes[0], json_encode(['tool_name' => 'Bash', 'tool_input' => ['command' => 'git push']]));
+fclose($pipes[0]);
+stream_get_contents($pipes[1]);
+stream_get_contents($pipes[2]);
+$code = proc_close($process);
+$home = getenv('HOME');
+file_put_contents($sidecar, json_encode(['code' => $code, 'home' => $home, 'log_in_home' => str_contains($hook, $home.'/')]));
+echo json_encode(['type' => 'result', 'result' => 'done']);
+PHP);
+
+        $user = User::factory()->create(['is_super_admin' => true]);
+        $team = $this->createTeam(true, $user);
+        $agent = $this->makeVpsAgent($team);
+
+        $this->assertSame('done', $this->runVpsAgent($user, $team, $agent->id));
+
+        $seen = json_decode((string) file_get_contents($sidecar), true);
+        $this->assertSame(2, $seen['code']);
+        $this->assertTrue($seen['log_in_home']);
+        $this->assertDirectoryDoesNotExist($seen['home']);
+
+        $proposal = ActionProposal::withoutGlobalScopes()
+            ->where('target_type', CreatePermissionDenialProposalsAction::TARGET_TYPE)
+            ->sole();
+        $this->assertSame('Bash(git push:*)', $proposal->payload['rule'] ?? null);
+    }
+
     public function test_denial_without_agent_id_creates_no_proposal_and_run_succeeds(): void
     {
         $sidecar = $this->shimDir.'/argv-probe.txt';
