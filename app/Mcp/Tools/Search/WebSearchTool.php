@@ -3,6 +3,7 @@
 namespace App\Mcp\Tools\Search;
 
 use App\Domain\Search\Contracts\WebSearchProviderInterface;
+use App\Domain\Search\Exceptions\WebSearchRequestFailedException;
 use App\Domain\Search\Exceptions\WebSearchUnavailableException;
 use App\Mcp\Attributes\AssistantTool;
 use App\Mcp\Concerns\HasStructuredErrors;
@@ -63,6 +64,8 @@ class WebSearchTool extends Tool
         try {
             $provider = app(WebSearchProviderInterface::class);
             $results = $provider->search($query, ['max_results' => $maxResults]);
+        } catch (WebSearchRequestFailedException $e) {
+            return $this->unavailableError($e->getMessage());
         } catch (WebSearchUnavailableException $e) {
             return $this->failedPreconditionError($e->getMessage());
         }
