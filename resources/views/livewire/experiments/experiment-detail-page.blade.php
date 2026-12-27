@@ -35,7 +35,7 @@
 
             @can('edit-content')
                 @if($reopenableApproval)
-                    <button type="button" wire:click="askAgainForApproval" wire:loading.attr="disabled"
+                    <button type="button" wire:click="askAgainForApproval" wire:loading.attr="disabled" wire:target="askAgainForApproval"
                         class="rounded-lg border border-blue-300 bg-blue-50 px-3 py-2 text-sm font-medium text-blue-700 hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-50">
                         Ask again
                     </button>
