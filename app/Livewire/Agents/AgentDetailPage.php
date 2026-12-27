@@ -32,6 +32,7 @@ use App\Domain\Bridge\Services\BridgeRouter;
 use App\Domain\Budget\Services\BudgetCapPermission;
 use App\Domain\Budget\Services\CostCalculator;
 use App\Domain\Budget\Services\MemberSpendLimit;
+use App\Domain\Credential\Services\SecretRedactor;
 use App\Domain\GitRepository\Models\GitRepository;
 use App\Domain\Knowledge\Models\KnowledgeBase;
 use App\Domain\Memory\Models\Memory;
@@ -237,6 +238,9 @@ class AgentDetailPage extends Component
 
     /** How long a run is polled, and how long its lock lives. */
     private const RUN_TASK_WAIT_SECONDS = 900;
+
+    /** Characters of a run's input, output or error shown on the Executions tab. */
+    private const RUN_DETAIL_LIMIT = 5000;
 
     public function mount(Agent $agent): void
     {
@@ -1124,6 +1128,50 @@ class AgentDetailPage extends Component
         return (string) json_encode($output, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
     }
 
+    /**
+     * Input, output and error of one listed run, ready for display.
+     *
+     * @return array<string, array{text: string, truncated: bool}>
+     */
+    private function executionDetail(AgentExecution $execution): array
+    {
+        // Decoded JSON is not always an array; one odd row must not break the page.
+        $input = $execution->getAttribute('input');
+        $output = $execution->getAttribute('output');
+
+        $texts = [
+            'input' => match (true) {
+                is_array($input) => $this->replayInputText($input)
+                    ?? ($input === [] ? '' : (string) json_encode($input, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT)),
+                $input === null || is_string($input) => (string) $input,
+                default => (string) json_encode($input),
+            },
+            'output' => match (true) {
+                $output === null || is_array($output) => $this->replayOutputText($output),
+                is_string($output) => $output,
+                default => (string) json_encode($output),
+            },
+            'error' => $this->redactedError((string) $execution->error_message),
+        ];
+
+        return array_map(fn (string $text): array => [
+            'text' => mb_substr($text, 0, self::RUN_DETAIL_LIMIT),
+            'truncated' => mb_strlen($text) > self::RUN_DETAIL_LIMIT,
+        ], $texts);
+    }
+
+    /** Redaction on save never covers error_message, so it is redacted here. */
+    private function redactedError(string $error): string
+    {
+        try {
+            return (string) app(SecretRedactor::class)->redact($error);
+        } catch (\Throwable $e) {
+            report($e);
+
+            return SecretRedactor::FAILED;
+        }
+    }
+
     public function saveHook(): void
     {
         $this->authorize('edit-content');
@@ -1460,6 +1508,9 @@ class AgentDetailPage extends Component
             'skills' => $skills,
             'tools' => $tools,
             'executions' => $executions,
+            'executionDetails' => $this->activeTab === 'executions'
+                ? $executions->mapWithKeys(fn (AgentExecution $execution): array => [$execution->id => $this->executionDetail($execution)])->all()
+                : [],
             'feedbackByExecution' => $feedbackByExecution,
             'providers' => $providers,
             'availableSkills' => $availableSkills,

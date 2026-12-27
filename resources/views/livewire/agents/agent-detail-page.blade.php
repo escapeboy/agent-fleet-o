@@ -1301,7 +1301,7 @@
 
         @elseif($activeTab === 'executions')
             <div class="overflow-hidden rounded-xl border border-gray-200 bg-white">
-                <div class="overflow-x-auto">
+                <div class="overflow-x-auto [container-type:inline-size]">
                 <table class="min-w-full divide-y divide-gray-200">
                     <thead class="bg-gray-50">
                         <tr>
@@ -1315,10 +1315,10 @@
                             <th class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Actions</th>
                         </tr>
                     </thead>
-                    <tbody class="divide-y divide-gray-200">
+                    <tbody class="divide-y divide-gray-200" x-data="{ openRun: null }">
                         @forelse($executions as $exec)
                             @php $existingFeedback = $feedbackByExecution[$exec->id] ?? null; @endphp
-                            <tr>
+                            <tr wire:key="run-{{ $exec->id }}">
                                 <td class="px-6 py-4"><x-status-badge :status="$exec->status" /></td>
                                 <td class="px-6 py-4 text-sm text-gray-500">
                                     @if($exec->tool_calls_count > 0)
@@ -1401,6 +1401,39 @@
                                         <span wire:loading.remove wire:target="replayExecution('{{ $exec->id }}')">Try with current settings</span>
                                         <span wire:loading wire:target="replayExecution('{{ $exec->id }}')">Running…</span>
                                     </button>
+                                    <button
+                                        type="button"
+                                        @click="openRun = openRun === '{{ $exec->id }}' ? null : '{{ $exec->id }}'"
+                                        :aria-expanded="openRun === '{{ $exec->id }}' ? 'true' : 'false'"
+                                        aria-controls="run-details-{{ $exec->id }}"
+                                        class="mt-1 whitespace-nowrap rounded-lg border border-gray-300 px-2.5 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50"
+                                    >
+                                        <span x-show="openRun !== '{{ $exec->id }}'">View details</span>
+                                        <span x-show="openRun === '{{ $exec->id }}'" x-cloak>Hide details</span>
+                                    </button>
+                                </td>
+                            </tr>
+                            <tr wire:key="run-details-{{ $exec->id }}" id="run-details-{{ $exec->id }}" x-show="openRun === '{{ $exec->id }}'" x-cloak>
+                                {{-- max-w-0 and overflow-wrap keep long text from widening the table. --}}
+                                <td colspan="8" class="max-w-0 bg-gray-50 px-6 py-4 [overflow-wrap:anywhere]">
+                                    {{-- Stays in view while the table is scrolled sideways on small screens. --}}
+                                    <dl class="sticky left-6 max-w-[calc(100cqw-3rem)] space-y-3">
+                                        @foreach(['error' => 'Error', 'input' => 'Input', 'output' => 'Output'] as $field => $label)
+                                            @if($field !== 'error' || $executionDetails[$exec->id]['error']['text'] !== '')
+                                                <div>
+                                                    <dt class="text-xs font-medium uppercase tracking-wider {{ $field === 'error' ? 'text-red-600' : 'text-gray-500' }}">{{ $label }}</dt>
+                                                    @if($executionDetails[$exec->id][$field]['text'] !== '')
+                                                        <dd tabindex="0" class="mt-1 max-h-64 overflow-y-auto whitespace-pre-wrap break-words text-sm {{ $field === 'error' ? 'rounded border border-red-200 bg-red-50 p-2 text-red-700' : 'text-gray-900' }}">{{ $executionDetails[$exec->id][$field]['text'] }}</dd>
+                                                    @else
+                                                        <dd class="mt-1 text-sm text-gray-400">No {{ $field }} recorded</dd>
+                                                    @endif
+                                                    @if($executionDetails[$exec->id][$field]['truncated'])
+                                                        <dd class="mt-1 text-xs text-gray-500">Showing the first 5,000 characters.</dd>
+                                                    @endif
+                                                </div>
+                                            @endif
+                                        @endforeach
+                                    </dl>
                                 </td>
                             </tr>
                         @empty
