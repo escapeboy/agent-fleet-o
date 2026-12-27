@@ -54,7 +54,8 @@ class SyncProjectStatusOnRunComplete
 
     /**
      * Undo the cancellation recorded on expiry. The spend is taken back out of
-     * the project total; completion or another expiry records it again.
+     * the project total; completion or another expiry records it again. A project
+     * restarted after the expiry already dropped that spend from its total.
      */
     private function handleRunReopened(ExperimentTransitioned $event): void
     {
@@ -67,9 +68,15 @@ class SyncProjectStatusOnRunComplete
         // getAttribute(): PHPStan reads column types from the migration, not the casts.
         if ($run->getAttribute('status') === ProjectRunStatus::Cancelled) {
             $project = $run->project;
-            $project->update([
-                'total_spend_credits' => max(0, (int) $project->getAttribute('total_spend_credits') - (int) $run->getAttribute('spend_credits')),
-            ]);
+            $projectStartedAt = $project->getAttribute('started_at');
+            $cancelledAt = $run->getAttribute('completed_at');
+            $restartedSince = $projectStartedAt !== null && $cancelledAt !== null && $projectStartedAt->gt($cancelledAt);
+
+            if (! $restartedSince) {
+                $project->update([
+                    'total_spend_credits' => max(0, (int) $project->getAttribute('total_spend_credits') - (int) $run->getAttribute('spend_credits')),
+                ]);
+            }
         }
 
         $run->update([

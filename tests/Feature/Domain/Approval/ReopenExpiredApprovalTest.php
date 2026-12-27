@@ -26,6 +26,7 @@ use App\Domain\Experiment\Pipeline\CreateOutboundProposals;
 use App\Domain\Experiment\Pipeline\ExecuteOutbound;
 use App\Domain\Outbound\Enums\OutboundProposalStatus;
 use App\Domain\Outbound\Models\OutboundProposal;
+use App\Domain\Project\Actions\RestartProjectAction;
 use App\Domain\Project\Enums\ProjectRunStatus;
 use App\Domain\Project\Models\Project;
 use App\Domain\Project\Models\ProjectRun;
@@ -321,6 +322,30 @@ class ReopenExpiredApprovalTest extends TestCase
 
         $this->assertSame(ProjectRunStatus::Completed, $run->refresh()->status);
         $this->assertSame(150, (int) $project->refresh()->total_spend_credits);
+    }
+
+    public function test_reopening_keeps_the_spend_of_a_project_restarted_after_the_expiry(): void
+    {
+        $experiment = $this->experiment(['budget_spent_credits' => 120]);
+        $project = Project::factory()->active()->create(['team_id' => $this->team->id, 'user_id' => $this->owner->id]);
+        $run = ProjectRun::factory()->create([
+            'project_id' => $project->id,
+            'experiment_id' => $experiment->id,
+            'status' => ProjectRunStatus::Running,
+        ]);
+        $old = $this->request($experiment);
+        $this->expire();
+        $this->assertSame(120, (int) $project->refresh()->total_spend_credits);
+
+        // A restart resets the total; a newer run has spent 100 since then.
+        $this->travel(1)->hours();
+        app(RestartProjectAction::class)->execute($project);
+        $project->refresh()->update(['total_spend_credits' => 100]);
+
+        $this->reopen($old);
+
+        $this->assertSame(ProjectRunStatus::Running, $run->refresh()->status);
+        $this->assertSame(100, (int) $project->refresh()->total_spend_credits);
     }
 
     public function test_expired_agent_session_stays_cancelled_and_approval_opens_a_new_one(): void
