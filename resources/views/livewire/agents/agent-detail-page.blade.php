@@ -1301,7 +1301,7 @@
 
         @elseif($activeTab === 'executions')
             <div class="overflow-hidden rounded-xl border border-gray-200 bg-white">
-                <div class="overflow-x-auto">
+                <div class="overflow-x-auto [container-type:inline-size]">
                 <table class="min-w-full divide-y divide-gray-200">
                     <thead class="bg-gray-50">
                         <tr>
@@ -1419,13 +1419,14 @@
                             <tr wire:key="run-details-{{ $exec->id }}" id="run-details-{{ $exec->id }}" x-show="openRun === '{{ $exec->id }}'" x-cloak>
                                 {{-- max-w-0 and overflow-wrap keep long text from widening the table. --}}
                                 <td colspan="8" class="max-w-0 bg-gray-50 px-6 py-4 [overflow-wrap:anywhere]">
-                                    <dl class="space-y-3">
+                                    {{-- Stays in view while the table is scrolled sideways on small screens. --}}
+                                    <dl class="sticky left-6 max-w-[calc(100cqw-3rem)] space-y-3">
                                         @foreach(['error' => 'Error', 'input' => 'Input', 'output' => 'Output'] as $field => $label)
                                             @if($field !== 'error' || $executionDetails[$exec->id]['error']['text'] !== '')
                                                 <div>
                                                     <dt class="text-xs font-medium uppercase tracking-wider {{ $field === 'error' ? 'text-red-600' : 'text-gray-500' }}">{{ $label }}</dt>
                                                     @if($executionDetails[$exec->id][$field]['text'] !== '')
-                                                        <dd class="mt-1 max-h-64 overflow-y-auto whitespace-pre-wrap break-words text-sm {{ $field === 'error' ? 'rounded border border-red-200 bg-red-50 p-2 text-red-700' : 'text-gray-900' }}">{{ $executionDetails[$exec->id][$field]['text'] }}</dd>
+                                                        <dd tabindex="0" class="mt-1 max-h-64 overflow-y-auto whitespace-pre-wrap break-words text-sm {{ $field === 'error' ? 'rounded border border-red-200 bg-red-50 p-2 text-red-700' : 'text-gray-900' }}">{{ $executionDetails[$exec->id][$field]['text'] }}</dd>
                                                     @else
                                                         <dd class="mt-1 text-sm text-gray-400">No {{ $field }} recorded</dd>
                                                     @endif
