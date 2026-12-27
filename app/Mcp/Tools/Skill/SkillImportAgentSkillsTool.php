@@ -55,6 +55,7 @@ class SkillImportAgentSkillsTool extends Tool
             'slug' => $skill->slug,
             'name' => $skill->name,
             'section_warnings' => SkillKitSpec::missingSections($validated['skill_md']),
+            'security_warnings' => $skill->importScanFindings(),
         ]));
     }
 }

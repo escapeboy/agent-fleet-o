@@ -6,6 +6,7 @@ use App\Domain\Skill\Enums\ExecutionType;
 use App\Domain\Skill\Enums\RiskLevel;
 use App\Domain\Skill\Enums\SkillType;
 use App\Domain\Skill\Models\Skill;
+use App\Domain\Skill\Services\SkillImportScanner;
 use InvalidArgumentException;
 use Symfony\Component\Yaml\Yaml;
 
@@ -19,7 +20,10 @@ use Symfony\Component\Yaml\Yaml;
  */
 class ImportSkillFromAgentSkillsAction
 {
-    public function __construct(private readonly CreateSkillAction $createSkill) {}
+    public function __construct(
+        private readonly CreateSkillAction $createSkill,
+        private readonly SkillImportScanner $scanner,
+    ) {}
 
     public function execute(string $teamId, string $skillMd, ?string $createdBy = null): Skill
     {
@@ -36,6 +40,14 @@ class ImportSkillFromAgentSkillsAction
         }
 
         $fleetq = $frontmatter['metadata']['fleetq'] ?? [];
+        $configuration = is_array($fleetq['configuration'] ?? null) ? $fleetq['configuration'] : [];
+
+        // Safety flags come only from this scan, never from the imported file.
+        $fields = ['name' => $name, 'description' => $description, 'body' => $body];
+        if (is_string($configuration['prompt_template'] ?? null)) {
+            $fields['configuration.prompt_template'] = $configuration['prompt_template'];
+        }
+        $findings = $this->scanner->scan($fields);
 
         return $this->createSkill->execute(
             teamId: $teamId,
@@ -46,7 +58,10 @@ class ImportSkillFromAgentSkillsAction
             riskLevel: RiskLevel::tryFrom((string) ($fleetq['risk_level'] ?? '')) ?? RiskLevel::Low,
             inputSchema: is_array($fleetq['input_schema'] ?? null) ? $fleetq['input_schema'] : [],
             outputSchema: is_array($fleetq['output_schema'] ?? null) ? $fleetq['output_schema'] : [],
-            configuration: is_array($fleetq['configuration'] ?? null) ? $fleetq['configuration'] : [],
+            configuration: $configuration,
+            safetyFlags: $findings !== []
+                ? ['import_scan' => ['findings' => $findings, 'scanned_at' => now()->toIso8601String()]]
+                : [],
             systemPrompt: $body !== '' ? $body : null,
             createdBy: $createdBy,
         );

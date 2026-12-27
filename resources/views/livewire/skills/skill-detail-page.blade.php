@@ -6,6 +6,10 @@
         </div>
     @endif
 
+    @if($skill->importScanFindings() !== [])
+        <x-skill-import-findings :findings="$skill->importScanFindings()" class="mb-4" />
+    @endif
+
     @if($editing)
         {{-- ====== EDIT MODE ====== --}}
         <div class="rounded-xl border border-primary-200 bg-white p-6">

@@ -6,6 +6,7 @@ use App\Domain\Skill\Actions\ImportSkillFromAgentSkillsAction;
 use App\Domain\Skill\Actions\ImportSkillFromGitHubAction;
 use Illuminate\Support\Facades\Gate;
 use InvalidArgumentException;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 class ImportSkillForm extends Component
@@ -14,9 +15,18 @@ class ImportSkillForm extends Component
 
     public string $githubSource = '';
 
+    /**
+     * Result of a multi-skill import that has warnings.
+     *
+     * @var array{imported?: int, failed?: array<string, string>, flagged?: list<array{id: string, name: string, findings: list<array<string, string>>}>}
+     */
+    #[Locked]
+    public array $importSummary = [];
+
     public function import(ImportSkillFromAgentSkillsAction $action)
     {
         Gate::authorize('edit-content');
+        $this->importSummary = [];
 
         $this->validate([
             'skillMd' => 'required|string',
@@ -40,6 +50,7 @@ class ImportSkillForm extends Component
     public function importFromGitHub(ImportSkillFromGitHubAction $action)
     {
         Gate::authorize('edit-content');
+        $this->importSummary = [];
 
         $this->validate([
             'githubSource' => 'required|string',
@@ -61,6 +72,20 @@ class ImportSkillForm extends Component
 
         if (count($imported) === 1 && $result['failed'] === []) {
             return $this->redirectRoute('skills.show', ['skill' => $imported[0]->id], navigate: true);
+        }
+
+        $flagged = [];
+        foreach ($imported as $skill) {
+            if ($skill->importScanFindings() !== []) {
+                $flagged[] = ['id' => $skill->id, 'name' => $skill->name, 'findings' => $skill->importScanFindings()];
+            }
+        }
+
+        // Stay here so the warnings are seen.
+        if ($flagged !== []) {
+            $this->importSummary = ['imported' => count($imported), 'failed' => $result['failed'], 'flagged' => $flagged];
+
+            return null;
         }
 
         session()->flash('status', sprintf(
