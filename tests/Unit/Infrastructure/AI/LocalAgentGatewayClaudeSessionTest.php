@@ -161,6 +161,25 @@ class LocalAgentGatewayClaudeSessionTest extends TestCase
         $this->assertSame('sess-new', $recorded['session_id']);
     }
 
+    public function test_rate_limit_watch_records_limit_without_persisting_or_resuming_a_session(): void
+    {
+        $context = app(ClaudeSessionContext::class);
+
+        $seen = $context->watchRateLimit(function () use ($context) {
+            $this->gateway->complete($this->request());
+            (new \ReflectionMethod($this->gateway, 'recordRateLimit'))->invoke($this->gateway, 'claude-code', null);
+
+            return [$context->rateLimited, $context->resultSessionId, $context->activeFor(self::AGENT_ID)];
+        });
+
+        $this->assertSame([true, null, false], $seen);
+        $args = $this->invocations();
+        $this->assertCount(1, $args);
+        $this->assertStringContainsString('--no-session-persistence', $args[0]);
+        $this->assertStringNotContainsString('--resume', $args[0]);
+        $this->assertFalse($context->rateLimited);
+    }
+
     public function test_hash_depends_on_prompt_workdir_and_model(): void
     {
         $base = ClaudeSessionContext::hash('p', '/w', 'm');
