@@ -22,6 +22,12 @@ class SyncProjectStatusOnRunComplete
 
     public function handle(ExperimentTransitioned $event): void
     {
+        if ($event->fromState === ExperimentStatus::Expired && $event->toState === ExperimentStatus::AwaitingApproval) {
+            $this->handleRunReopened($event);
+
+            return;
+        }
+
         if (! $event->toState->isTerminal() && ! $event->toState->isFailed()) {
             return;
         }
@@ -44,6 +50,41 @@ class SyncProjectStatusOnRunComplete
         } elseif ($event->toState === ExperimentStatus::Expired) {
             $this->handleRunCancelled($run, $project, $event);
         }
+    }
+
+    /**
+     * Undo the cancellation recorded on expiry. The spend is taken back out of
+     * the project total; completion or another expiry records it again. A project
+     * restarted after the expiry already dropped that spend from its total.
+     */
+    private function handleRunReopened(ExperimentTransitioned $event): void
+    {
+        $run = ProjectRun::where('experiment_id', $event->experiment->id)->first();
+
+        if (! $run) {
+            return;
+        }
+
+        // getAttribute(): PHPStan reads column types from the migration, not the casts.
+        if ($run->getAttribute('status') === ProjectRunStatus::Cancelled) {
+            $project = $run->project;
+            $projectStartedAt = $project->getAttribute('started_at');
+            $cancelledAt = $run->getAttribute('completed_at');
+            $restartedSince = $projectStartedAt !== null && $cancelledAt !== null && $projectStartedAt->gt($cancelledAt);
+
+            if (! $restartedSince) {
+                $project->update([
+                    'total_spend_credits' => max(0, (int) $project->getAttribute('total_spend_credits') - (int) $run->getAttribute('spend_credits')),
+                ]);
+            }
+        }
+
+        $run->update([
+            'status' => ProjectRunStatus::Running,
+            'completed_at' => null,
+            'error_message' => null,
+            'spend_credits' => 0,
+        ]);
     }
 
     private function handleRunCompleted(ProjectRun $run, $project): void

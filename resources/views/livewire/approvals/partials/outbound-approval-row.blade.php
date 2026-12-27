@@ -14,6 +14,14 @@
 @endphp
 <div class="rounded-xl border border-gray-200 bg-white">
     <div class="flex items-center gap-3 px-4 py-3">
+        @can('edit-content')
+            @if($isPending && ! $approval->isClarification() && ! $approval->isHumanTask())
+                <div class="shrink-0 [&>label]:relative [&>label]:-m-3 [&>label]:p-3">
+                    <x-form-checkbox wire:model.live="selectedApprovalIds" value="{{ $approval->id }}" wire:key="bulk-select-{{ $approval->id }}"
+                        aria-label="Select outbound action: {{ \Illuminate\Support\Str::limit((string) $contentPreview, 80) }}" />
+                </div>
+            @endif
+        @endcan
         <i class="fa-solid fa-paper-plane text-xs text-gray-400"></i>
 
         <span class="inline-flex shrink-0 items-center gap-1 rounded-full bg-{{ $statusColor }}-50 px-2 py-0.5 text-xs font-medium text-{{ $statusColor }}-700 ring-1 ring-inset ring-{{ $statusColor }}-600/20">
@@ -54,6 +62,18 @@
             </button>
         </div>
     @endif
+
+    @can('edit-content')
+        @if(in_array($approval->id, $reopenableIds, true))
+            <div class="flex gap-2 border-t border-gray-100 px-4 py-2">
+                <button wire:click="askAgain('{{ $approval->id }}')" wire:loading.attr="disabled"
+                    class="rounded-lg border border-blue-300 bg-blue-50 px-3 py-1.5 text-sm font-medium text-blue-700 hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-50">
+                    <i class="fa-solid fa-rotate-right mr-1"></i>
+                    Ask again
+                </button>
+            </div>
+        @endif
+    @endcan
 
     {{-- Inline reject confirmation for this outbound action --}}
     @if($rejectingId === $approval->id)

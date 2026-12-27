@@ -239,6 +239,19 @@ class ExperimentTransitionMapTest extends TestCase
         $this->assertNotContains(ExperimentStatus::Completed, $allowed);
     }
 
+    public function test_expired_can_only_return_to_awaiting_approval(): void
+    {
+        foreach (ExperimentStatus::cases() as $target) {
+            $this->assertSame(
+                $target === ExperimentStatus::AwaitingApproval,
+                ExperimentTransitionMap::canTransition(ExperimentStatus::Expired, $target),
+                "Unexpected result for expired to [{$target->value}].",
+            );
+        }
+
+        $this->assertEmpty(ExperimentTransitionMap::allowedTransitions(ExperimentStatus::Expired));
+    }
+
     public function test_terminal_states_have_no_allowed_transitions(): void
     {
         $terminalStates = [
