@@ -33,6 +33,8 @@ class RetryFromStepAction
             $this->resetByOrder($experiment, $fromStep);
         }
 
+        PlaybookStep::clearUsageLimitWaits($experiment->id);
+
         // Transition experiment back to Executing if it's in a failed state
         if ($experiment->status !== ExperimentStatus::Executing) {
             $this->transitionAction->execute(

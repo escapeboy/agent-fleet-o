@@ -58,7 +58,7 @@
     x-transition:leave="transition ease-in duration-200"
     x-transition:leave-start="opacity-100 translate-y-0"
     x-transition:leave-end="opacity-0 translate-y-4"
-    class="fixed bottom-4 right-4 z-50 w-80 rounded-xl border border-gray-700 bg-gray-900 p-4 shadow-2xl"
+    class="fixed bottom-20 right-4 lg:bottom-4 z-50 w-80 rounded-xl border border-gray-700 bg-gray-900 p-4 shadow-2xl"
     role="dialog"
     aria-label="Install FleetQ"
 >
