@@ -12,6 +12,7 @@ use App\Domain\Crew\Models\CrewTaskExecution;
 use App\Domain\Crew\Services\CrewOrchestrator;
 use App\Infrastructure\AI\Services\AgentToolAllowlistContext;
 use App\Infrastructure\AI\Services\ClaudeSessionContext;
+use App\Infrastructure\AI\Services\ClaudeUsageLimitWait;
 use App\Jobs\Middleware\CheckBudgetAvailable;
 use App\Jobs\Middleware\CheckKillSwitch;
 use App\Jobs\Middleware\TenantRateLimit;
@@ -35,15 +36,15 @@ class ExecuteCrewTaskJob implements ShouldQueue
     public int $backoff = 30;
 
     /** Seconds added to a usage limit's reset time before the task runs again. */
-    public const LIMIT_RESET_BUFFER_SECONDS = 60;
+    public const LIMIT_RESET_BUFFER_SECONDS = ClaudeUsageLimitWait::RESET_BUFFER_SECONDS;
 
     /** Wait used when the usage limit's reset time is unknown. */
-    public const DEFAULT_LIMIT_WAIT_SECONDS = 900;
+    public const DEFAULT_LIMIT_WAIT_SECONDS = ClaudeUsageLimitWait::DEFAULT_WAIT_SECONDS;
 
-    public const MAX_LIMIT_WAIT_SECONDS = 8 * 24 * 3600;
+    public const MAX_LIMIT_WAIT_SECONDS = ClaudeUsageLimitWait::MAX_WAIT_SECONDS;
 
     /** Usage limit waits per task before it fails as before. */
-    public const MAX_LIMIT_WAITS = 6;
+    public const MAX_LIMIT_WAITS = ClaudeUsageLimitWait::MAX_WAITS;
 
     public function __construct(
         public readonly string $crewExecutionId,
@@ -271,18 +272,12 @@ class ExecuteCrewTaskJob implements ShouldQueue
         ?CarbonImmutable $resetsAt,
         array $session,
     ): void {
-        $now = CarbonImmutable::now();
-        $delay = $resetsAt !== null
-            ? $resetsAt->getTimestamp() - $now->getTimestamp() + self::LIMIT_RESET_BUFFER_SECONDS
-            : self::DEFAULT_LIMIT_WAIT_SECONDS;
-        $delay = max(60, min(self::MAX_LIMIT_WAIT_SECONDS, $delay));
-
-        $runAt = $now->addSeconds($delay)->utc();
+        $delay = ClaudeUsageLimitWait::delaySeconds($resetsAt);
 
         $task->update(array_merge([
             'status' => CrewTaskStatus::Assigned,
             'started_at' => null,
-            'error_message' => 'Waiting for Claude Code usage limit reset until '.$runAt->format('H:i').' UTC ('.$runAt->format('Y-m-d').')',
+            'error_message' => ClaudeUsageLimitWait::message(CarbonImmutable::now()->addSeconds($delay)),
         ], $session));
 
         self::dispatch($this->crewExecutionId, $this->taskExecutionId, $this->teamId, $this->limitWaits + 1)

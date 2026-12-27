@@ -42,6 +42,7 @@ class CrewTaskExecution extends Model
         'claimed_at',
         'belief_state',
         'recovery_attempts',
+        'stalled_at',
         'claude_session_id',
         'claude_session_hash',
     ];
@@ -75,6 +76,7 @@ class CrewTaskExecution extends Model
             'started_at' => 'datetime',
             'completed_at' => 'datetime',
             'claimed_at' => 'datetime',
+            'stalled_at' => 'datetime',
         ];
     }
 

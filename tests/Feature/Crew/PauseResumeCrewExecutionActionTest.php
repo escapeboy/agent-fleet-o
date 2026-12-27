@@ -9,10 +9,13 @@ use App\Domain\Crew\Actions\PauseCrewExecutionAction;
 use App\Domain\Crew\Actions\ResumeCrewExecutionAction;
 use App\Domain\Crew\Enums\CrewExecutionStatus;
 use App\Domain\Crew\Enums\CrewProcessType;
+use App\Domain\Crew\Enums\CrewTaskStatus;
 use App\Domain\Crew\Exceptions\InvalidCrewExecutionStateException;
 use App\Domain\Crew\Jobs\ExecuteCrewJob;
+use App\Domain\Crew\Jobs\ValidateCrewTaskJob;
 use App\Domain\Crew\Models\Crew;
 use App\Domain\Crew\Models\CrewExecution;
+use App\Domain\Crew\Models\CrewTaskExecution;
 use App\Domain\Shared\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -104,6 +107,48 @@ class PauseResumeCrewExecutionActionTest extends TestCase
             ExecuteCrewJob::class,
             fn (ExecuteCrewJob $job) => $job->crewExecutionId === $execution->id && $job->resume === true,
         );
+    }
+
+    public function test_resume_requeues_the_quality_check_of_marked_tasks_once(): void
+    {
+        $execution = $this->makeExecution(CrewExecutionStatus::Paused);
+        $execution->forceFill(['stalled_at' => now(), 'recovery_attempts' => 2])->save();
+        $marked = $this->makeCompletedTask($execution, ['stalled_at' => now(), 'recovery_attempts' => 2]);
+        $unmarked = $this->makeCompletedTask($execution, []);
+
+        app(ResumeCrewExecutionAction::class)->execute($execution);
+
+        Bus::assertDispatchedTimes(ValidateCrewTaskJob::class, 1);
+        Bus::assertDispatched(
+            ValidateCrewTaskJob::class,
+            fn (ValidateCrewTaskJob $job) => $job->taskExecutionId === $marked->id,
+        );
+        Bus::assertDispatchedTimes(ExecuteCrewJob::class, 1);
+
+        $fresh = CrewExecution::withoutGlobalScopes()->findOrFail($execution->id);
+        $this->assertNull($fresh->getAttribute('stalled_at'));
+        $this->assertSame(0, $fresh->getAttribute('recovery_attempts'));
+        foreach ([$marked, $unmarked] as $task) {
+            $task = CrewTaskExecution::query()->findOrFail($task->id);
+            $this->assertNull($task->getAttribute('stalled_at'));
+            $this->assertSame(0, $task->recovery_attempts);
+        }
+    }
+
+    /** @param  array<string, mixed>  $attributes */
+    private function makeCompletedTask(CrewExecution $execution, array $attributes): CrewTaskExecution
+    {
+        $task = CrewTaskExecution::create([
+            'crew_execution_id' => $execution->id,
+            'title' => 'Task',
+            'description' => 'Do part of the work',
+            'status' => CrewTaskStatus::Completed,
+            'sort_order' => 0,
+            'completed_at' => now()->subMinute(),
+        ]);
+        $task->forceFill($attributes)->save();
+
+        return $task;
     }
 
     #[DataProvider('nonResumableStatuses')]

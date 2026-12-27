@@ -29,11 +29,19 @@ return [
     | notified. ExecuteCrewTaskJob can legitimately run for about 11 minutes
     | (timeout 300s × 2 tries + 30s backoff), so stuck_after_minutes must stay
     | above that.
+    |
+    | A coordinator or QA job that fails for good marks its run or task. The
+    | command then dispatches only the missing step again, with the same retry
+    | limit and pause. Continuing a run (e.g. synthesis) waits until none of its
+    | tasks changed for flow_quiet_minutes. Keep that above the Redis
+    | retry_after (1500s) plus the QA job timeout (120s), so another QA job of
+    | the run that was killed mid-synthesis has had its second attempt.
     */
     'recovery' => [
         'enabled' => (bool) env('CREW_RECOVERY_ENABLED', true),
         'stuck_after_minutes' => (int) env('CREW_RECOVERY_STUCK_AFTER_MINUTES', 15),
         'max_retry_attempts' => (int) env('CREW_RECOVERY_MAX_RETRY_ATTEMPTS', 2),
+        'flow_quiet_minutes' => (int) env('CREW_RECOVERY_FLOW_QUIET_MINUTES', 30),
     ],
 
 ];

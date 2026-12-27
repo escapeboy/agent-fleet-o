@@ -10,6 +10,7 @@ use App\Domain\Crew\Enums\CrewExecutionStatus;
 use App\Domain\Crew\Enums\CrewMemberRole;
 use App\Domain\Crew\Enums\CrewProcessType;
 use App\Domain\Crew\Enums\CrewTaskStatus;
+use App\Domain\Crew\Jobs\CoordinatorDecisionJob;
 use App\Domain\Crew\Jobs\ExecuteCrewJob;
 use App\Domain\Crew\Jobs\ExecuteCrewTaskJob;
 use App\Domain\Crew\Models\Crew;
@@ -407,6 +408,35 @@ class CrewPauseResumeTest extends TestCase
 
         // Synthesis ran (the mock throws, so the run is failed with the synthesis error).
         $this->assertSame('Synthesis failed: synthesis reached', $execution->fresh()?->error_message);
+    }
+
+    public function test_resume_unblocks_and_queues_once_a_task_left_blocked(): void
+    {
+        Bus::fake();
+
+        // The QA job died after validating the first task, before unblocking the second.
+        $execution = $this->makeExecution(CrewExecutionStatus::Executing, CrewProcessType::Parallel);
+        $first = $this->makeTask($execution, 1, CrewTaskStatus::Validated);
+        $second = $this->makeTask($execution, 2, CrewTaskStatus::Blocked, [$first->id]);
+
+        app(CrewOrchestrator::class)->resume($execution);
+
+        Bus::assertDispatchedTimes(ExecuteCrewTaskJob::class, 1);
+        Bus::assertBatchCount(0);
+        $this->assertSame(CrewTaskStatus::Assigned, $second->fresh()?->status);
+    }
+
+    public function test_dispatch_hierarchical_clears_the_stall_marker(): void
+    {
+        Bus::fake();
+
+        $execution = $this->makeExecution(CrewExecutionStatus::Executing, CrewProcessType::Hierarchical);
+        $execution->forceFill(['stalled_at' => now()])->save();
+
+        app(CrewOrchestrator::class)->dispatchHierarchical($execution, new CrewExecutionScope($execution));
+
+        Bus::assertDispatched(CoordinatorDecisionJob::class);
+        $this->assertNull($execution->fresh()?->getAttribute('stalled_at'));
     }
 
     private function makeExecution(CrewExecutionStatus $status, CrewProcessType $processType): CrewExecution

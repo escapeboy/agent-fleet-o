@@ -11,6 +11,7 @@ use App\Domain\Workflow\Actions\DispatchSubWorkflowAction;
 use App\Domain\Workflow\Actions\HandleTimeGateAction;
 use App\Domain\Workflow\Jobs\ExecuteWorkflowNodeJob;
 use App\Domain\Workflow\Models\WorkflowNode;
+use Illuminate\Bus\Batch;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Log;
 
@@ -73,6 +74,9 @@ class WorkflowNodeDispatcher
                 $jobs[] = new ExecuteCrewWorkflowNodeJob($step->id, $experiment->id, $experiment->team_id);
             } elseif (ExecuteWorkflowNodeJob::handles($nodeType)) {
                 $jobs[] = new ExecuteWorkflowNodeJob($step->id, $experiment->id, $experiment->team_id);
+            } elseif ($step->isWaitingForUsageLimit()) {
+                // A delayed job is waiting for the reset; its batch continues the run.
+                continue;
             } else {
                 $jobs[] = new ExecutePlaybookStepJob($step->id, $experiment->id, $experiment->team_id);
             }
@@ -96,8 +100,12 @@ class WorkflowNodeDispatcher
             ->name("workflow:{$experimentId}:batch:".implode('-', array_slice($dispatchedNodeIds, 0, 3)))
             ->onQueue('experiments')
             ->allowFailures()
-            ->then(function () use ($experimentId, $dispatchedNodeIds) {
-                WorkflowGraphExecutor::continueAfterBatchStatic($experimentId, $dispatchedNodeIds);
+            ->then(function (Batch $batch) use ($experimentId, $dispatchedNodeIds) {
+                if ($batch->cancelled()) {
+                    return;
+                }
+
+                WorkflowGraphExecutor::continueAfterBatchStatic($experimentId, $dispatchedNodeIds, $batch->id);
             })
             ->catch(function () use ($experimentId) {
                 WorkflowGraphExecutor::handleBatchFailureStatic($experimentId);

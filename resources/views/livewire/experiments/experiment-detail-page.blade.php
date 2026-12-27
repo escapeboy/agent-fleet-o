@@ -33,6 +33,15 @@
         <div class="flex flex-wrap items-center gap-2">
             <x-ask-ai context="experiment-detail" :context-id="$experiment->id" />
 
+            @can('edit-content')
+                @if($reopenableApproval)
+                    <button type="button" wire:click="askAgainForApproval" wire:loading.attr="disabled" wire:target="askAgainForApproval"
+                        class="rounded-lg border border-blue-300 bg-blue-50 px-3 py-2 text-sm font-medium text-blue-700 hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-50">
+                        Ask again
+                    </button>
+                @endif
+            @endcan
+
             @if($experiment->status === \App\Domain\Experiment\Enums\ExperimentStatus::Draft)
                 <form class="inline" onsubmit="return false" toolname="start_experiment" tooldescription="Start this experiment — transition from draft to scoring">
                 <button type="button" wire:click="startExperiment" wire:confirm="Start this run? It will begin the scoring stage."

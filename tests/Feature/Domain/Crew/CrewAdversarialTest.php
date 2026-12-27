@@ -8,12 +8,15 @@ use App\Domain\Crew\Actions\SendAgentMessageAction;
 use App\Domain\Crew\Enums\CrewExecutionStatus;
 use App\Domain\Crew\Enums\CrewProcessType;
 use App\Domain\Crew\Enums\CrewTaskStatus;
+use App\Domain\Crew\Jobs\ExecuteCrewTaskJob;
 use App\Domain\Crew\Models\Crew;
 use App\Domain\Crew\Models\CrewExecution;
 use App\Domain\Crew\Models\CrewTaskExecution;
+use App\Domain\Crew\Services\CrewOrchestrator;
 use App\Domain\Shared\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Bus;
 use Tests\TestCase;
 
 class CrewAdversarialTest extends TestCase
@@ -167,7 +170,7 @@ class CrewAdversarialTest extends TestCase
         $round2Tasks = $action->execute($this->execution, 2, [$taskA, $taskB]);
 
         foreach ($round2Tasks as $task) {
-            $this->assertEquals(2, $task->input_context['debate_round']);
+            $this->assertEquals(2, $task->getAttribute('input_context')['debate_round']);
         }
     }
 
@@ -202,6 +205,29 @@ class CrewAdversarialTest extends TestCase
         foreach ($round2Tasks as $task) {
             $this->assertEquals(CrewTaskStatus::Pending, $task->status);
         }
+    }
+
+    public function test_next_round_tasks_are_assigned_and_not_queued_twice_by_a_resume(): void
+    {
+        Bus::fake();
+        $this->createRound1Task($this->workerA, 0);
+        $last = $this->createRound1Task($this->workerB, 1);
+
+        app(CrewOrchestrator::class)->onTaskValidated($this->execution, $last);
+
+        Bus::assertDispatchedTimes(ExecuteCrewTaskJob::class, 2);
+        $round2 = CrewTaskExecution::where('crew_execution_id', $this->execution->id)
+            ->where('title', 'like', 'Round 2%')
+            ->get();
+        $this->assertCount(2, $round2);
+        foreach ($round2 as $task) {
+            $this->assertSame(CrewTaskStatus::Assigned, $task->status);
+        }
+
+        app(CrewOrchestrator::class)->resume($this->execution->fresh() ?? $this->execution);
+
+        Bus::assertDispatchedTimes(ExecuteCrewTaskJob::class, 2);
+        Bus::assertBatchCount(0);
     }
 
     public function test_build_adversarial_round_tasks_has_prefixed_titles(): void

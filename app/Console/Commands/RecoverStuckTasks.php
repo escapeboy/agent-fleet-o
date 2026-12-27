@@ -4,7 +4,10 @@ namespace App\Console\Commands;
 
 use App\Domain\Crew\Enums\CrewExecutionStatus;
 use App\Domain\Crew\Enums\CrewTaskStatus;
+use App\Domain\Crew\Jobs\CoordinatorDecisionJob;
+use App\Domain\Crew\Jobs\ExecuteCrewJob;
 use App\Domain\Crew\Jobs\ExecuteCrewTaskJob;
+use App\Domain\Crew\Jobs\ValidateCrewTaskJob;
 use App\Domain\Crew\Models\Crew;
 use App\Domain\Crew\Models\CrewExecution;
 use App\Domain\Crew\Models\CrewTaskExecution;
@@ -68,7 +71,7 @@ class RecoverStuckTasks extends Command
         $experiments = $this->recoverStuckExperiments();
         $patterns = $this->detectStuckPatterns();
         $runs = $this->syncStaleProjectRuns();
-        $crewTasks = $this->recoverStuckCrewExecutions();
+        $crewTasks = $this->recoverStuckCrewExecutions() + $this->recoverStalledCrewFlows();
 
         $this->info("Recovered {$recovered} stuck task(s), resolved {$resolved} stuck stage(s), {$steps} stuck step(s), {$experiments} stuck experiment(s), {$patterns} stuck pattern(s), {$runs} stale project run(s), {$crewTasks} stuck crew task(s).");
 
@@ -183,9 +186,259 @@ class RecoverStuckTasks extends Command
         return $recovered;
     }
 
-    private function notifyStuckCrewExecution(CrewExecution $execution, CrewTaskExecution $task, int $attempts, string $stuckDuration): void
+    /**
+     * Recover runs whose coordinator or QA job failed for good (marked with
+     * stalled_at by the job's failed() method). Dispatches only the missing step,
+     * up to a limit, then pauses the run and notifies. Never decomposes the goal.
+     */
+    private function recoverStalledCrewFlows(): int
     {
-        $notification = new StuckCrewExecutionNotification($execution, $task, $attempts, $stuckDuration);
+        if (! config('crew.recovery.enabled', true)) {
+            return 0;
+        }
+
+        $executing = fn ($q) => $q->withoutGlobalScopes()->where('status', CrewExecutionStatus::Executing);
+        $awaitingQa = [CrewTaskStatus::Completed, CrewTaskStatus::NeedsRevision];
+        $recovered = 0;
+
+        // 1. The quality check of a finished task.
+        $qaTasks = CrewTaskExecution::query()
+            ->whereNotNull('stalled_at')
+            ->whereIn('status', $awaitingQa)
+            ->whereHas('crewExecution', $executing)
+            ->get();
+
+        foreach ($qaTasks as $qaTask) {
+            $recovered += $this->recoverStalledQualityCheck($qaTask, $awaitingQa);
+        }
+
+        // 2. The coordinator decision.
+        $runIds = CrewExecution::withoutGlobalScopes()
+            ->where('status', CrewExecutionStatus::Executing)
+            ->whereNotNull('stalled_at')
+            ->pluck('id');
+
+        foreach ($runIds as $runId) {
+            $recovered += $this->recoverStalledCoordinator((string) $runId);
+        }
+
+        // 3. The continuation or synthesis that follows a quality check.
+        $runIds = CrewTaskExecution::query()
+            ->whereNotNull('stalled_at')
+            ->whereNotIn('status', [...$awaitingQa, CrewTaskStatus::Assigned, CrewTaskStatus::Running])
+            ->whereHas('crewExecution', $executing)
+            ->distinct()
+            ->pluck('crew_execution_id');
+
+        foreach ($runIds as $runId) {
+            $recovered += $this->recoverStalledContinuation((string) $runId, $awaitingQa);
+        }
+
+        return $recovered;
+    }
+
+    /**
+     * @param  list<CrewTaskStatus>  $awaitingQa
+     */
+    private function recoverStalledQualityCheck(CrewTaskExecution $candidate, array $awaitingQa): int
+    {
+        $outcome = DB::transaction(function () use ($candidate, $awaitingQa) {
+            $execution = $this->lockExecutingRun((string) $candidate->getAttribute('crew_execution_id'));
+            $task = CrewTaskExecution::query()->lockForUpdate()->find($candidate->id);
+            $stalledAt = $task?->getAttribute('stalled_at');
+
+            if (! $execution || ! $task || ! $stalledAt instanceof CarbonInterface
+                || ! in_array($task->getAttribute('status'), $awaitingQa, true)) {
+                return null;
+            }
+
+            // Completed again after the failure: the marker belongs to an older attempt.
+            $completedAt = $task->getAttribute('completed_at');
+            if ($completedAt instanceof CarbonInterface && $completedAt->gt($stalledAt)) {
+                $task->update(['stalled_at' => null]);
+
+                return null;
+            }
+
+            $attempts = (int) $task->recovery_attempts;
+            if ($attempts >= (int) config('crew.recovery.max_retry_attempts', 2)) {
+                return $this->pauseStalledRun($execution, $task, $attempts, $stalledAt);
+            }
+
+            $task->update(['stalled_at' => null, 'recovery_attempts' => $attempts + 1]);
+
+            return ['paused' => false, 'execution' => $execution, 'task' => $task, 'attempts' => $attempts + 1, 'stalledAt' => $stalledAt];
+        });
+
+        return $this->finishStallRecovery($outcome, 'quality check', fn (CrewExecution $execution) => ValidateCrewTaskJob::dispatch(
+            $execution->id,
+            $candidate->id,
+            $execution->team_id,
+        ));
+    }
+
+    private function recoverStalledCoordinator(string $runId): int
+    {
+        $outcome = DB::transaction(function () use ($runId) {
+            $execution = $this->lockExecutingRun($runId);
+            $stalledAt = $execution?->getAttribute('stalled_at');
+
+            if (! $execution || ! $stalledAt instanceof CarbonInterface) {
+                return null;
+            }
+
+            // A task in flight continues the run through its own callback.
+            if ($this->hasTaskInFlight($execution)) {
+                $execution->update(['stalled_at' => null]);
+
+                return null;
+            }
+
+            $attempts = (int) $execution->getAttribute('recovery_attempts');
+            if ($attempts >= (int) config('crew.recovery.max_retry_attempts', 2)) {
+                return $this->pauseStalledRun($execution, null, $attempts, $stalledAt);
+            }
+
+            $execution->update(['stalled_at' => null, 'recovery_attempts' => $attempts + 1]);
+            // The coordinator decides how the run continues, so it covers marked tasks too.
+            $execution->taskExecutions()->whereNotNull('stalled_at')->update(['stalled_at' => null]);
+
+            return ['paused' => false, 'execution' => $execution, 'task' => null, 'attempts' => $attempts + 1, 'stalledAt' => $stalledAt];
+        });
+
+        return $this->finishStallRecovery($outcome, 'coordinator decision', fn (CrewExecution $execution) => CoordinatorDecisionJob::dispatch(
+            crewExecutionId: $execution->id,
+            teamId: $execution->team_id,
+        ));
+    }
+
+    /**
+     * @param  list<CrewTaskStatus>  $awaitingQa
+     */
+    private function recoverStalledContinuation(string $runId, array $awaitingQa): int
+    {
+        $outcome = DB::transaction(function () use ($runId, $awaitingQa) {
+            $execution = $this->lockExecutingRun($runId);
+            if (! $execution) {
+                return null;
+            }
+
+            $marked = CrewTaskExecution::query()
+                ->where('crew_execution_id', $execution->id)
+                ->whereNotNull('stalled_at')
+                ->whereNotIn('status', [...$awaitingQa, CrewTaskStatus::Assigned, CrewTaskStatus::Running])
+                ->lockForUpdate()
+                ->get();
+            $task = $marked->first();
+            $stalledAt = $task?->getAttribute('stalled_at');
+
+            if (! $task || ! $stalledAt instanceof CarbonInterface) {
+                return null;
+            }
+
+            // Keep the markers while other work of the run may still continue it.
+            $quietSince = now()->subMinutes((int) config('crew.recovery.flow_quiet_minutes', 30));
+            if ($this->hasTaskInFlight($execution)
+                || $execution->taskExecutions()->where('updated_at', '>', $quietSince)->exists()) {
+                return null;
+            }
+
+            $attempts = (int) $execution->getAttribute('recovery_attempts');
+            if ($attempts >= (int) config('crew.recovery.max_retry_attempts', 2)) {
+                return $this->pauseStalledRun($execution, $task, $attempts, $stalledAt);
+            }
+
+            CrewTaskExecution::query()->whereKey($marked->modelKeys())->update(['stalled_at' => null]);
+            $execution->update(['recovery_attempts' => $attempts + 1]);
+
+            return ['paused' => false, 'execution' => $execution, 'task' => $task, 'attempts' => $attempts + 1, 'stalledAt' => $stalledAt];
+        });
+
+        // resume() continues the existing tasks, so the goal is never planned again.
+        return $this->finishStallRecovery($outcome, 'continuing the run', fn (CrewExecution $execution) => ExecuteCrewJob::dispatch(
+            $execution->id,
+            $execution->team_id,
+            resume: true,
+        ));
+    }
+
+    private function lockExecutingRun(string $runId): ?CrewExecution
+    {
+        $execution = CrewExecution::withoutGlobalScopes()->lockForUpdate()->find($runId);
+
+        return $execution?->getAttribute('status') === CrewExecutionStatus::Executing ? $execution : null;
+    }
+
+    private function hasTaskInFlight(CrewExecution $execution): bool
+    {
+        return $execution->taskExecutions()
+            ->whereIn('status', [
+                CrewTaskStatus::Assigned,
+                CrewTaskStatus::Running,
+                CrewTaskStatus::Completed,
+                CrewTaskStatus::NeedsRevision,
+            ])
+            ->exists();
+    }
+
+    /**
+     * Retry limit reached. Task markers stay so that a manual resume can use them.
+     *
+     * @return array{paused: bool, execution: CrewExecution, task: ?CrewTaskExecution, attempts: int, stalledAt: CarbonInterface}
+     */
+    private function pauseStalledRun(CrewExecution $execution, ?CrewTaskExecution $task, int $attempts, CarbonInterface $stalledAt): array
+    {
+        $execution->update(['status' => CrewExecutionStatus::Paused, 'stalled_at' => null]);
+
+        return ['paused' => true, 'execution' => $execution, 'task' => $task, 'attempts' => $attempts, 'stalledAt' => $stalledAt];
+    }
+
+    /**
+     * Runs after the commit: dispatch the missing step, or report the paused run.
+     *
+     * @param  array{paused: bool, execution: CrewExecution, task: ?CrewTaskExecution, attempts: int, stalledAt: CarbonInterface}|null  $outcome
+     * @param  \Closure(CrewExecution): mixed  $dispatch
+     */
+    private function finishStallRecovery(?array $outcome, string $step, \Closure $dispatch): int
+    {
+        if ($outcome === null) {
+            return 0;
+        }
+
+        $execution = $outcome['execution'];
+        $context = [
+            'crew_execution_id' => $execution->id,
+            'task_id' => $outcome['task']?->id,
+            'stalled_step' => $step,
+            'recovery_attempts' => $outcome['attempts'],
+        ];
+
+        if (! $outcome['paused']) {
+            $dispatch($execution);
+            Log::warning('RecoverStuckTasks: Re-dispatched stalled crew step', $context);
+
+            return 1;
+        }
+
+        Log::warning('RecoverStuckTasks: Paused crew execution with stalled step', $context);
+
+        try {
+            $duration = $outcome['stalledAt']->diffForHumans(now(), CarbonInterface::DIFF_ABSOLUTE);
+            $this->notifyStuckCrewExecution($execution, $outcome['task'], $outcome['attempts'], $duration, $step);
+        } catch (\Throwable $e) {
+            Log::error('RecoverStuckTasks: Failed to notify about stuck crew execution', [
+                'crew_execution_id' => $execution->id,
+                'error' => $e->getMessage(),
+                'exception' => $e,
+            ]);
+        }
+
+        return 1;
+    }
+
+    private function notifyStuckCrewExecution(CrewExecution $execution, ?CrewTaskExecution $task, int $attempts, string $stuckDuration, ?string $stalledStep = null): void
+    {
+        $notification = new StuckCrewExecutionNotification($execution, $task, $attempts, $stuckDuration, $stalledStep);
 
         $creatorId = Crew::withoutGlobalScopes()->whereKey($execution->crew_id)->value('user_id');
 
@@ -487,6 +740,10 @@ class RecoverStuckTasks extends Command
             $stuckExperiments = $query->get();
 
             foreach ($stuckExperiments as $experiment) {
+                if ($state === ExperimentStatus::Executing && $this->isWaitingForUsageLimit($experiment)) {
+                    continue;
+                }
+
                 $recovered += $this->handleStuckExperiment(
                     $experiment,
                     $state,
@@ -531,6 +788,15 @@ class RecoverStuckTasks extends Command
         }
 
         return $recovered;
+    }
+
+    private function isWaitingForUsageLimit(Experiment $experiment): bool
+    {
+        return PlaybookStep::where('experiment_id', $experiment->id)
+            ->where('status', 'pending')
+            ->whereNotNull('resume_at')
+            ->get()
+            ->contains(fn (PlaybookStep $step) => $step->isWaitingForUsageLimit());
     }
 
     private function handleStuckExperiment(

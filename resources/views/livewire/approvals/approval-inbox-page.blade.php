@@ -57,6 +57,8 @@
         </nav>
     </div>
 
+    @include('livewire.approvals.partials.bulk-decision-bar')
+
     @if($activeView === 'actions')
         @include('livewire.approvals.partials.action-proposals-list', ['unifiedActions' => $unifiedActions])
     @else
@@ -66,6 +68,14 @@
         @forelse($approvals as $approval)
             <div class="rounded-xl border border-gray-200 bg-white p-6">
                 <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between">
+                    @can('edit-content')
+                        @if($approval->status === \App\Domain\Approval\Enums\ApprovalStatus::Pending && ! $approval->isClarification() && ! $approval->isHumanTask())
+                            <div class="mb-2 shrink-0 sm:mb-0 sm:mr-4 sm:mt-1 [&>label]:relative [&>label]:-m-3 [&>label]:p-3">
+                                <x-form-checkbox wire:model.live="selectedApprovalIds" value="{{ $approval->id }}" wire:key="bulk-select-{{ $approval->id }}"
+                                    aria-label="Select approval: {{ $approval->experiment?->title }}" />
+                            </div>
+                        @endif
+                    @endcan
                     <div class="min-w-0 flex-1">
                         <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
                             <a href="{{ route('experiments.show', $approval->experiment) }}"
@@ -328,6 +338,17 @@
                             </button>
                         </div>
                     @endif
+
+                    @can('edit-content')
+                        @if(in_array($approval->id, $reopenableIds, true))
+                            <div class="mt-3 flex shrink-0 sm:ml-4 sm:mt-0">
+                                <button wire:click="askAgain('{{ $approval->id }}')" wire:loading.attr="disabled"
+                                    class="self-start rounded-lg border border-blue-300 px-3 py-1.5 text-sm font-medium text-blue-700 hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50">
+                                    Ask again
+                                </button>
+                            </div>
+                        @endif
+                    @endcan
                 </div>
 
                 {{-- Inline reject confirmation for this card --}}
