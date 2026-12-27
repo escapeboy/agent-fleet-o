@@ -3,6 +3,7 @@
 namespace App\Livewire\Experiments;
 
 use App\Domain\Agent\Models\AiRun;
+use App\Domain\Approval\Actions\ReopenExpiredApprovalAction;
 use App\Domain\Experiment\Actions\KillExperimentAction;
 use App\Domain\Experiment\Actions\PauseExperimentAction;
 use App\Domain\Experiment\Actions\ResumeExperimentAction;
@@ -223,6 +224,27 @@ class ExperimentDetailPage extends Component
         }
     }
 
+    public function askAgainForApproval(): void
+    {
+        Gate::authorize('edit-content');
+        abort_unless($this->experiment->team_id === auth()->user()->current_team_id, 404);
+
+        $action = app(ReopenExpiredApprovalAction::class);
+        $approval = $action->reopenableFor($this->experiment);
+
+        try {
+            if (! $approval) {
+                throw new \InvalidArgumentException('This run has no approval that can be asked again.');
+            }
+
+            $action->execute($approval, auth()->id());
+        } catch (\InvalidArgumentException $e) {
+            session()->flash('error', $e->getMessage());
+        }
+
+        $this->experiment = $this->experiment->fresh();
+    }
+
     public function resumeFromCheckpoint(): void
     {
         Gate::authorize('edit-content');
@@ -408,6 +430,9 @@ class ExperimentDetailPage extends Component
             'uncertaintySignals' => $uncertaintySignals,
             'uncertaintyCount' => $uncertaintyCount,
             'resultPrUrls' => $this->resultPrUrls(),
+            'reopenableApproval' => $this->experiment->status === ExperimentStatus::Expired
+                ? app(ReopenExpiredApprovalAction::class)->reopenableFor($this->experiment)
+                : null,
         ])->layout('layouts.app', ['header' => $this->experiment->title]);
     }
 

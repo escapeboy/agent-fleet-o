@@ -11,6 +11,7 @@ use App\Domain\Experiment\Models\Experiment;
 use App\Domain\Outbound\Models\OutboundProposal;
 use App\Domain\Shared\Models\Team;
 use App\Models\GlobalSetting;
+use Illuminate\Support\Facades\DB;
 
 class CreateApprovalRequestAction
 {
@@ -49,16 +50,19 @@ class CreateApprovalRequestAction
             'expires_at' => now()->addHours($defaultTimeout),
         ]);
 
+        // Jobs and messages wait for the surrounding transaction, if any, so they
+        // never see a missing row or announce a rolled-back one.
+
         // Opt-in per team: enrich the approval card with an LLM risk summary
         // off the request path. Failure inside the job never blocks approval.
         if (($team?->settings['approval_ai_summary'] ?? false) === true) {
-            SummarizeApprovalJob::dispatch($approval->id);
+            DB::afterCommit(fn () => SummarizeApprovalJob::dispatch($approval->id));
         }
 
         // Opt-in per team: post the approval to the team's own Slack/Telegram
         // channel with signed Approve/Reject links. Never blocks approval.
         if (($team?->settings['approval_chat_links'] ?? false) === true) {
-            SendApprovalChatLinksJob::dispatch($approval->id);
+            DB::afterCommit(fn () => SendApprovalChatLinksJob::dispatch($approval->id));
         }
 
         // Tell the team's approvers a new approval is waiting. Never blocks approval.
@@ -68,7 +72,7 @@ class CreateApprovalRequestAction
             || ! empty($context['auto_approved']);
 
         if (! $autoApproved) {
-            app(NotifyApproversOfPendingApprovalAction::class)->forApprovalRequest($approval);
+            DB::afterCommit(fn () => app(NotifyApproversOfPendingApprovalAction::class)->forApprovalRequest($approval));
         }
 
         return $approval;

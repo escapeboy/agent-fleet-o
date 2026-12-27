@@ -6,6 +6,7 @@ use App\Domain\Approval\Actions\ApproveAction;
 use App\Domain\Approval\Actions\ApproveActionProposalAction;
 use App\Domain\Approval\Actions\RejectAction;
 use App\Domain\Approval\Actions\RejectActionProposalAction;
+use App\Domain\Approval\Actions\ReopenExpiredApprovalAction;
 use App\Domain\Approval\Enums\ActionProposalStatus;
 use App\Domain\Approval\Enums\ApprovalStatus;
 use App\Domain\Approval\Models\ActionProposal;
@@ -343,6 +344,26 @@ class ApprovalInboxPage extends Component
         session()->flash('message', 'Approved successfully.');
     }
 
+    public function askAgain(string $approvalId): void
+    {
+        Gate::authorize('edit-content');
+
+        // The explicit team filter matters: TeamScope also admits rows without a team.
+        $approval = ApprovalRequest::query()
+            ->where('team_id', auth()->user()->current_team_id)
+            ->findOrFail($approvalId);
+
+        try {
+            $new = app(ReopenExpiredApprovalAction::class)->execute($approval, auth()->id());
+        } catch (InvalidArgumentException $e) {
+            session()->flash('error', $e->getMessage());
+
+            return;
+        }
+
+        session()->flash('message', 'Asked again. The new request expires '.$new->effectiveDeadline()?->diffForHumans().'.');
+    }
+
     public function startEditChatbotResponse(string $approvalId): void
     {
         $approval = ApprovalRequest::findOrFail($approvalId);
@@ -597,7 +618,13 @@ class ApprovalInboxPage extends Component
                 ->count();
         }
 
+        // Only the active view renders, so only its rows are checked.
+        $shownApprovals = $this->activeView === 'actions'
+            ? $unifiedActions->getCollection()->where('_source', 'outbound_approval')->pluck('item')
+            : $approvals->getCollection();
+
         return view('livewire.approvals.approval-inbox-page', [
+            'reopenableIds' => app(ReopenExpiredApprovalAction::class)->reopenableIds($shownApprovals),
             'selectedCount' => $selected['total'],
             'passkeySkipCount' => $passkeySkipCount,
             'approvals' => $approvals,

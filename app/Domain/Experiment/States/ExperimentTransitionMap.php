@@ -30,6 +30,15 @@ class ExperimentTransitionMap
     ];
 
     /**
+     * Transitions that only a dedicated action may perform. canTransition()
+     * accepts them, allowedTransitions() does not offer them, so Expired stays
+     * terminal. TransitionPrerequisiteValidator enforces who may use them.
+     */
+    private const RESTRICTED_TRANSITIONS = [
+        'expired' => ['awaiting_approval'],
+    ];
+
+    /**
      * States that can be paused (all non-terminal, non-paused).
      */
     private const PAUSABLE_STATES = [
@@ -66,7 +75,10 @@ class ExperimentTransitionMap
         }
 
         // Forward transitions
-        $allowed = self::FORWARD_TRANSITIONS[$from->value] ?? [];
+        $allowed = array_merge(
+            self::FORWARD_TRANSITIONS[$from->value] ?? [],
+            self::RESTRICTED_TRANSITIONS[$from->value] ?? [],
+        );
 
         return in_array($to->value, $allowed);
     }
