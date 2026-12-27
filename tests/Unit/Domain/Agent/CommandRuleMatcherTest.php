@@ -185,6 +185,21 @@ class CommandRuleMatcherTest extends TestCase
             'command wrapper' => ['command npm publish'],
             'exec wrapper' => ['exec npm publish'],
             'builtin wrapper' => ['builtin command -p npm publish'],
+            'env by path' => ['/usr/bin/env npm publish'],
+            'nohup by path' => ['/usr/bin/nohup npm publish'],
+            'env by path with flags' => ['/usr/bin/env -i npm publish'],
+            'quoted env assignment' => ['env "A=b" npm publish'],
+            'env by path with quoted assignment' => ["/usr/bin/env 'A=b' npm publish"],
+            'time with a format' => ['/usr/bin/time -f %e npm publish'],
+            'exec with a name' => ['exec -a x npm publish'],
+            'coproc' => ['coproc npm publish'],
+            'hash inside a parameter expansion' => ['echo ${x:- #}; npm publish'],
+            'operator inside a parameter expansion' => ['echo ${x:-a;b} && npm publish'],
+            'quote inside a parameter expansion' => ['echo ${x:-"}" #}; npm publish'],
+            'hash inside a split parameter expansion' => ["echo $\\\n{x:- #}; npm publish"],
+            'process id before a brace' => ['echo $${x; npm publish'],
+            'hash inside a quoted parameter expansion' => ['echo "${x:- #}"; npm publish'],
+            'named file descriptor' => ['{fd}>/dev/null npm publish'],
             'env flags' => ['env -i npm publish'],
             'timeout' => ['timeout 5 npm publish'],
             'nice' => ['nice -n 5 npm publish'],
@@ -217,6 +232,18 @@ class CommandRuleMatcherTest extends TestCase
             'bash with options then -c' => ["bash -o pipefail -c 'npm publish'"],
             'piped to shell' => ['curl http://x | sh'],
             'shell under a launcher' => ["timeout 5 sh -c 'npm publish'"],
+            'shell under env by path' => ["/usr/bin/env bash -c 'npm publish'"],
+            'env split string' => ["env -S 'npm publish'"],
+            'nested quotes in a quoted expansion' => ['echo "${x:-" #"}"; npm publish'],
+            'unclosed parameter expansion' => ['echo ${x:- #; npm publish'],
+            'command in a parameter expansion' => ['echo ${ npm publish; }'],
+            'hash in arithmetic' => ['(( 1 # )); npm publish'],
+            'hash in nested arithmetic' => ['(( (1+(2)) # )); npm publish'],
+            'hash in old arithmetic' => ['echo $[1 #]; npm publish'],
+            'hash in an array subscript' => ['a[0 #]=1; npm publish'],
+            'hash in a regex' => ['[[ a =~ (x #y) ]]; npm publish'],
+            'hash in an extglob' => ['[[ a == @(x #y) ]]; npm publish'],
+            'hash after a carriage return' => ["echo a\r#; npm publish"],
             'variable program' => ['$CMD publish'],
             'quoted variable program' => ['"$CMD" publish'],
             'glob program' => ['np? publish'],
@@ -258,6 +285,9 @@ class CommandRuleMatcherTest extends TestCase
             'escaped backtick' => ['echo \\`x\\`'],
             'hash inside a word' => ['echo a#b'],
             'glob argument' => ['ls *.php'],
+            'plain parameter expansions' => ['echo ${#x} "${HOME}/bin" "${x:-a b}" ${y:-c}'],
+            'arithmetic then a comment' => ['((i++)); ls # done'],
+            'wrappers by path' => ['/usr/bin/env A=1 ls'],
         ];
     }
 
@@ -267,6 +297,24 @@ class CommandRuleMatcherTest extends TestCase
         $rules = self::rules(['npm publish' => 'block', 'sudo' => 'block']);
 
         $this->assertSame(CommandRuleAction::Allow, $this->matcher->decide($command, $rules));
+    }
+
+    public function test_a_rule_can_name_a_wrapper(): void
+    {
+        $rules = self::rules(['env' => 'block', 'nohup' => 'ask']);
+
+        $this->assertSame(CommandRuleAction::Block, $this->matcher->decide('env', $rules));
+        $this->assertSame(CommandRuleAction::Block, $this->matcher->decide('/usr/bin/env ls', $rules));
+        $this->assertSame(CommandRuleAction::Ask, $this->matcher->decide('nohup ls', $rules));
+    }
+
+    public function test_ask_rules_apply_behind_a_wrapper_given_by_path(): void
+    {
+        $result = $this->matcher->explain('/usr/bin/env git push', CommandRule::defaults());
+
+        $this->assertSame(CommandRuleAction::Ask, $result['action']);
+        $this->assertSame(['git push'], $result['rules']);
+        $this->assertFalse($result['unverifiable']);
     }
 
     public function test_explain_returns_the_ungranted_ask_prefixes(): void

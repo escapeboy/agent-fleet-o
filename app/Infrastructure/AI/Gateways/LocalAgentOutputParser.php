@@ -585,6 +585,8 @@ final class LocalAgentOutputParser
      * Backslashes work as in a shell: outside quotes the next character is
      * literal, inside double quotes only $ ` " \ and newline are escaped, and
      * backslash-newline is a line continuation, left out of both strings.
+     * An unquoted ${...} is one unit: spaces, operators and # inside it do not
+     * end the word, and an unclosed one gives null.
      * CommandRule and CommandRuleMatcher reuse it to split shell commands.
      *
      * @return array{0: string, 1: string}|null
@@ -604,6 +606,8 @@ final class LocalAgentOutputParser
         $raw = '';
         $text = '';
         $quote = null;
+        $braces = 0; // open unquoted ${
+        $dollar = false; // the previous character is an unquoted, unpaired $
 
         while ($pos < $len) {
             $c = $s[$pos];
@@ -613,6 +617,7 @@ final class LocalAgentOutputParser
                 if ($next === "\n") {
                     continue;
                 }
+                $dollar = false;
                 $raw .= $c.$next;
                 $text .= $quote === null || str_contains('$`"\\', $next) ? $next : $c.$next;
 
@@ -631,20 +636,27 @@ final class LocalAgentOutputParser
             }
             if ($c === "'" || $c === '"') {
                 $quote = $c;
+                $dollar = false;
                 $raw .= $c;
                 $pos++;
 
                 continue;
             }
-            if (ctype_space($c) || str_contains(';|&<>()', $c)) {
+            if ($braces === 0 && (ctype_space($c) || str_contains(';|&<>()', $c))) {
                 break;
             }
+            if ($c === '{' && $dollar) {
+                $braces++;
+            } elseif ($c === '}' && $braces > 0) {
+                $braces--;
+            }
+            $dollar = $c === '$' && ! $dollar; // $$ is the process id
             $raw .= $c;
             $text .= $c;
             $pos++;
         }
 
-        return $quote !== null ? null : [$raw, $text];
+        return $quote !== null || $braces > 0 ? null : [$raw, $text];
     }
 
     /**

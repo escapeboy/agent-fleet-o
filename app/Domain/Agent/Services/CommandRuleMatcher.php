@@ -20,7 +20,7 @@ use InvalidArgumentException;
 final class CommandRuleMatcher
 {
     /** Shell keywords dropped before matching, when unquoted. */
-    private const KEYWORDS = ['then', 'do', 'else', 'elif', 'if', 'while', 'until', '!', '{'];
+    private const KEYWORDS = ['then', 'do', 'else', 'elif', 'if', 'while', 'until', '!', '{', 'coproc'];
 
     /** Wrappers dropped before matching (sudo is kept so it can be ruled on). */
     private const WRAPPERS = ['env', 'time', 'nohup', 'command', 'exec', 'builtin'];
@@ -98,17 +98,26 @@ final class CommandRuleMatcher
             $part = $this->normalise($rawWords);
             $unverifiable = $unverifiable
                 || ($part['program'] !== null && self::expands($part['program']))
+                || $part['splitsString']
                 || self::isOpaque($part['words']);
 
             $checks = [$this->evaluate($part['words'], $rules, $grantWords, $default)];
+            // A rule can also name a dropped wrapper itself ("block: env").
+            foreach ($part['wrapped'] as $words) {
+                $check = $this->evaluate($words, $rules, $grantWords, $default);
+                if ($check['matched']) {
+                    $checks[] = $check;
+                }
+            }
 
             if ($part['launchFrom'] !== null) {
                 if (count($rawWords) > self::MAX_LAUNCHER_WORDS) {
                     $unverifiable = true;
                 } else {
                     for ($i = $part['launchFrom']; $i < count($rawWords); $i++) {
-                        $words = $this->normalise(array_slice($rawWords, $i))['words'];
-                        $unverifiable = $unverifiable || self::isOpaque($words);
+                        $candidate = $this->normalise(array_slice($rawWords, $i));
+                        $words = $candidate['words'];
+                        $unverifiable = $unverifiable || $candidate['splitsString'] || self::isOpaque($words);
                         $check = $this->evaluate($words, $rules, $grantWords, $default);
                         // Only a matching rule counts: an argument is not a command.
                         if ($check['matched']) {
@@ -142,7 +151,8 @@ final class CommandRuleMatcher
         $current = [];
         $heredocs = [];
         $hidden = false;
-        $arithmetic = false;
+        $arithmeticDepth = 0; // open parentheses since a "(("
+        $inRegex = false; // after =~ inside [[ ]]
         $pos = 0;
         $len = strlen($command);
 
@@ -168,6 +178,11 @@ final class CommandRuleMatcher
             }
 
             if ($command[$pos] === '#') {
+                // Not a comment in (( )) or a regex, nor after a character
+                // that only PHP counts as a space: do not guess.
+                if ($arithmeticDepth > 0 || $inRegex || ($pos > 0 && str_contains("\r\v\f", $command[$pos - 1]))) {
+                    return null;
+                }
                 $end = strpos($command, "\n", $pos);
                 $pos = $end === false ? $len : $end;
 
@@ -181,12 +196,24 @@ final class CommandRuleMatcher
             [$raw] = $word;
 
             if ($raw !== '') {
-                // A file descriptor number glued to a redirection (2>&1, 1>file).
-                if ($pos < $len && ($command[$pos] === '<' || $command[$pos] === '>') && ctype_digit($raw)) {
+                // A file descriptor glued to a redirection (2>&1, 1>file, {fd}>file).
+                if ($pos < $len && ($command[$pos] === '<' || $command[$pos] === '>')
+                    && preg_match('/^(\d+|\{[A-Za-z_][A-Za-z0-9_]*\})$/', $raw) === 1) {
                     continue;
                 }
+                if ($raw === '=~') {
+                    $inRegex = true;
+                } elseif ($raw === ']]') {
+                    $inRegex = false;
+                }
                 $current[] = $raw;
-                $hidden = $hidden || self::substitutes($raw, ($command[$pos] ?? '') === '(');
+                $followedByParen = ($command[$pos] ?? '') === '(';
+                $hidden = $hidden
+                    || self::substitutes($raw, $followedByParen)
+                    // An extglob pattern or an array subscript that goes on
+                    // past this word, where # and operators are plain text.
+                    || ($followedByParen && preg_match('/[?*+@!]$/', $raw) === 1)
+                    || (preg_match('/^[A-Za-z_][A-Za-z0-9_]*\[/', $raw) === 1 && substr_count($raw, '[') > substr_count($raw, ']'));
 
                 continue;
             }
@@ -200,10 +227,10 @@ final class CommandRuleMatcher
 
             if (! $isRedirect) {
                 // ; && || | & ( ) end the current part.
-                if (substr($command, $pos, 2) === '((') {
-                    $arithmetic = true;
-                } elseif (substr($command, $pos, 2) === '))') {
-                    $arithmetic = false;
+                if ($c === '(' && ($arithmeticDepth > 0 || ($command[$pos + 1] ?? '') === '(')) {
+                    $arithmeticDepth++;
+                } elseif ($c === ')' && $arithmeticDepth > 0) {
+                    $arithmeticDepth--;
                 }
                 $pos++;
                 self::endPart($parts, $current);
@@ -222,7 +249,7 @@ final class CommandRuleMatcher
             }
             $isHeredoc = $operator === '<<';
             // (( a << b )) is a shift, not a heredoc: do not guess.
-            if ($isHeredoc && $arithmetic) {
+            if ($isHeredoc && ($arithmeticDepth > 0 || $inRegex)) {
                 return null;
             }
             $stripTabs = $isHeredoc && ($command[$pos] ?? '') === '-';
@@ -311,7 +338,13 @@ final class CommandRuleMatcher
                 return true;
             } elseif ($c === '$') {
                 $next = $raw[$i + 1] ?? ($followedByParen ? '(' : '');
-                if ($next === '(' || ($quote === null && ($next === "'" || $next === '"'))) {
+                if ($next === '(' || $next === '[' || ($quote === null && ($next === "'" || $next === '"'))) {
+                    return true;
+                }
+                // "${ cmd; }" runs a command. Inside double quotes, quoting
+                // within ${...} nests, so only a plain one can be read.
+                if ($next === '{' && (preg_match('/^[\s|]/', substr($raw, $i + 2)) === 1
+                    || ($quote === '"' && preg_match('/^[^}\'"`\\\\{]*\}/', substr($raw, $i + 2)) !== 1))) {
                     return true;
                 }
             } elseif ($c === '"') {
@@ -447,10 +480,12 @@ final class CommandRuleMatcher
      * Unquoted words with leading keywords, NAME=value assignments and
      * wrappers dropped and the program reduced to its basename. `program` is
      * the raw program word; `launchFrom` is the index of the first raw word
-     * that a launcher may run as a command.
+     * that a launcher, or a wrapper with flags, may run as a command;
+     * `wrapped` holds the words from each dropped wrapper on; `splitsString`
+     * is set for env -S, which runs the text of its argument.
      *
      * @param  list<string>  $rawWords
-     * @return array{words: list<string>, program: string|null, launchFrom: int|null}
+     * @return array{words: list<string>, program: string|null, launchFrom: int|null, wrapped: list<list<string>>, splitsString: bool}
      */
     private function normalise(array $rawWords): array
     {
@@ -464,6 +499,8 @@ final class CommandRuleMatcher
         $program = null;
         $launchFrom = null;
         $wrapper = null;
+        $wrapped = [];
+        $splitsString = false;
 
         for ($i = 0; $i < count($rawWords); $i++) {
             $raw = $rawWords[$i];
@@ -479,32 +516,38 @@ final class CommandRuleMatcher
                 continue;
             }
             if ($wrapper !== null && str_starts_with($text, '-')) {
-                if ($wrapper === 'env') {
-                    $launchFrom ??= $i;
-                } elseif ($wrapper === 'exec' && str_ends_with($text, 'a')) {
-                    $i++;
-                }
+                // A flag may take a value (time -f FORMAT), so the command can
+                // start at any later word.
+                $launchFrom ??= $i;
+                $splitsString = $splitsString || ($wrapper === 'env'
+                    && preg_grep('/^-[A-Za-z0-9]*S|^--s/', array_slice($texts, $i)) !== []);
 
                 continue;
             }
+            // env itself reads NAME=value, so there it may be quoted.
+            if ($wrapper === 'env' && str_contains($text, '=')) {
+                continue;
+            }
+
+            $slash = strrpos($text, '/');
+            if ($slash !== false && $slash < strlen($text) - 1) {
+                $text = substr($text, $slash + 1);
+            }
             if (in_array($text, self::WRAPPERS, true) && ! ($text === 'command' && self::isLookup($texts, $i))) {
                 $wrapper = $text;
+                $wrapped[] = [$text, ...array_slice($texts, $i + 1)];
 
                 continue;
             }
 
             $program = $raw;
-            $slash = strrpos($text, '/');
-            if ($slash !== false && $slash < strlen($text) - 1) {
-                $text = substr($text, $slash + 1);
-            }
             $words[] = $text;
             if (in_array($text, self::LAUNCHERS, true)) {
                 $launchFrom ??= $i + 1;
             }
         }
 
-        return ['words' => $words, 'program' => $program, 'launchFrom' => $launchFrom];
+        return ['words' => $words, 'program' => $program, 'launchFrom' => $launchFrom, 'wrapped' => $wrapped, 'splitsString' => $splitsString];
     }
 
     /**
