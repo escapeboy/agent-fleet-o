@@ -1401,6 +1401,7 @@
                                         <span wire:loading.remove wire:target="replayExecution('{{ $exec->id }}')">Try with current settings</span>
                                         <span wire:loading wire:target="replayExecution('{{ $exec->id }}')">Running…</span>
                                     </button>
+                                    @if(isset($executionDetails[$exec->id]))
                                     <button
                                         type="button"
                                         @click="openRun = openRun === '{{ $exec->id }}' ? null : '{{ $exec->id }}'"
@@ -1411,8 +1412,10 @@
                                         <span x-show="openRun !== '{{ $exec->id }}'">View details</span>
                                         <span x-show="openRun === '{{ $exec->id }}'" x-cloak>Hide details</span>
                                     </button>
+                                    @endif
                                 </td>
                             </tr>
+                            @if(isset($executionDetails[$exec->id]))
                             <tr wire:key="run-details-{{ $exec->id }}" id="run-details-{{ $exec->id }}" x-show="openRun === '{{ $exec->id }}'" x-cloak>
                                 {{-- max-w-0 and overflow-wrap keep long text from widening the table. --}}
                                 <td colspan="8" class="max-w-0 bg-gray-50 px-6 py-4 [overflow-wrap:anywhere]">
@@ -1435,6 +1438,7 @@
                                     </dl>
                                 </td>
                             </tr>
+                            @endif
                         @empty
                             <tr>
                                 <td colspan="8" class="px-6 py-8 text-center text-sm text-gray-400">No executions yet</td>
