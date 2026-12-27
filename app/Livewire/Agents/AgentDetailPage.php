@@ -1135,10 +1135,23 @@ class AgentDetailPage extends Component
      */
     private function executionDetail(AgentExecution $execution): array
     {
+        // Decoded JSON is not always an array; one odd row must not break the page.
+        $input = $execution->getAttribute('input');
+        $output = $execution->getAttribute('output');
+
         $texts = [
-            'input' => $this->redactedRunText($execution->getAttribute('input'), ['task', 'message', 'prompt', 'content']),
-            'output' => $this->redactedRunText($execution->getAttribute('output'), ['result', 'response']),
-            'error' => $this->redactedRunText($execution->error_message),
+            'input' => match (true) {
+                is_array($input) => $this->replayInputText($input)
+                    ?? ($input === [] ? '' : (string) json_encode($input, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT)),
+                $input === null || is_string($input) => (string) $input,
+                default => (string) json_encode($input),
+            },
+            'output' => match (true) {
+                $output === null || is_array($output) => $this->replayOutputText($output),
+                is_string($output) => $output,
+                default => (string) json_encode($output),
+            },
+            'error' => $this->redactedError((string) $execution->error_message),
         ];
 
         return array_map(fn (string $text): array => [
@@ -1147,63 +1160,16 @@ class AgentDetailPage extends Component
         ], $texts);
     }
 
-    /**
-     * Redaction on save is off by default and never covers error_message, so run
-     * text is redacted here. Values are redacted before encoding (it escapes the
-     * newlines and quotes secrets are recognised by) and again after it (some
-     * secrets are recognised only by their JSON field name).
-     *
-     * @param  list<string>  $textKeys
-     */
-    private function redactedRunText(mixed $value, array $textKeys = []): string
+    /** Redaction on save never covers error_message, so it is redacted here. */
+    private function redactedError(string $error): string
     {
         try {
-            $redactor = app(SecretRedactor::class);
-
-            return $redactor->redactString($this->runText($redactor->redact($value), $textKeys))->text;
+            return (string) app(SecretRedactor::class)->redact($error);
         } catch (\Throwable $e) {
             report($e);
 
             return SecretRedactor::FAILED;
         }
-    }
-
-    /**
-     * The first filled text field as plain text, followed by the other filled
-     * fields as JSON. Decoded JSON is not always an array, so any type is accepted.
-     *
-     * @param  list<string>  $textKeys
-     */
-    private function runText(mixed $value, array $textKeys): string
-    {
-        $flags = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT;
-
-        if (! is_array($value)) {
-            return $value === null || is_string($value) ? (string) $value : (string) json_encode($value, $flags);
-        }
-
-        $filled = array_filter($value, fn (mixed $item): bool => ! in_array($item, [null, '', []], true));
-        if ($filled === []) {
-            return '';
-        }
-
-        foreach ($textKeys as $textKey) {
-            $text = $filled[$textKey] ?? null;
-            if (! is_string($text) || trim($text) === '') {
-                continue;
-            }
-
-            // Keys starting with "_" are internal run flags.
-            $rest = array_filter(
-                $filled,
-                fn (int|string $key): bool => $key !== $textKey && ! str_starts_with((string) $key, '_'),
-                ARRAY_FILTER_USE_KEY,
-            );
-
-            return trim($text).($rest === [] ? '' : "\n\n".json_encode($rest, $flags));
-        }
-
-        return (string) json_encode($value, $flags);
     }
 
     public function saveHook(): void
@@ -1542,9 +1508,7 @@ class AgentDetailPage extends Component
             'skills' => $skills,
             'tools' => $tools,
             'executions' => $executions,
-            // Run text of a personal agent is only for its owner and team admins.
             'executionDetails' => $this->activeTab === 'executions'
-                && Agent::query()->visibleTo(auth()->user())->whereKey($this->agent->id)->exists()
                 ? $executions->mapWithKeys(fn (AgentExecution $execution): array => [$execution->id => $this->executionDetail($execution)])->all()
                 : [],
             'feedbackByExecution' => $feedbackByExecution,

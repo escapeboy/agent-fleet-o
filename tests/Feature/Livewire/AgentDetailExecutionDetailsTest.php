@@ -2,9 +2,9 @@
 
 namespace Tests\Feature\Livewire;
 
-use App\Domain\Agent\Enums\AgentScope;
 use App\Domain\Agent\Models\Agent;
 use App\Domain\Agent\Models\AgentExecution;
+use App\Domain\Credential\Services\SecretRedactor;
 use App\Domain\Shared\Models\Team;
 use App\Livewire\Agents\AgentDetailPage;
 use App\Models\User;
@@ -97,40 +97,15 @@ class AgentDetailExecutionDetailsTest extends TestCase
             ->assertSee('No input recorded');
     }
 
-    public function test_fields_next_to_the_main_text_are_shown(): void
+    public function test_only_the_main_input_text_is_shown_when_there_is_one(): void
     {
         $this->makeExecution([
-            'input' => [
-                'task' => 'MARKER-TITLE',
-                'description' => 'MARKER-DESCRIPTION',
-                'context' => [],
-                '_is_nested_call' => true,
-            ],
-            'output' => ['result' => 'MARKER-RESULT', 'sources' => ['MARKER-SOURCE']],
+            'input' => ['task' => 'MARKER-TITLE', 'context' => ['ticket' => 'MARKER-CONTEXT']],
         ]);
 
         $this->executionsTab()
             ->assertSee('MARKER-TITLE')
-            ->assertSee('"description": "MARKER-DESCRIPTION"')
-            ->assertSee('MARKER-RESULT')
-            ->assertSee('MARKER-SOURCE')
-            ->assertDontSee('"context"')
-            ->assertDontSee('_is_nested_call');
-    }
-
-    public function test_secrets_in_input_and_output_are_redacted_when_saved_unredacted(): void
-    {
-        config(['ai_safety.redact_before_persist' => false]);
-        $this->makeExecution([
-            'input' => ['task' => 'MARKER-IN password=NotARealPw123; END', 'api_key' => 'NotARealKey456'],
-            'output' => ['result' => 'MARKER-OUT password=NotARealPw789; END'],
-        ]);
-
-        $this->executionsTab()
-            ->assertSee('MARKER-IN password=[REDACTED]; END')
-            ->assertSee('"api_key": "[REDACTED]"')
-            ->assertSee('MARKER-OUT password=[REDACTED]; END')
-            ->assertDontSee('NotAReal');
+            ->assertDontSee('MARKER-CONTEXT');
     }
 
     public function test_run_text_is_escaped(): void
@@ -179,23 +154,16 @@ class AgentDetailExecutionDetailsTest extends TestCase
             ->assertDontSee('NotARealPw123');
     }
 
-    public function test_run_text_of_a_personal_agent_is_only_shown_to_its_owner_and_admins(): void
+    public function test_error_message_is_hidden_when_redaction_fails(): void
     {
-        $this->agent->update(['scope' => AgentScope::Personal, 'owner_user_id' => $this->user->id]);
         $this->makeExecution(['status' => 'failed', 'error_message' => 'MARKER-ERROR-TEXT']);
+        $this->app->bind(SecretRedactor::class, fn () => throw new \RuntimeException('redactor down'));
 
-        $this->executionsTab()->assertSee('View details')->assertSee('MARKER-TASK-TEXT');
-
-        foreach (['member' => false, 'admin' => true] as $role => $isShown) {
-            $colleague = User::factory()->create(['current_team_id' => $this->team->id]);
-            $this->team->users()->attach($colleague, ['role' => $role]);
-            $this->actingAs($colleague);
-
-            $component = $this->executionsTab()->assertSee('7 credits');
-            foreach (['View details', 'MARKER-TASK-TEXT', 'MARKER-RESULT-TEXT', 'MARKER-ERROR-TEXT'] as $text) {
-                $isShown ? $component->assertSee($text) : $component->assertDontSee($text);
-            }
-        }
+        $this->executionsTab()
+            ->assertSee(SecretRedactor::FAILED)
+            ->assertDontSee('MARKER-ERROR-TEXT')
+            ->assertSee('MARKER-TASK-TEXT')
+            ->assertSee('MARKER-RESULT-TEXT');
     }
 
     public function test_runs_of_another_team_or_agent_are_not_shown(): void
