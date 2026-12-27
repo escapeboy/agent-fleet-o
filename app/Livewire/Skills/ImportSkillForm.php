@@ -84,6 +84,8 @@ class ImportSkillForm extends Component
         // Stay here so the warnings are seen.
         if ($flagged !== []) {
             $this->importSummary = ['imported' => count($imported), 'failed' => $result['failed'], 'flagged' => $flagged];
+            // A second submit of the same source would fail on the unique skill slugs.
+            $this->reset('githubSource');
 
             return null;
         }

@@ -20,6 +20,9 @@ use Symfony\Component\Yaml\Yaml;
  */
 class ImportSkillFromAgentSkillsAction
 {
+    /** Configuration entries that skill execution puts into a model prompt. */
+    private const PROMPT_CONFIGURATION_KEYS = ['prompt_template', 'task', 'rules', 'questions'];
+
     public function __construct(
         private readonly CreateSkillAction $createSkill,
         private readonly SkillImportScanner $scanner,
@@ -44,9 +47,10 @@ class ImportSkillFromAgentSkillsAction
 
         // Safety flags come only from this scan, never from the imported file.
         $fields = ['name' => $name, 'description' => $description, 'body' => $body];
-        if (is_string($configuration['prompt_template'] ?? null)) {
-            $fields['configuration.prompt_template'] = $configuration['prompt_template'];
+        foreach (self::PROMPT_CONFIGURATION_KEYS as $key) {
+            $fields["configuration.{$key}"] = $this->textOf($configuration[$key] ?? null);
         }
+        $fields['output_schema'] = $this->textOf($fleetq['output_schema'] ?? null);
         $findings = $this->scanner->scan($fields);
 
         return $this->createSkill->execute(
@@ -65,6 +69,29 @@ class ImportSkillFromAgentSkillsAction
             systemPrompt: $body !== '' ? $body : null,
             createdBy: $createdBy,
         );
+    }
+
+    /**
+     * Text of a string or nested array, keys included. The "|" separator keeps
+     * a phrase from matching across two unrelated entries.
+     */
+    private function textOf(mixed $value): string
+    {
+        if (is_string($value)) {
+            return $value;
+        }
+
+        if (! is_array($value)) {
+            return '';
+        }
+
+        $parts = [];
+        foreach ($value as $key => $item) {
+            $text = $this->textOf($item);
+            $parts[] = is_string($key) ? "{$key}: {$text}" : $text;
+        }
+
+        return implode("\n| ", $parts);
     }
 
     /**

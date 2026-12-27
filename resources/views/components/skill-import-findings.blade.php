@@ -6,6 +6,10 @@
         'description' => 'Description',
         'body' => 'Instructions',
         'configuration.prompt_template' => 'Prompt template',
+        'configuration.task' => 'Task',
+        'configuration.rules' => 'Rules',
+        'configuration.questions' => 'Questions',
+        'output_schema' => 'Output schema',
     ];
     $reasons = [
         'invisible_chars' => 'Contains hidden Unicode characters',

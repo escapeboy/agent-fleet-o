@@ -21,8 +21,11 @@ class SkillImportScanner
 
     private const RULE_ID = 'jailbreak-ignore-previous';
 
-    /** Characters that must never appear raw in an excerpt. */
-    private const HIDDEN_PATTERN = '/[\p{Cf}\x{E0000}-\x{E007F}]/u';
+    /**
+     * Characters that render as nothing: format characters, variation selectors,
+     * fillers and the tag block. They must never appear raw in an excerpt.
+     */
+    private const HIDDEN_PATTERN = '/[\p{Cf}\x{034F}\x{115F}\x{1160}\x{17B4}\x{17B5}\x{180B}-\x{180F}\x{3164}\x{FE00}-\x{FE0F}\x{FFA0}\x{E0000}-\x{E0FFF}]/u';
 
     public function __construct(private readonly ScannerRegistry $scanners) {}
 
@@ -38,8 +41,9 @@ class SkillImportScanner
 
         foreach ($fields as $field => $text) {
             $scrubbed = mb_scrub($text);
-            // Without format characters, a hidden one inside a word cannot defeat a phrase match.
-            $plain = preg_replace('/\p{Cf}/u', '', $scrubbed) ?? $scrubbed;
+            // A hidden character inside a word, or a non-ASCII space (which \s in the
+            // phrase patterns does not match), must not defeat a phrase match.
+            $plain = preg_replace([self::HIDDEN_PATTERN, '/\p{Z}/u'], ['', ' '], $scrubbed) ?? $scrubbed;
 
             $checks = [
                 'invisible_chars' => fn (): ?array => $this->registryCheck('invisible_chars', $text, ['allow_text_marks' => true]),
