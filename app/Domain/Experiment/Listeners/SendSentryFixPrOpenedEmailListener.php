@@ -43,6 +43,11 @@ class SendSentryFixPrOpenedEmailListener
                 return;
             }
 
+            // A reopened approval: the email went out the first time.
+            if ($event->fromState === ExperimentStatus::Expired) {
+                return;
+            }
+
             $experiment = $event->experiment;
 
             if ($experiment->track !== ExperimentTrack::Debug) {
