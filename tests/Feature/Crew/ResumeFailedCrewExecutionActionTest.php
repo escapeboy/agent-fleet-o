@@ -155,6 +155,28 @@ class ResumeFailedCrewExecutionActionTest extends TestCase
         );
     }
 
+    public function test_resume_clears_stall_markers(): void
+    {
+        $execution = $this->makeExecution(CrewExecutionStatus::Failed, [
+            'stalled_at' => now(),
+            'recovery_attempts' => 2,
+        ]);
+        $completed = $this->makeTask($execution, CrewTaskStatus::Completed, 0, ['stalled_at' => now()]);
+        $validated = $this->makeTask($execution, CrewTaskStatus::Validated, 1, ['stalled_at' => now()]);
+        Bus::fake();
+
+        app(ResumeFailedCrewExecutionAction::class)->execute($execution);
+
+        $fresh = CrewExecution::withoutGlobalScopes()->findOrFail($execution->id);
+        $this->assertNull($fresh->getAttribute('stalled_at'));
+        $this->assertSame(0, $fresh->getAttribute('recovery_attempts'));
+        $this->assertNull($this->reload($completed)->getAttribute('stalled_at'));
+        $this->assertNull($this->reload($validated)->getAttribute('stalled_at'));
+
+        $this->artisan('tasks:recover-stuck')->assertExitCode(0);
+        Bus::assertDispatchedTimes(ValidateCrewTaskJob::class, 1);
+    }
+
     #[DataProvider('nonFailedStatuses')]
     public function test_rejects_non_failed_run(CrewExecutionStatus $status): void
     {
