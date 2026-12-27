@@ -14,10 +14,15 @@ use App\Domain\Approval\Services\PasskeyStepUp;
 use App\Domain\Tool\Services\ToolApprovalGate;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Str;
+use InvalidArgumentException;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Url;
 use Livewire\Component;
 use Livewire\WithPagination;
+use PDOException;
 use RuntimeException;
+use Throwable;
 
 class ApprovalInboxPage extends Component
 {
@@ -47,16 +52,282 @@ class ApprovalInboxPage extends Component
 
     public string $editedChatbotContent = '';
 
+    private const BULK_LIMIT = 50;
+
+    /** @var array<mixed> */
+    public array $selectedApprovalIds = [];
+
+    /** @var array<mixed> */
+    public array $selectedProposalIds = [];
+
+    public ?string $bulkDecision = null; // approve | reject
+
+    public string $bulkRejectionReason = '';
+
+    /** @var array{counts: array<string, int>, lines: list<array{label: string, outcome: string, message: string}>, capped: bool}|null */
+    #[Locked]
+    public ?array $bulkResults = null;
+
     public function updatedStatusTab(): void
     {
+        $this->clearSelection();
         $this->resetPage();
         $this->resetPage('actionsPage');
     }
 
     public function updatedActiveView(): void
     {
+        $this->clearSelection();
         $this->resetPage();
         $this->resetPage('actionsPage');
+    }
+
+    /**
+     * Fires for both paginators ('page' and 'actionsPage'), so items that
+     * left the screen are never decided.
+     */
+    public function updatedPaginators(): void
+    {
+        $this->clearSelection();
+    }
+
+    public function openBulkConfirm(string $decision): void
+    {
+        Gate::authorize('edit-content');
+
+        if (! in_array($decision, ['approve', 'reject'], true) || $this->selectedIds()['total'] === 0) {
+            return;
+        }
+
+        $this->bulkDecision = $decision;
+        $this->bulkRejectionReason = '';
+        $this->bulkResults = null;
+    }
+
+    public function cancelBulkDecision(): void
+    {
+        $this->bulkDecision = null;
+        $this->bulkRejectionReason = '';
+    }
+
+    public function clearSelection(): void
+    {
+        $this->selectedApprovalIds = [];
+        $this->selectedProposalIds = [];
+        $this->cancelBulkDecision();
+    }
+
+    public function bulkApprove(): void
+    {
+        Gate::authorize('edit-content');
+
+        $this->decideSelected('approve');
+    }
+
+    public function bulkReject(): void
+    {
+        Gate::authorize('edit-content');
+
+        $this->decideSelected('reject');
+    }
+
+    /**
+     * Decides the selected items one by one through the single-item actions.
+     * No outer transaction: one failure must not undo the others.
+     */
+    private function decideSelected(string $decision): void
+    {
+        $selected = $this->selectedIds();
+
+        if ($this->bulkDecision !== $decision || $selected['total'] === 0) {
+            return;
+        }
+
+        $reason = trim($this->bulkRejectionReason) !== ''
+            ? $this->bulkRejectionReason
+            : 'Rejected by operator';
+
+        $results = [
+            'counts' => ['approved' => 0, 'rejected' => 0, 'voted' => 0, 'skipped' => 0, 'failed' => 0],
+            'lines' => [],
+            'capped' => $selected['total'] > count($selected['approvals']) + count($selected['proposals']),
+        ];
+
+        foreach (['approvals', 'proposals'] as $type) {
+            foreach ($selected[$type] as $id) {
+                $label = 'Selected item';
+                $pendingItem = null;
+                try {
+                    // The explicit team filter matters: TeamScope also admits rows without a team.
+                    $query = $type === 'approvals' ? ApprovalRequest::query() : ActionProposal::query();
+                    $item = $query->where('team_id', auth()->user()->current_team_id)->find($id);
+
+                    if ($item === null) {
+                        [$outcome, $message] = ['failed', 'no longer available'];
+                    } else {
+                        $label = $this->bulkLabel($item);
+                        $pendingItem = $item->getRawOriginal('status') === 'pending' ? $item : null;
+                        [$outcome, $message] = $item instanceof ApprovalRequest
+                            ? $this->decideApproval($item, $decision, $reason)
+                            : $this->decideProposal($item, $decision, $reason);
+                    }
+                } catch (Throwable $e) {
+                    [$outcome, $message] = $this->outcomeAfterException($e, $pendingItem, $decision);
+                }
+
+                $results['counts'][$outcome]++;
+                if (in_array($outcome, ['approved', 'rejected'], true)) {
+                    $this->forgetDecided($id);
+                }
+                if ($message !== '') {
+                    $results['lines'][] = ['label' => $label, 'outcome' => $outcome, 'message' => $message];
+                }
+            }
+        }
+
+        $this->clearSelection();
+        $this->expandedProposalId = null;
+        $this->bulkResults = $results;
+    }
+
+    /**
+     * The actions run listeners and queue jobs after the decision is committed,
+     * so an exception does not prove that the item is still undecided.
+     *
+     * @param  ApprovalRequest|ActionProposal|null  $pendingItem  the item, when it was pending before the attempt
+     * @return array{string, string} outcome and message
+     */
+    private function outcomeAfterException(Throwable $e, ApprovalRequest|ActionProposal|null $pendingItem, string $decision): array
+    {
+        if ($pendingItem !== null && rescue(fn (): bool => $this->isDecidedByCurrentUser($pendingItem), false)) {
+            report($e);
+
+            return [$decision === 'approve' ? 'approved' : 'rejected', 'decision saved, but a follow-up step failed'];
+        }
+
+        // PDOException extends RuntimeException, but database messages are not for display.
+        $isDomainError = ($e instanceof InvalidArgumentException || $e instanceof RuntimeException) && ! $e instanceof PDOException;
+        if ($isDomainError && $e->getMessage() !== '') {
+            return ['failed', $e->getMessage()];
+        }
+
+        report($e);
+
+        return ['failed', 'could not be processed'];
+    }
+
+    private function isDecidedByCurrentUser(ApprovalRequest|ActionProposal $item): bool
+    {
+        return $item->newQueryWithoutScopes()
+            ->whereKey($item->getKey())
+            ->where('status', '!=', 'pending')
+            ->where($item instanceof ApprovalRequest ? 'reviewed_by' : 'decided_by_user_id', auth()->id())
+            ->exists();
+    }
+
+    /**
+     * Drops a decided item from the selection and closes any form still open
+     * for it, so neither can be submitted against an item that is not pending.
+     */
+    private function forgetDecided(string $id): void
+    {
+        $isOther = fn (mixed $selectedId): bool => $selectedId !== $id;
+        $this->selectedApprovalIds = array_values(array_filter($this->selectedApprovalIds, $isOther));
+        $this->selectedProposalIds = array_values(array_filter($this->selectedProposalIds, $isOther));
+
+        if ($this->selectedIds()['total'] === 0) {
+            $this->cancelBulkDecision();
+        }
+        if ($this->rejectingId === $id) {
+            $this->cancelReject();
+        }
+        if ($this->rejectingProposalId === $id) {
+            $this->cancelProposalReject();
+        }
+        if ($this->editingArgumentsProposalId === $id) {
+            $this->cancelArgumentEdit();
+        }
+        if ($this->editingChatbotApprovalId === $id) {
+            $this->cancelEditChatbot();
+        }
+    }
+
+    /**
+     * @return array{string, string} outcome and message
+     */
+    private function decideApproval(ApprovalRequest $approval, string $decision, string $reason): array
+    {
+        if ($approval->isHumanTask() || $approval->isClarification()) {
+            return ['skipped', 'answer it through its form'];
+        }
+
+        if ($decision === 'reject') {
+            app(RejectAction::class)->execute($approval, auth()->id(), $reason);
+
+            return ['rejected', ''];
+        }
+
+        app(ApproveAction::class)->execute($approval, auth()->id());
+
+        // getAttribute(): PHPStan reads the column type from the migration, not the enum cast.
+        return $approval->getAttribute('status') === ApprovalStatus::Pending
+            ? ['voted', 'vote recorded, waiting for more approvals']
+            : ['approved', ''];
+    }
+
+    /**
+     * @return array{string, string} outcome and message
+     */
+    private function decideProposal(ActionProposal $proposal, string $decision, string $reason): array
+    {
+        if ($decision === 'reject') {
+            app(RejectActionProposalAction::class)->execute($proposal, auth()->user(), $reason);
+
+            return ['rejected', ''];
+        }
+
+        if (app(PasskeyStepUp::class)->requiresFor(auth()->user(), $proposal)) {
+            return ['skipped', 'needs a passkey, approve it individually'];
+        }
+
+        app(ApproveActionProposalAction::class)->execute($proposal, auth()->user());
+
+        return ['approved', ''];
+    }
+
+    private function bulkLabel(ApprovalRequest|ActionProposal $item): string
+    {
+        if ($item instanceof ActionProposal) {
+            return (string) $item->getAttribute('summary');
+        }
+
+        $title = $item->experiment?->getAttribute('title');
+
+        return (string) ($title ?: 'Approval '.Str::limit((string) $item->getKey(), 8, ''));
+    }
+
+    /**
+     * The selection as sent by the browser, reduced to unique UUIDs and capped.
+     *
+     * @return array{approvals: list<string>, proposals: list<string>, total: int}
+     */
+    private function selectedIds(): array
+    {
+        $clean = fn (array $ids): array => array_values(array_unique(array_filter(
+            $ids,
+            fn ($id): bool => is_string($id) && Str::isUuid($id),
+        )));
+
+        $approvals = $clean($this->selectedApprovalIds);
+        $proposals = $clean($this->selectedProposalIds);
+        $total = count($approvals) + count($proposals);
+        $approvals = array_slice($approvals, 0, self::BULK_LIMIT);
+
+        return [
+            'approvals' => $approvals,
+            'proposals' => array_slice($proposals, 0, self::BULK_LIMIT - count($approvals)),
+            'total' => $total,
+        ];
     }
 
     public function approve(string $approvalId): void
@@ -68,6 +339,7 @@ class ApprovalInboxPage extends Component
         $action = app(ApproveAction::class);
         $action->execute($approval, auth()->id());
 
+        $this->forgetDecided($approvalId);
         session()->flash('message', 'Approved successfully.');
     }
 
@@ -91,6 +363,7 @@ class ApprovalInboxPage extends Component
         $this->editingChatbotApprovalId = null;
         $this->editedChatbotContent = '';
 
+        $this->forgetDecided($approvalId);
         session()->flash('message', 'Approved with edits successfully.');
     }
 
@@ -119,6 +392,7 @@ class ApprovalInboxPage extends Component
         $action = app(RejectAction::class);
         $action->execute($approval, auth()->id(), $this->rejectionReason ?: 'Rejected by operator');
 
+        $this->forgetDecided($this->rejectingId);
         $this->rejectingId = null;
         $this->rejectionReason = '';
 
@@ -151,6 +425,7 @@ class ApprovalInboxPage extends Component
 
             return;
         }
+        $this->forgetDecided($proposalId);
         $this->expandedProposalId = null;
         session()->flash('message', 'Proposal approved.');
     }
@@ -200,6 +475,7 @@ class ApprovalInboxPage extends Component
             return;
         }
 
+        $this->forgetDecided($this->editingArgumentsProposalId);
         $this->cancelArgumentEdit();
         $this->expandedProposalId = null;
         session()->flash('message', 'Proposal approved with edited arguments.');
@@ -255,6 +531,7 @@ class ApprovalInboxPage extends Component
         $proposal = ActionProposal::findOrFail($this->rejectingProposalId);
         app(RejectActionProposalAction::class)->execute($proposal, auth()->user(), $reason);
 
+        $this->forgetDecided($this->rejectingProposalId);
         $this->rejectingProposalId = null;
         $this->proposalRejectionReason = '';
         $this->expandedProposalId = null;
@@ -272,6 +549,13 @@ class ApprovalInboxPage extends Component
         $query = ApprovalRequest::with(['experiment', 'outboundProposal', 'reviewer', 'worktreeExecution', 'chatbotMessage'])
             ->where('status', $this->statusTab)
             ->latest();
+
+        $approvals = $query->paginate(20);
+        if ($approvals->currentPage() > $approvals->lastPage()) {
+            // The page emptied, e.g. all its items were just decided in bulk.
+            $this->setPage($approvals->lastPage());
+            $approvals = $query->paginate(20);
+        }
 
         $counts = [
             'pending' => ApprovalRequest::where('status', ApprovalStatus::Pending)->count(),
@@ -301,8 +585,22 @@ class ApprovalInboxPage extends Component
             'expired' => ActionProposal::where('status', ActionProposalStatus::Expired->value)->count() + $outboundCounts['expired'],
         ];
 
+        $selected = $this->selectedIds();
+        $passkeySkipCount = 0;
+        if ($this->bulkDecision === 'approve' && $selected['proposals'] !== []) {
+            $passkeySkipCount = ActionProposal::query()
+                ->where('team_id', auth()->user()->current_team_id)
+                ->where('status', ActionProposalStatus::Pending->value)
+                ->whereIn('id', $selected['proposals'])
+                ->get()
+                ->filter(fn (ActionProposal $p): bool => app(PasskeyStepUp::class)->requiresFor(auth()->user(), $p))
+                ->count();
+        }
+
         return view('livewire.approvals.approval-inbox-page', [
-            'approvals' => $query->paginate(20),
+            'selectedCount' => $selected['total'],
+            'passkeySkipCount' => $passkeySkipCount,
+            'approvals' => $approvals,
             'counts' => $counts,
             'unifiedActions' => $unifiedActions,
             'proposalCounts' => $proposalCounts,
