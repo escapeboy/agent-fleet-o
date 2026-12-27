@@ -1,9 +1,9 @@
 <div class="mx-auto max-w-3xl">
     @if($importSummary !== [])
         <div class="mb-6 space-y-3">
-            <p class="text-sm font-medium text-gray-900">
+            <p role="alert" class="text-sm font-medium text-gray-900">
                 Imported {{ $importSummary['imported'] }} skill(s){{ $importSummary['failed'] !== [] ? ', '.count($importSummary['failed']).' skipped' : '' }}.
-                <a href="{{ route('skills.index') }}" class="text-primary-600 hover:text-primary-800">Go to skill list</a>
+                <a href="{{ route('skills.index') }}" class="text-primary-600 underline hover:text-primary-800">Go to skill list</a>
             </p>
             @if($importSummary['failed'] !== [])
                 <ul class="text-sm text-gray-600">
@@ -14,7 +14,7 @@
             @endif
             @foreach($importSummary['flagged'] as $flaggedSkill)
                 <div wire:key="flagged-{{ $flaggedSkill['id'] }}">
-                    <a href="{{ route('skills.show', ['skill' => $flaggedSkill['id']]) }}" class="text-sm font-medium text-primary-600 hover:text-primary-800">{{ $flaggedSkill['name'] }}</a>
+                    <a href="{{ route('skills.show', ['skill' => $flaggedSkill['id']]) }}" class="inline-block break-all py-1 text-sm font-medium text-primary-600 hover:text-primary-800">{{ $flaggedSkill['name'] }}</a>
                     <x-skill-import-findings :findings="$flaggedSkill['findings']" class="mt-1" />
                 </div>
             @endforeach
