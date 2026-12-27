@@ -994,7 +994,7 @@ class AgentDetailPage extends Component
         }
 
         // A degraded run holds a canned notice, not a model answer: the API and MCP report it as failed too.
-        $degraded = isset($execution->quality_details['degraded']);
+        $degraded = data_get($execution->quality_details, 'degraded') !== null;
 
         return match ($execution->status) {
             'completed' => [
