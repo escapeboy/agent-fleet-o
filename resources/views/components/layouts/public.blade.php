@@ -3,6 +3,7 @@
     'description' => 'AI Agent Mission Control Platform — build, deploy, and manage autonomous AI agent workflows.',
     'ogImage' => '/og-image.png',
     'keywords' => null,
+    'robots' => 'index, follow',
 ])
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
@@ -59,7 +60,7 @@
     @endif
 
     <meta name="theme-color" content="#2563eb">
-    <meta name="robots" content="index, follow">
+    <meta name="robots" content="{{ $robots }}">
 
     <link rel="preconnect" href="https://fonts.bunny.net" crossorigin>
     <link href="https://fonts.bunny.net/css?family=inter:400,500,600,700,800&display=swap" rel="stylesheet" />

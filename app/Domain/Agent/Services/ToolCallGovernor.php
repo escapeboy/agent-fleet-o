@@ -4,12 +4,17 @@ namespace App\Domain\Agent\Services;
 
 use App\Domain\Agent\Enums\AgentHookPosition;
 use App\Domain\Agent\Enums\AgentHookType;
+use App\Domain\Agent\Enums\ToolJudgeMode;
 use App\Domain\Agent\Models\Agent;
 use App\Domain\Agent\Models\AgentHook;
 use App\Domain\Agent\Models\AgentToolLockout;
 use App\Domain\Approval\Actions\CreateActionProposalAction;
+use App\Domain\Approval\Enums\ActionProposalStatus;
+use App\Domain\Audit\Models\AuditEntry;
+use App\Domain\Audit\Services\OcsfMapper;
 use App\Domain\Tool\Services\ToolApprovalGate;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 /**
  * Per-tool-call governance (Squad borrow). Before a mutating tool runs, this
@@ -25,8 +30,14 @@ use Illuminate\Support\Facades\Log;
  *      ActionProposal for human approval. Gated behind the
  *      tool_governance.argument_predicates sub-flag.
  *
- * A hard no-op when agent.tool_governance.enabled is off, so the legacy tool
- * path is byte-for-byte unchanged. Returns a deny reason, or null to allow.
+ * The three checks above are skipped when agent.tool_governance.enabled is off.
+ *
+ * An agent with config.tool_judge set also gets a second-model check
+ * (ToolCallJudge) after them, whatever that flag says. Only an explicit allow
+ * passes; anything else is held for approval or blocked, per the setting.
+ *
+ * With the flag off and no judge the legacy tool path is unchanged. Returns a
+ * deny reason, or null to allow.
  */
 class ToolCallGovernor
 {
@@ -38,32 +49,145 @@ class ToolCallGovernor
     /**
      * @param  array<string, mixed>  $args  The named tool-call arguments.
      * @param  array<string, mixed>  $replayContext  tool_id and execution context, stored on an approval request
+     * @param  string|null  $task  What the agent was asked to do, shown to the judge
      * @return string|null Deny reason when blocked, or null to allow.
      */
-    public function assert(Agent $agent, string $toolName, array $args, array $replayContext = []): ?string
+    public function assert(Agent $agent, string $toolName, array $args, array $replayContext = [], ?string $task = null): ?string
     {
-        if (! config('agent.tool_governance.enabled')) {
+        if (config('agent.tool_governance.enabled')) {
+            $candidates = $this->candidates($toolName, $args);
+
+            $lockReason = $this->lockoutReason($agent, $candidates);
+            if ($lockReason !== null) {
+                return $this->deny($agent, $toolName, 'reviewer_lockout', $lockReason);
+            }
+
+            $guardReason = $this->guardrailReason($agent, $toolName, $args);
+            if ($guardReason !== null) {
+                return $this->deny($agent, $toolName, 'guardrail', $guardReason);
+            }
+
+            $predicateReason = $this->argumentPredicateReason($agent, $toolName, $args, $replayContext);
+            if ($predicateReason !== null) {
+                return $predicateReason;
+            }
+        }
+
+        return $this->judgeReason($agent, $toolName, $args, $replayContext, $task);
+    }
+
+    /**
+     * @param  array<string, mixed>  $args
+     * @param  array<string, mixed>  $replayContext
+     */
+    private function judgeReason(Agent $agent, string $toolName, array $args, array $replayContext, ?string $task): ?string
+    {
+        $mode = ToolJudgeMode::fromAgent($agent);
+        if ($mode === null) {
             return null;
         }
 
-        $candidates = $this->candidates($toolName, $args);
-
-        $lockReason = $this->lockoutReason($agent, $candidates);
-        if ($lockReason !== null) {
-            return $this->deny($agent, $toolName, 'reviewer_lockout', $lockReason);
+        // The approved replay of a held call passes once, without a new verdict.
+        if (ToolApprovalGate::consumeBypass($toolName, ToolApprovalGate::CONSUMER_JUDGE, (string) $agent->id)) {
+            return null;
         }
 
-        $guardReason = $this->guardrailReason($agent, $toolName, $args);
-        if ($guardReason !== null) {
-            return $this->deny($agent, $toolName, 'guardrail', $guardReason);
+        $judgement = app(ToolCallJudge::class)->judge($agent, $toolName, $args, $task);
+
+        if ($judgement['verdict'] === ToolCallJudge::ALLOW) {
+            $this->auditJudgement($agent, $toolName, $args, $replayContext, $mode, $judgement, 'allowed');
+
+            return null;
         }
 
-        $predicateReason = $this->argumentPredicateReason($agent, $toolName, $args, $replayContext);
-        if ($predicateReason !== null) {
-            return $predicateReason;
+        $why = Str::limit($judgement['reason'], 300, '');
+        $outcome = 'blocked';
+        $reason = "the tool judge did not allow this call: {$why}";
+
+        if ($mode === ToolJudgeMode::Approval) {
+            try {
+                $proposal = app(CreateActionProposalAction::class)->execute(
+                    teamId: (string) $agent->team_id,
+                    targetType: ToolApprovalGate::TARGET_TYPE,
+                    targetId: null,
+                    summary: "Tool '{$toolName}' needs approval: judge verdict {$judgement['verdict']}. {$why}",
+                    payload: [
+                        'tool' => $toolName,
+                        'arguments' => $args,
+                        'agent_id' => (string) $agent->id,
+                        'tool_id' => is_string($replayContext['tool_id'] ?? null) ? $replayContext['tool_id'] : null,
+                        'context' => ToolApprovalGate::replayContext($replayContext),
+                        'source' => ToolApprovalGate::CONSUMER_JUDGE,
+                        'judge' => $judgement,
+                    ],
+                    agentId: $agent->id,
+                    riskLevel: 'high',
+                    expiresAt: now()->addHours(24),
+                );
+
+                $outcome = 'held';
+                $state = match ($proposal->getAttribute('status')) {
+                    ActionProposalStatus::Approved => 'approved automatically by policy and queued to run',
+                    ActionProposalStatus::Rejected => 'rejected by policy',
+                    default => 'held for human approval',
+                };
+                $reason .= " — {$state} (proposal_id={$proposal->id}).";
+            } catch (\Throwable $e) {
+                Log::warning('ToolCallGovernor: failed to raise approval proposal', [
+                    'agent_id' => $agent->id,
+                    'tool' => $toolName,
+                    'error' => $e->getMessage(),
+                ]);
+                $reason .= ' — the approval request could not be created, so the call did not run.';
+            }
         }
 
-        return null;
+        $this->auditJudgement($agent, $toolName, $args, $replayContext, $mode, $judgement, $outcome);
+
+        return $this->deny($agent, $toolName, 'tool_judge', $reason);
+    }
+
+    /**
+     * Argument names only, never values. A failure is logged and does not change
+     * the outcome.
+     *
+     * @param  array<string, mixed>  $args
+     * @param  array<string, mixed>  $replayContext
+     * @param  array{verdict: string, reason: string, provider: string, model: string}  $judgement
+     */
+    private function auditJudgement(Agent $agent, string $toolName, array $args, array $replayContext, ToolJudgeMode $mode, array $judgement, string $outcome): void
+    {
+        try {
+            $event = 'agent.tool_call_judged';
+            $ocsf = OcsfMapper::classify($event);
+            AuditEntry::create([
+                'team_id' => $agent->team_id,
+                'event' => $event,
+                'ocsf_class_uid' => $ocsf['class_uid'],
+                'ocsf_severity_id' => $ocsf['severity_id'],
+                'subject_type' => Agent::class,
+                'subject_id' => $agent->id,
+                'properties' => [
+                    'tool' => $toolName,
+                    'tool_id' => $replayContext['tool_id'] ?? null,
+                    'execution_id' => $replayContext['execution_id'] ?? null,
+                    'mode' => $mode->value,
+                    'verdict' => $judgement['verdict'],
+                    'outcome' => $outcome,
+                    'reason' => Str::limit($judgement['reason'], 2000),
+                    'provider' => $judgement['provider'],
+                    'model' => $judgement['model'],
+                    'argument_names' => array_keys($args),
+                ],
+                'created_at' => now(),
+            ]);
+        } catch (\Throwable $e) {
+            Log::warning('ToolCallGovernor: could not record a judge verdict', [
+                'agent_id' => $agent->id,
+                'tool' => $toolName,
+                'exception' => $e::class,
+            ]);
+        }
     }
 
     /**

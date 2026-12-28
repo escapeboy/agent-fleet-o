@@ -357,6 +357,13 @@
                             <input type="checkbox" wire:model="shareShowOutputs" class="rounded">
                             Show stage outputs
                         </label>
+                        <label class="flex items-start gap-2 text-sm text-gray-700">
+                            <input type="checkbox" wire:model="shareShowDeliverables" class="mt-0.5 rounded">
+                            <span>
+                                Show deliverables
+                                <span class="block text-xs text-gray-500">Anyone with the link will see the built files, the plan summary and the evaluation findings.</span>
+                            </span>
+                        </label>
                         <label class="flex items-center gap-2 text-sm text-gray-700">
                             <input type="checkbox" wire:model="shareShowCosts" class="rounded">
                             Show cost data

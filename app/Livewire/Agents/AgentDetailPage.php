@@ -14,6 +14,7 @@ use App\Domain\Agent\Enums\AgentEnvironment;
 use App\Domain\Agent\Enums\AgentScope;
 use App\Domain\Agent\Enums\AgentStatus;
 use App\Domain\Agent\Enums\FeedbackRating;
+use App\Domain\Agent\Enums\ToolJudgeMode;
 use App\Domain\Agent\Jobs\ExecuteAgentHeartbeatJob;
 use App\Domain\Agent\Jobs\RunAgentTaskJob;
 use App\Domain\Agent\Models\Agent;
@@ -134,6 +135,9 @@ class AgentDetailPage extends Component
     public bool $editUseMemory = false;
 
     public bool $editEnableScoutPhase = false;
+
+    /** Second-model tool check: '' (off), 'approval' or 'block'. */
+    public string $editToolJudge = '';
 
     public string $editToolProfile = '';
 
@@ -365,6 +369,7 @@ class AgentDetailPage extends Component
         $this->editFederationGroupId = $this->agent->config['tool_federation_group_id'] ?? '';
         $this->editUseMemory = (bool) ($this->agent->config['use_memory'] ?? false);
         $this->editEnableScoutPhase = (bool) ($this->agent->config['enable_scout_phase'] ?? false);
+        $this->editToolJudge = ToolJudgeMode::fromAgent($this->agent)->value ?? '';
         $this->editGitRepositoryIds = $this->agent->config['git_repository_ids'] ?? [];
         $this->editToolProfile = $this->agent->tool_profile ?? '';
         $this->editEnvironment = $this->agent->environment->value ?? '';
@@ -439,6 +444,7 @@ class AgentDetailPage extends Component
             'editEnvironment' => ['nullable', Rule::enum(AgentEnvironment::class)],
             'editReasoningEffort' => ['nullable', Rule::enum(ReasoningEffort::class)],
             'editUseToolSearch' => ['nullable', 'boolean'],
+            'editToolJudge' => ['nullable', Rule::enum(ToolJudgeMode::class)],
             'editToolSearchTopK' => ['nullable', 'integer', 'min:1', 'max:20'],
             'editBudgetPeriod' => 'nullable|in:daily,monthly',
             'editRunCap' => 'nullable|integer|min:1|max:1000000',
@@ -537,6 +543,12 @@ class AgentDetailPage extends Component
             $config['enable_scout_phase'] = true;
         } else {
             unset($config['enable_scout_phase']);
+        }
+
+        if ($this->editToolJudge !== '') {
+            $config[ToolJudgeMode::CONFIG_KEY] = $this->editToolJudge;
+        } else {
+            unset($config[ToolJudgeMode::CONFIG_KEY]);
         }
 
         $repoIds = array_values($this->editGitRepositoryIds);
