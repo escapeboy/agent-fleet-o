@@ -1218,10 +1218,11 @@ class CrewOrchestrator
     private function failExecution(CrewExecution $execution, string $error): void
     {
         // One conditional write: parallel jobs report one failure, and a late one
-        // never overwrites an earlier failure or a termination.
+        // never overwrites a completed run, an earlier failure or a termination.
         $updated = CrewExecution::withoutGlobalScopes()
             ->whereKey($execution->id)
             ->whereNotIn('status', [
+                CrewExecutionStatus::Completed->value,
                 CrewExecutionStatus::Failed->value,
                 CrewExecutionStatus::Terminated->value,
             ])
@@ -1235,6 +1236,11 @@ class CrewOrchestrator
             ]);
 
         if ($updated === 0) {
+            Log::warning('Crew execution already ended; late failure ignored', [
+                'execution_id' => $execution->id,
+                'error' => $error,
+            ]);
+
             return;
         }
 

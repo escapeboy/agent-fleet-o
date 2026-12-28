@@ -193,18 +193,23 @@ class CoordinatorDecisionJob implements ShouldQueue
                 return;
             }
 
-            $alreadyFailed = CrewExecution::withoutGlobalScopes()
+            // Conditional on the stored status: a run that ended meanwhile keeps its result.
+            $updated = CrewExecution::withoutGlobalScopes()
                 ->whereKey($execution->id)
-                ->where('status', CrewExecutionStatus::Failed->value)
-                ->exists();
+                ->whereNotIn('status', [
+                    CrewExecutionStatus::Completed->value,
+                    CrewExecutionStatus::Failed->value,
+                    CrewExecutionStatus::Terminated->value,
+                ])
+                ->update([
+                    'status' => CrewExecutionStatus::Failed->value,
+                    'error_message' => 'Coordinator decision failed: '.$e->getMessage(),
+                    'completed_at' => now(),
+                ]);
 
-            $execution->update([
-                'status' => CrewExecutionStatus::Failed,
-                'error_message' => 'Coordinator decision failed: '.$e->getMessage(),
-                'completed_at' => now(),
-            ]);
+            if ($updated > 0) {
+                $execution->refresh();
 
-            if (! $alreadyFailed) {
                 app(NotifyCrewExecutionFailedAction::class)->execute($execution);
             }
         }

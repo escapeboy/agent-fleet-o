@@ -19,12 +19,15 @@ use App\Domain\Shared\Jobs\SendPushNotificationJob;
 use App\Domain\Shared\Models\Team;
 use App\Domain\Shared\Models\UserNotification;
 use App\Domain\Shared\Notifications\AlertEmailNotification;
+use App\Domain\Shared\Services\NotificationService;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Testing\Fakes\QueueFake;
+use Mockery\MockInterface;
+use RuntimeException;
 use Tests\TestCase;
 
 class RecoverStuckCrewTasksTest extends TestCase
@@ -222,6 +225,36 @@ class RecoverStuckCrewTasksTest extends TestCase
         Notification::assertSentToTimes($this->admin, StuckCrewExecutionNotification::class, 1);
         $this->assertSame(1, UserNotification::withoutGlobalScopes()
             ->where('type', 'crew.stuck')->where('user_id', $this->owner->id)->count());
+    }
+
+    public function test_in_app_error_does_not_block_the_stuck_emails(): void
+    {
+        $this->mock(NotificationService::class, function (MockInterface $mock) {
+            $mock->shouldReceive('notify')->times(3)->andThrow(new RuntimeException('down'));
+        });
+        $max = (int) config('crew.recovery.max_retry_attempts');
+        $this->makeTask($this->makeExecution(), 20, ['recovery_attempts' => $max]);
+
+        $this->runCommand();
+
+        foreach ([$this->creator, $this->owner, $this->admin] as $user) {
+            Notification::assertSentToTimes($user, StuckCrewExecutionNotification::class, 1);
+        }
+    }
+
+    public function test_creator_no_longer_in_the_team_gets_no_stuck_alert(): void
+    {
+        $this->team->users()->detach($this->creator->id);
+        $max = (int) config('crew.recovery.max_retry_attempts');
+        $this->makeTask($this->makeExecution(), 20, ['recovery_attempts' => $max]);
+
+        $this->runCommand();
+
+        Notification::assertNotSentTo($this->creator, StuckCrewExecutionNotification::class);
+        $this->assertEqualsCanonicalizing(
+            [$this->owner->id, $this->admin->id],
+            UserNotification::withoutGlobalScopes()->where('type', 'crew.stuck')->pluck('user_id')->all(),
+        );
     }
 
     public function test_stuck_crew_notification_is_mail_only(): void

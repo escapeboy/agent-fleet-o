@@ -45,25 +45,36 @@ class NotifyCrewExecutionFailedAction
                 .Str::limit((string) $execution->getAttribute('error_message'), 200);
 
             foreach ($userIds->filter()->unique() as $userId) {
-                $this->notifications->notify(
-                    userId: (string) $userId,
-                    teamId: $teamId,
-                    type: 'crew.execution.failed',
-                    title: 'Crew Execution Failed',
-                    body: $body,
-                    actionUrl: $url,
-                    data: [
-                        'crew_execution_id' => $execution->id,
-                        'url' => $url,
-                        ...($reason === null ? [] : ['reason' => $reason]),
-                    ],
-                );
+                // One recipient's error must not cost the others their alert.
+                try {
+                    $this->notifications->notify(
+                        userId: (string) $userId,
+                        teamId: $teamId,
+                        type: 'crew.execution.failed',
+                        title: 'Crew Execution Failed',
+                        body: $body,
+                        actionUrl: $url,
+                        data: [
+                            'crew_execution_id' => $execution->id,
+                            'url' => $url,
+                            ...($reason === null ? [] : ['reason' => $reason]),
+                        ],
+                    );
+                } catch (\Throwable $e) {
+                    $this->logFailure($execution, $e, (string) $userId);
+                }
             }
         } catch (\Throwable $e) {
-            Log::warning('NotifyCrewExecutionFailedAction: notification failed', [
-                'crew_execution_id' => $execution->id,
-                'error' => $e->getMessage(),
-            ]);
+            $this->logFailure($execution, $e);
         }
+    }
+
+    private function logFailure(CrewExecution $execution, \Throwable $e, ?string $userId = null): void
+    {
+        Log::warning('NotifyCrewExecutionFailedAction: notification failed', [
+            'crew_execution_id' => $execution->id,
+            'user_id' => $userId,
+            'error' => $e->getMessage(),
+        ]);
     }
 }

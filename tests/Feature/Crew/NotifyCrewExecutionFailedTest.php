@@ -176,6 +176,28 @@ class NotifyCrewExecutionFailedTest extends TestCase
         $this->assertAlerted([]);
     }
 
+    public function test_late_failure_of_a_completed_run_changes_nothing_and_gives_no_alert(): void
+    {
+        $execution = $this->makeExecution(['coordinator' => ['id' => $this->agent->id], 'workers' => []]);
+        $this->mock(AiGatewayInterface::class, function (MockInterface $mock) use ($execution) {
+            $mock->shouldReceive('complete')->once()->andReturnUsing(function () use ($execution) {
+                CrewExecution::withoutGlobalScopes()->whereKey($execution->id)
+                    ->update(['status' => CrewExecutionStatus::Completed->value]);
+
+                throw new RuntimeException('gateway down');
+            });
+        });
+
+        $this->runCoordinator($execution);
+        $this->failRun($execution, 'late');
+        (new ExecuteCrewJob($execution->id, $this->team->id))->failed(new RuntimeException('worker died'));
+
+        $fresh = $this->reload($execution);
+        $this->assertSame(CrewExecutionStatus::Completed, $fresh->status);
+        $this->assertNull($fresh->error_message);
+        $this->assertAlerted([]);
+    }
+
     public function test_resumed_run_that_fails_again_alerts_again(): void
     {
         $execution = $this->makeExecution();
@@ -225,6 +247,7 @@ class NotifyCrewExecutionFailedTest extends TestCase
 
         $this->runCoordinator($execution);
 
+        $this->assertSame('failed elsewhere', $this->reload($execution)->error_message);
         $this->assertAlerted([$this->creator, $this->owner, $this->admin]);
     }
 
@@ -252,7 +275,8 @@ class NotifyCrewExecutionFailedTest extends TestCase
     public function test_notification_error_does_not_escape(): void
     {
         $this->mock(NotificationService::class, function (MockInterface $mock) {
-            $mock->shouldReceive('notify')->atLeast()->once()->andThrow(new RuntimeException('down'));
+            // Creator, owner and admin: an error for one does not skip the others.
+            $mock->shouldReceive('notify')->times(3)->andThrow(new RuntimeException('down'));
         });
         $execution = $this->makeExecution();
 
