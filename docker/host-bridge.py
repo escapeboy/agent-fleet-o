@@ -16,6 +16,7 @@ import json
 import hmac
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -120,6 +121,27 @@ def authenticate(headers: dict) -> bool:
     return hmac.compare_digest(BRIDGE_SECRET, match.group(1))
 
 
+def build_command(agent_key: str, binary_path: str, model=None, prompt_file: str | None = None) -> str:
+    """Build the shell command for an agent from its command template."""
+    paths = {"binary": shlex.quote(binary_path)}
+    if prompt_file is not None:
+        paths["prompt_file"] = shlex.quote(prompt_file)
+    command = AGENTS[agent_key]["command_template"].format(**paths)
+
+    model = model.strip() if isinstance(model, str) else ""
+    # The gateway can send the agent's own key as the model ('local' provider).
+    skipped = {
+        "claude-code": ("", "auto", "claude-code"),
+        "cursor": ("", "auto"),
+        "codex": ("",),
+    }
+    # Appended after format() so braces in a model name stay literal.
+    if model not in skipped[agent_key]:
+        command += " --model " + shlex.quote(model)
+
+    return command
+
+
 # ---------------------------------------------------------------------------
 # HTTP Handler
 # ---------------------------------------------------------------------------
@@ -218,13 +240,6 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 }, 404)
                 return
 
-            template = agent["command_template"]
-            if model and agent_key == "codex":
-                # --model is an exec subcommand flag
-                template = template + " --model " + model
-            if model and model != "auto" and agent_key == "cursor":
-                template = template + " --model " + model
-
             # Resolve working directory
             cwd = workdir if workdir and os.path.isdir(workdir) else str(CONFIG_PATH.parent.parent)
 
@@ -238,9 +253,9 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     os.write(tmp_fd, prompt.encode())
                 finally:
                     os.close(tmp_fd)
-                command = template.format(binary=binary_path, prompt_file=tmp_prompt_file)
+                command = build_command(agent_key, binary_path, model, tmp_prompt_file)
             else:
-                command = template.format(binary=binary_path)
+                command = build_command(agent_key, binary_path, model)
 
             start = time.monotonic_ns()
 
