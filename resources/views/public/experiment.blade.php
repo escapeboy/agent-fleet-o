@@ -1,6 +1,7 @@
 <x-layouts.public
     :title="$experiment->title . ' — ' . config('app.name')"
     :description="$experiment->thesis ?? 'Shared experiment from ' . config('app.name')"
+    robots="noindex, nofollow"
 >
     {{-- Simple header --}}
     <div class="border-b border-gray-200 bg-white">
@@ -59,6 +60,46 @@
             @endif
         </div>
 
+        {{-- Deliverables --}}
+        @if(!empty($deliverables))
+            <div class="mb-8">
+                <h2 class="mb-4 text-lg font-semibold text-gray-900">Deliverables</h2>
+                <div class="space-y-3">
+                    @foreach($deliverables as $deliverable)
+                        <div class="rounded-xl border border-gray-200 bg-white p-4">
+                            <h3 class="font-medium text-gray-900">{{ $deliverable['name'] }}</h3>
+
+                            @if($deliverable['note'])
+                                <p class="mt-2 text-sm text-gray-500">{{ $deliverable['note'] }}</p>
+                            @elseif($deliverable['content'] !== null)
+                                <div class="mt-3">
+                                    @switch($deliverable['category'])
+                                        @case('website')
+                                            <a href="{{ $deliverable['content'] }}" rel="noopener noreferrer nofollow" target="_blank"
+                                                class="break-all text-sm text-primary-600 hover:underline">{{ $deliverable['content'] }}</a>
+                                            @break
+                                        @case('markdown')
+                                            <div class="prose-output text-sm text-gray-700">{!! $deliverable['content'] !!}</div>
+                                            @break
+                                        @case('html')
+                                            <iframe sandbox="" referrerpolicy="no-referrer" loading="lazy" title="{{ $deliverable['name'] }}"
+                                                class="h-96 w-full rounded-lg border border-gray-200"
+                                                srcdoc="{{ $deliverable['content'] }}"></iframe>
+                                            @break
+                                        @case('image')
+                                            <img src="{{ $deliverable['content'] }}" alt="{{ $deliverable['name'] }}" class="max-w-full rounded-lg">
+                                            @break
+                                        @default
+                                            <pre class="max-h-96 overflow-auto whitespace-pre-wrap rounded-lg bg-gray-50 p-3 text-xs text-gray-700">{{ $deliverable['content'] }}</pre>
+                                    @endswitch
+                                </div>
+                            @endif
+                        </div>
+                    @endforeach
+                </div>
+            </div>
+        @endif
+
         {{-- Stages --}}
         @if($config['show_stages'] && $stages->isNotEmpty())
             <div class="mb-8">
@@ -87,17 +128,26 @@
                                 @endif
                             </div>
 
-                            @if($config['show_outputs'] && !empty($stage->output_snapshot))
-                                @php
-                                    $outputText = is_array($stage->output_snapshot)
-                                        ? ($stage->output_snapshot['summary'] ?? null)
-                                        : $stage->output_snapshot;
-                                @endphp
-                                @if($outputText)
-                                    <div class="mt-3 rounded-lg bg-gray-50 p-3 text-sm text-gray-600">
-                                        <p class="line-clamp-4">{{ $outputText }}</p>
-                                    </div>
-                                @endif
+                            @if($result = $stageResults[$stage->getKey()] ?? null)
+                                <div class="mt-3 space-y-2 rounded-lg bg-gray-50 p-3 text-sm text-gray-600">
+                                    @if($result['summary'] !== null)
+                                        <p class="line-clamp-4">{{ $result['summary'] }}</p>
+                                    @endif
+                                    @foreach($result['details'] as $key => $value)
+                                        <div>
+                                            <p class="font-medium text-gray-700">{{ ucfirst(str_replace('_', ' ', $key)) }}</p>
+                                            @if(is_array($value))
+                                                <ul class="list-disc pl-5">
+                                                    @foreach($value as $item)
+                                                        <li>{{ $item }}</li>
+                                                    @endforeach
+                                                </ul>
+                                            @else
+                                                <p class="whitespace-pre-line">{{ $value }}</p>
+                                            @endif
+                                        </div>
+                                    @endforeach
+                                </div>
                             @endif
                         </div>
                     @endforeach

@@ -50,6 +50,8 @@ class ExperimentDetailPage extends Component
 
     public bool $shareShowOutputs = true;
 
+    public bool $shareShowDeliverables = false;
+
     public string $shareExpiresAt = '';
 
     /** @var array<int, array> */
@@ -264,6 +266,7 @@ class ExperimentDetailPage extends Component
         $this->shareShowCosts = (bool) ($config['show_costs'] ?? false);
         $this->shareShowStages = (bool) ($config['show_stages'] ?? true);
         $this->shareShowOutputs = (bool) ($config['show_outputs'] ?? true);
+        $this->shareShowDeliverables = (bool) ($config['show_deliverables'] ?? false);
         $this->shareExpiresAt = $config['expires_at'] ?? '';
         $this->showShareModal = true;
     }
@@ -274,6 +277,8 @@ class ExperimentDetailPage extends Component
 
         $this->experiment->generateShareToken();
         $this->experiment = $this->experiment->fresh();
+        // A new link always starts with deliverables off.
+        $this->shareShowDeliverables = false;
         $this->updateShareConfig();
     }
 
@@ -286,6 +291,7 @@ class ExperimentDetailPage extends Component
                 'show_costs' => $this->shareShowCosts,
                 'show_stages' => $this->shareShowStages,
                 'show_outputs' => $this->shareShowOutputs,
+                'show_deliverables' => $this->shareShowDeliverables,
                 'expires_at' => $this->shareExpiresAt ?: null,
             ],
         ]);
