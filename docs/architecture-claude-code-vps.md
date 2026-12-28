@@ -118,6 +118,9 @@ VPS host (fleetq.net):
 // Non-assistant runs add --permission-mode dontAsk with the agent's --settings
 // allow/deny list (ClaudeCodeSettingsBuilder::forAgent); tool calls the CLI
 // denies become claude_code_permission approval proposals.
+// The same settings carry a PreToolUse hook (ClaudeCodeCommandRuleHook) that
+// enforces the agent's shell command rules. Refused Ask rules are logged in the
+// ephemeral directory and become proposals before it is removed.
 
 // new 'vps' sub-config
 'vps' => [

@@ -49,8 +49,8 @@
     <x-docs.callout type="warning">
         This allow/deny list and the approvals below apply only to Claude Code running directly on the FleetQ host.
         Runs that go through the bridge do not receive this list: they follow the Claude Code CLI settings on the
-        bridge machine, so restrict tools there. The hosted VPS runner, available to super-admins only, is also a
-        separate path and is not covered by this list.
+        bridge machine, so restrict tools there. The hosted VPS runner, available to super-admins only, receives the same list
+        for its non-assistant runs, and its refused tool calls become approval requests too.
     </x-docs.callout>
 
     {{-- Approvals --}}
@@ -121,10 +121,26 @@
         @endforeach
     </ul>
 
+    <p class="mt-2 text-sm text-gray-600">
+        The rules are enforced only for Claude Code started directly on the FleetQ host, including the hosted VPS runner,
+        through a <code class="text-xs">PreToolUse</code> hook on the <code class="text-xs">Bash</code> and
+        <code class="text-xs">Monitor</code> tools. Bridge and Codex runs are not covered.
+    </p>
+    <ul class="mt-2 list-disc space-y-1 pl-5 text-sm text-gray-600">
+        <li><strong>Block</strong>: the command is refused. An approval never lifts it.</li>
+        <li><strong>Ask</strong>: the command is refused now and FleetQ creates an approval request for that rule's prefix.
+            After approval the command is allowed from the next run.</li>
+        <li><strong>Allow</strong>: the command goes on to the permission list above.</li>
+        <li>Commands hidden in substitutions, <code class="text-xs">eval</code> or <code class="text-xs">sh -c</code> are
+            refused without an approval request, unless a Block rule already refuses them.</li>
+        <li>If the check cannot run, the command is refused. If an agent's stored rules are invalid, its shell is turned off.</li>
+    </ul>
+
     <x-docs.callout type="warning">
-        Command rules are saved and validated, but they are <strong>not yet enforced</strong> in any run (Claude Code or Codex).
-        Today, turn shell access off with <code class="rounded bg-gray-100 px-1 text-xs">allow_shell = false</code> and use
-        the permission list above to limit what a Claude Code agent can run.
+        Rules match command text and are <strong>not a sandbox</strong>. They do not see what happens inside scripts,
+        aliases or other interpreters, or a subcommand with flags placed before it
+        (<code class="text-xs">git -C dir push</code>). To take the shell away completely, set
+        <code class="rounded bg-gray-100 px-1 text-xs">allow_shell = false</code>.
     </x-docs.callout>
 
     {{-- Codex --}}

@@ -43,6 +43,15 @@ class AgentDetailCommandRulesTest extends TestCase
             ->assertSet('editCommandRules', "ask: git push\nask: rm -rf\nblock: sudo");
     }
 
+    public function test_form_hint_states_where_rules_are_enforced(): void
+    {
+        Livewire::test(AgentDetailPage::class, ['agent' => $this->agent])
+            ->call('startEdit')
+            ->assertSee('Enforced only for Claude Code started directly on the FleetQ host')
+            ->assertSee('not for bridge or Codex runs')
+            ->assertDontSee('not yet applied');
+    }
+
     public function test_start_edit_shows_stored_rules(): void
     {
         $this->agent->update(['config' => ['command_rules' => [['prefix' => 'npm publish', 'action' => 'block']]]]);
