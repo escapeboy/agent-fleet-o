@@ -7,6 +7,7 @@ use App\Domain\Agent\Actions\RecordAgentConfigRevisionAction;
 use App\Domain\Agent\DTOs\CommandRule;
 use App\Domain\Agent\Enums\AgentScope;
 use App\Domain\Agent\Enums\ExecutionTier;
+use App\Domain\Agent\Enums\ToolJudgeMode;
 use App\Domain\Agent\Models\Agent;
 use App\Domain\Agent\Services\AgentEgressPolicy;
 use App\Domain\Budget\Services\BudgetCapPermission;
@@ -115,6 +116,9 @@ class AgentUpdateTool extends Tool
             'egress_allowlist' => $schema->array()
                 ->items($schema->string())
                 ->description('Hostnames or "*.domain" wildcards this agent\'s HTTP MCP and browser tools may reach (max 100). [] blocks all; null clears it (no limit). Does not cover stdio MCP, bash or Claude Code runs.'),
+            'tool_judge' => $schema->string()
+                ->description('Second-model check before shell, file-write and SSH tools run by the platform (not Claude Code or other CLI runs). approval holds a call that is not explicitly allowed for a person, block refuses it, off removes the check. A call is also held or blocked when the judge cannot be reached or gives no usable answer. Adds a model call, with its cost and delay, per tool call.')
+                ->enum(['off', 'approval', 'block']),
             'owner_user_id' => $schema->string()
                 ->description('UUID of a team member responsible for this agent; empty string clears; team-scope agents only'),
         ];
@@ -160,6 +164,7 @@ class AgentUpdateTool extends Tool
             'egress_allowlist' => 'nullable|array|max:100',
             'egress_allowlist.*' => 'string|max:255',
             'owner_user_id' => 'nullable|string',
+            'tool_judge' => 'nullable|string|in:off,approval,block',
         ]);
 
         $teamId = (app()->bound('mcp.team_id') ? app('mcp.team_id') : null) ?? auth()->user()?->current_team_id;
@@ -383,6 +388,17 @@ class AgentUpdateTool extends Tool
             $data['config'] = $currentConfig;
         }
 
+        // tool_judge: stored in agent.config JSONB; "off" removes the key
+        if (isset($validated['tool_judge'])) {
+            $currentConfig = $data['config'] ?? $agent->config ?? [];
+            if ($validated['tool_judge'] === 'off') {
+                unset($currentConfig[ToolJudgeMode::CONFIG_KEY]);
+            } else {
+                $currentConfig[ToolJudgeMode::CONFIG_KEY] = $validated['tool_judge'];
+            }
+            $data['config'] = $currentConfig;
+        }
+
         // owner_user_id: team-scope agents only; must be a member of the agent's team; empty string clears.
         // Kept out of $data so an owner-only change does not trigger the eval gate.
         $ownerChange = [];
@@ -414,7 +430,7 @@ class AgentUpdateTool extends Tool
         }
 
         if (empty($data) && empty($ownerChange)) {
-            return $this->invalidArgumentError('No fields to update. Provide at least one of: name, role, goal, backstory, personality, provider, model, budget_cap_credits, budget_period, run_cap, run_cap_window_hours, budget_saver_provider, budget_saver_model, budget_saver_threshold_pct, tool_profile, environment, execution_tier, reasoning_effort, use_tool_search, tool_search_top_k, sandbox_profile, thinking_budget, knowledge_base_id, evaluation_enabled, evaluation_sample_rate, heartbeat_definition, command_rules, egress_allowlist, owner_user_id.');
+            return $this->invalidArgumentError('No fields to update. Provide at least one of: name, role, goal, backstory, personality, provider, model, budget_cap_credits, budget_period, run_cap, run_cap_window_hours, budget_saver_provider, budget_saver_model, budget_saver_threshold_pct, tool_profile, environment, execution_tier, reasoning_effort, use_tool_search, tool_search_top_k, sandbox_profile, thinking_budget, knowledge_base_id, evaluation_enabled, evaluation_sample_rate, heartbeat_definition, command_rules, egress_allowlist, owner_user_id, tool_judge.');
         }
 
         // Eval-gate (eve borrow): when enabled and an eval dataset is configured,

@@ -48,10 +48,10 @@ class ToolTranslator
      *
      * @return array<PrismToolObject>
      */
-    public function toPrismTools(Tool $tool, array $overrides = [], ?array $orgPolicy = null, ?SandboxedWorkspace $workspace = null, ?Agent $agent = null, ?ToolProgramContext $programContext = null): array
+    public function toPrismTools(Tool $tool, array $overrides = [], ?array $orgPolicy = null, ?SandboxedWorkspace $workspace = null, ?Agent $agent = null, ?ToolProgramContext $programContext = null, ?string $task = null): array
     {
         if ($tool->isBuiltIn()) {
-            return $this->translateBuiltInTool($tool, $overrides, $orgPolicy, $workspace, $agent, $programContext);
+            return $this->translateBuiltInTool($tool, $overrides, $orgPolicy, $workspace, $agent, $programContext, $task);
         }
 
         if ($tool->isMcp()) {
@@ -227,16 +227,16 @@ class ToolTranslator
     /**
      * Build PrismPHP Tools for built-in host capabilities.
      */
-    private function translateBuiltInTool(Tool $tool, array $overrides, ?array $orgPolicy = null, ?SandboxedWorkspace $workspace = null, ?Agent $agent = null, ?ToolProgramContext $programContext = null): array
+    private function translateBuiltInTool(Tool $tool, array $overrides, ?array $orgPolicy = null, ?SandboxedWorkspace $workspace = null, ?Agent $agent = null, ?ToolProgramContext $programContext = null, ?string $task = null): array
     {
         $kind = BuiltInToolKind::tryFrom($tool->transport_config['kind'] ?? 'bash');
 
         return match ($kind) {
             BuiltInToolKind::ProgrammaticToolCalling => $this->buildToolProgramTools($workspace, $programContext, $agent),
-            BuiltInToolKind::Bash => $this->buildBashTools($tool, $overrides, $orgPolicy, $workspace, $agent),
-            BuiltInToolKind::Filesystem => $this->buildFilesystemTools($tool, $overrides, $workspace, $agent),
+            BuiltInToolKind::Bash => $this->buildBashTools($tool, $overrides, $orgPolicy, $workspace, $agent, $task),
+            BuiltInToolKind::Filesystem => $this->buildFilesystemTools($tool, $overrides, $workspace, $agent, $task),
             BuiltInToolKind::Browser => $this->buildBrowserTools($tool, $agent),
-            BuiltInToolKind::Ssh => $this->buildSshTools($tool, $overrides, $agent),
+            BuiltInToolKind::Ssh => $this->buildSshTools($tool, $overrides, $agent, $task),
             BuiltInToolKind::BrowserRelay => $this->buildBrowserRelayTools($tool),
             BuiltInToolKind::ComputerUse => $this->buildComputerUseTools($tool),
             BuiltInToolKind::BrowserUseCloud => $this->buildBrowserUseCloudTools($tool, $agent),
@@ -246,7 +246,7 @@ class ToolTranslator
         };
     }
 
-    private function buildBashTools(Tool $tool, array $overrides, ?array $orgPolicy = null, ?SandboxedWorkspace $workspace = null, ?Agent $agent = null): array
+    private function buildBashTools(Tool $tool, array $overrides, ?array $orgPolicy = null, ?SandboxedWorkspace $workspace = null, ?Agent $agent = null, ?string $task = null): array
     {
         $config = $tool->transport_config;
         $allowedCommands = $config['allowed_commands'] ?? [
@@ -267,9 +267,9 @@ class ToolTranslator
                 ->for("Execute a shell command. Allowed commands: {$commandDescription}. Working directory restricted to: {$pathDescription}")
                 ->withStringParameter('command', 'The shell command to execute')
                 ->withStringParameter('working_directory', 'Working directory relative to sandbox root (sandbox mode) or absolute path', required: false)
-                ->using(function (string $command, ?string $working_directory = null) use ($allowedCommands, $allowedPaths, $timeout, $maxOutputChars, $orgPolicy, $workspace, $tool, $credentialEnv, $agent): string {
+                ->using(function (string $command, ?string $working_directory = null) use ($allowedCommands, $allowedPaths, $timeout, $maxOutputChars, $orgPolicy, $workspace, $tool, $credentialEnv, $agent, $task): string {
                     // Per-tool-call governance (reviewer-lockout + OnToolCall guardrails).
-                    if (($denied = $this->governanceDenial($agent, 'bash_execute', ['command' => $command, 'working_directory' => $working_directory], $tool, $workspace)) !== null) {
+                    if (($denied = $this->governanceDenial($agent, 'bash_execute', ['command' => $command, 'working_directory' => $working_directory], $tool, $workspace, $task)) !== null) {
                         return $denied;
                     }
 
@@ -427,7 +427,7 @@ class ToolTranslator
         return "Command failed (exit {$result->exitCode()}): {$errorOutput}";
     }
 
-    private function buildFilesystemTools(Tool $tool, array $overrides, ?SandboxedWorkspace $workspace = null, ?Agent $agent = null): array
+    private function buildFilesystemTools(Tool $tool, array $overrides, ?SandboxedWorkspace $workspace = null, ?Agent $agent = null, ?string $task = null): array
     {
         $config = $tool->transport_config;
         $allowedPaths = $config['allowed_paths'] ?? ['/tmp/agent-workspace'];
@@ -492,9 +492,9 @@ class ToolTranslator
                 ->for("Write content to a file. Paths restricted to: {$pathDescription}")
                 ->withStringParameter('path', 'Path to the file (relative to sandbox root in sandbox mode, absolute otherwise)')
                 ->withStringParameter('content', 'The content to write')
-                ->using(function (string $path, string $content) use ($allowedPaths, $workspace, $agent, $tool): string {
+                ->using(function (string $path, string $content) use ($allowedPaths, $workspace, $agent, $tool, $task): string {
                     // Per-tool-call governance (reviewer-lockout + OnToolCall guardrails).
-                    if (($denied = $this->governanceDenial($agent, 'file_write', ['path' => $path, 'content' => $content], $tool, $workspace)) !== null) {
+                    if (($denied = $this->governanceDenial($agent, 'file_write', ['path' => $path, 'content' => $content], $tool, $workspace, $task)) !== null) {
                         return $denied;
                     }
 
@@ -1186,7 +1186,7 @@ class ToolTranslator
         ];
     }
 
-    private function buildSshTools(Tool $tool, array $overrides, ?Agent $agent = null): array
+    private function buildSshTools(Tool $tool, array $overrides, ?Agent $agent = null, ?string $task = null): array
     {
         $config = $tool->transport_config;
         $host = $config['host'] ?? null;
@@ -1211,9 +1211,9 @@ class ToolTranslator
             PrismTool::as('ssh_execute')
                 ->for("Execute a command on {$username}@{$host}:{$port} via SSH. {$allowedDesc}")
                 ->withStringParameter('command', 'The command to execute on the remote server')
-                ->using(function (string $command) use ($teamId, $host, $port, $username, $credentialId, $allowedCommands, $timeout, $sshExecutor, $agent, $tool): string {
+                ->using(function (string $command) use ($teamId, $host, $port, $username, $credentialId, $allowedCommands, $timeout, $sshExecutor, $agent, $tool, $task): string {
                     // Per-tool-call governance (reviewer-lockout + OnToolCall guardrails).
-                    if (($denied = $this->governanceDenial($agent, 'ssh_execute', ['command' => $command], $tool)) !== null) {
+                    if (($denied = $this->governanceDenial($agent, 'ssh_execute', ['command' => $command], $tool, task: $task)) !== null) {
                         return $denied;
                     }
 
@@ -1264,12 +1264,12 @@ class ToolTranslator
     /**
      * Run the per-tool-call governor for a mutating built-in tool. Returns a
      * ready-to-return Error string when the call is blocked, or null to proceed.
-     * A no-op when no agent context is available or governance is disabled — so
-     * the legacy tool path is byte-for-byte unchanged.
+     * A no-op when no agent context is available, or governance is disabled and
+     * the agent has no tool judge — so the legacy tool path is unchanged.
      *
      * @param  array<string, mixed>  $args
      */
-    private function governanceDenial(?Agent $agent, string $toolName, array $args, ?Tool $tool = null, ?SandboxedWorkspace $workspace = null): ?string
+    private function governanceDenial(?Agent $agent, string $toolName, array $args, ?Tool $tool = null, ?SandboxedWorkspace $workspace = null, ?string $task = null): ?string
     {
         if ($agent === null) {
             return null;
@@ -1283,7 +1283,7 @@ class ToolTranslator
             'sidecar_session_id' => $workspace?->sidecarSessionId(),
         ];
 
-        $reason = app(ToolCallGovernor::class)->assert($agent, $toolName, $args, $replayContext);
+        $reason = app(ToolCallGovernor::class)->assert($agent, $toolName, $args, $replayContext, $task);
 
         return $reason === null ? null : "Error: blocked by governance — {$reason}";
     }

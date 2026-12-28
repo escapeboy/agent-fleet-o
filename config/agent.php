@@ -250,7 +250,8 @@ return [
     | When enabled, mutating built-in tool calls (bash_execute, file_write,
     | ssh_execute) pass through ToolCallGovernor before running: active
     | reviewer-lockouts and OnToolCall guardrail hooks can block the call.
-    | Off by default — the governor is a hard no-op when disabled.
+    | Off by default — these checks are skipped when disabled (the per-agent
+    | tool_judge below is separate).
     */
     'tool_governance' => [
         'enabled' => (bool) env('AGENT_TOOL_GOVERNANCE_ENABLED', false),
@@ -303,5 +304,20 @@ return [
         // bounds the number of host tool runs.
         'max_total_calls' => (int) env('AGENT_PROGRAMMATIC_TOOL_CALLING_MAX_TOTAL_CALLS', 50),
         'max_output_chars' => (int) env('AGENT_PROGRAMMATIC_TOOL_CALLING_MAX_OUTPUT_CHARS', 8000),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Second-model check of tool calls
+    |--------------------------------------------------------------------------
+    | Opt-in per agent (agents.config.tool_judge = approval | block): a second
+    | model judges bash_execute, file_write and ssh_execute before they run.
+    | Fail closed: only an explicit allow lets the call run; a deny, an
+    | unreachable judge or an unusable answer holds or blocks it.
+    | model: optional 'provider/model' for the judge; empty uses the team or
+    | platform default. Ignored for confidential and restricted agents.
+    */
+    'tool_judge' => [
+        'model' => env('AGENT_TOOL_JUDGE_MODEL', ''),
     ],
 ];
