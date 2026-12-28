@@ -39,7 +39,7 @@
                 <tr>
                     <td class="py-2.5 pl-4 pr-6 font-medium text-gray-900">Approval requests</td>
                     <td class="py-2.5 pr-6 text-xs text-gray-600">
-                        When a workflow node or experiment stage requires human approval before continuing, and once more (in-app and push) shortly before a pending approval expires
+                        When a workflow node or experiment stage requires human approval before continuing, and once more (in-app, push and email) shortly before a pending approval expires
                     </td>
                     <td class="py-2.5 pr-4 text-xs text-gray-600">In-app, Email</td>
                 </tr>
@@ -155,6 +155,12 @@
         </table>
     </div>
 
+    <p class="mt-3 text-sm text-gray-600">
+        Emails for approval, budget, run-cap, risk and usage alerts are limited to
+        {{ \App\Domain\Shared\Services\NotificationService::EMAIL_LIMIT }} per hour for each user and notification type.
+        Alerts over the limit are not emailed; in-app and push delivery are not affected.
+    </p>
+
     <x-docs.callout type="info">
         Preferences are per-user, not per-team. Each team member manages their own delivery settings independently.
         Team owners and admins cannot override individual member preferences.
@@ -232,8 +238,8 @@
     </div>
 
     <x-docs.code lang="bash">
-# List the 10 most recent unread notifications
-notification_manage action=list unread=true limit=10
+# List your most recent unread notifications (up to 20)
+notification_manage action=list_unread
 
 # Mark all notifications as read
 notification_manage action=mark_all_read
@@ -241,8 +247,8 @@ notification_manage action=mark_all_read
 # Read current notification preferences
 notification_manage action=get_preferences
 
-# Disable email for budget alerts
-notification_manage action=update_preferences type=budget_alert channel=email enabled=false</x-docs.code>
+# Disable email for budget alerts (types left out keep their saved value)
+notification_manage action=update_preferences preferences='{"budget.exceeded":["in_app","push"]}'</x-docs.code>
 
     {{-- Webhook Notifications --}}
     <h2 class="mt-10 text-xl font-bold text-gray-900">Webhook notifications</h2>

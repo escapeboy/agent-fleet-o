@@ -20,6 +20,7 @@ use App\Domain\Experiment\Models\PlaybookStep;
 use App\Domain\Shared\Jobs\SendPushNotificationJob;
 use App\Domain\Shared\Models\Team;
 use App\Domain\Shared\Models\UserNotification;
+use App\Domain\Shared\Notifications\AlertEmailNotification;
 use App\Domain\Shared\Services\NotificationService;
 use App\Domain\Workflow\Enums\WorkflowNodeType;
 use App\Domain\Workflow\Enums\WorkflowStatus;
@@ -31,6 +32,7 @@ use App\Infrastructure\AI\DTOs\AiResponseDTO;
 use App\Infrastructure\AI\DTOs\AiUsageDTO;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Notifications\SendQueuedNotifications;
 use Illuminate\Support\Facades\Queue;
 use Mockery;
 use Mockery\MockInterface;
@@ -161,6 +163,26 @@ class PendingApprovalNotificationTest extends TestCase
 
         $this->assertSame(1, $this->requestedFor($this->admin));
         Queue::assertPushed(SendPushNotificationJob::class, fn (SendPushNotificationJob $job) => $job->userId === $this->admin->id);
+    }
+
+    public function test_approval_request_queues_email_for_approvers_only(): void
+    {
+        $this->member->update(['notification_preferences' => ['approval.requested' => ['in_app']]]);
+
+        app(CreateApprovalRequestAction::class)->execute($this->experiment());
+
+        $recipients = [];
+        Queue::assertPushed(SendQueuedNotifications::class, function (SendQueuedNotifications $job) use (&$recipients) {
+            if ($job->notification instanceof AlertEmailNotification) {
+                foreach ($job->notifiables as $notifiable) {
+                    $recipients[] = $notifiable->getKey();
+                }
+            }
+
+            return true;
+        });
+
+        $this->assertEqualsCanonicalizing([$this->owner->id, $this->admin->id], $recipients);
     }
 
     public function test_pending_human_task_notifies_and_auto_approved_human_task_does_not(): void

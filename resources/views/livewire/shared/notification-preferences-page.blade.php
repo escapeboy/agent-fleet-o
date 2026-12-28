@@ -106,7 +106,7 @@
                         @foreach($availableChannels as $type => $channels)
                             <tr class="hover:bg-gray-50/50">
                                 <td class="px-6 py-3.5 text-sm text-gray-700">
-                                    {{ $typeLabels[$type] }}
+                                    {{ $typeLabels[$type] ?? $type }}
                                 </td>
                                 @foreach(array_keys($channelLabels) as $channel)
                                     <td class="px-6 py-3.5 text-center">
