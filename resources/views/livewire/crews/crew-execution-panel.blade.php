@@ -127,7 +127,7 @@
                             :error="$errors->first('note')" />
                     </div>
                     <button type="submit" wire:loading.attr="disabled" wire:target="addNote"
-                        class="rounded bg-blue-100 px-3 py-1.5 text-sm font-medium text-blue-700 hover:bg-blue-200 disabled:cursor-not-allowed disabled:opacity-50 sm:mt-6">
+                        class="min-h-11 rounded bg-blue-100 px-3 py-1.5 text-sm font-medium text-blue-700 hover:bg-blue-200 disabled:cursor-not-allowed disabled:opacity-50 sm:mt-6 sm:min-h-0">
                         <span wire:loading.remove wire:target="addNote">Add note</span>
                         <span wire:loading wire:target="addNote">Adding…</span>
                     </button>
@@ -136,7 +136,7 @@
         @else
             {{-- A refused submit can also hide the form; the reason must still show. --}}
             @error('note')
-                <div class="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">{{ $message }}</div>
+                <div role="alert" class="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">{{ $message }}</div>
             @enderror
         @endif
 
@@ -148,7 +148,7 @@
                         <li wire:key="operator-note-{{ $operatorNote->id }}" class="rounded-lg bg-gray-50 p-2.5">
                             <div class="mb-1 flex items-center gap-1.5">
                                 <span class="text-xs font-medium text-gray-700">{{ $operatorNote->agent_name }}</span>
-                                <span class="text-[10px] text-gray-400">{{ $operatorNote->created_at?->diffForHumans() }}</span>
+                                <span class="text-[10px] text-gray-500">{{ $operatorNote->created_at?->diffForHumans() }}</span>
                             </div>
                             <div class="whitespace-pre-wrap break-words text-sm text-gray-700">{{ $operatorNote->content }}</div>
                         </li>
