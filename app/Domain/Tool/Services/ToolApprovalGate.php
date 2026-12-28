@@ -53,6 +53,8 @@ final class ToolApprovalGate
 
     public const CONSUMER_PREDICATE = 'argument_predicate';
 
+    public const CONSUMER_JUDGE = 'tool_judge';
+
     public const SOURCE_CONDITION = 'approval_condition';
 
     public const DEFAULT_TIMEOUT_MINUTES = 30;
@@ -404,7 +406,7 @@ final class ToolApprovalGate
         app()->instance(self::BYPASS_BINDING, [
             'tool' => $toolName,
             'agent_id' => $agentId,
-            'consumers' => [self::CONSUMER_ASK => true, self::CONSUMER_PREDICATE => true],
+            'consumers' => [self::CONSUMER_ASK => true, self::CONSUMER_PREDICATE => true, self::CONSUMER_JUDGE => true],
         ]);
 
         try {

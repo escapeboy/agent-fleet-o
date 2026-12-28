@@ -2,8 +2,11 @@
 
 namespace App\Mcp\Tools\Agent;
 
+use App\Domain\Agent\Models\Agent;
 use App\Domain\Agent\Models\AgentHook;
+use App\Domain\Shared\Scopes\TeamScope;
 use App\Mcp\Attributes\AssistantTool;
+use App\Mcp\Concerns\HasStructuredErrors;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
@@ -16,6 +19,8 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 #[AssistantTool('read')]
 class AgentHookListTool extends Tool
 {
+    use HasStructuredErrors;
+
     protected string $name = 'agent_hook_list';
 
     protected string $description = 'List lifecycle hooks for an agent. Returns both agent-specific and team-wide (class-level) hooks.';
@@ -31,11 +36,23 @@ class AgentHookListTool extends Tool
 
     public function handle(Request $request): Response
     {
-        $teamId = auth()->user()->current_team_id;
+        $teamId = (app()->bound('mcp.team_id') ? app('mcp.team_id') : null) ?? auth()->user()?->current_team_id;
+        if (! $teamId) {
+            return $this->permissionDeniedError('No current team.');
+        }
 
-        $hooks = AgentHook::where('team_id', $teamId)
-            ->where(function ($q) use ($request) {
-                $q->where('agent_id', $request->string('agent_id'))
+        $validated = $request->validate([
+            'agent_id' => 'required|string|uuid',
+        ]);
+
+        if (! Agent::withoutGlobalScope(TeamScope::class)->where('team_id', $teamId)->whereKey($validated['agent_id'])->exists()) {
+            return $this->notFoundError('agent');
+        }
+
+        $hooks = AgentHook::withoutGlobalScope(TeamScope::class)
+            ->where('team_id', $teamId)
+            ->where(function ($q) use ($validated) {
+                $q->where('agent_id', $validated['agent_id'])
                     ->orWhereNull('agent_id');
             })
             ->orderBy('position')

@@ -18,7 +18,7 @@ class ExperimentShareTool extends Tool
 
     protected string $name = 'experiment_share';
 
-    protected string $description = 'Manage public share links for an experiment. Actions: generate (create/reset token), revoke (disable sharing), get (read current config), update (modify share_config options like show_costs, expires_at).';
+    protected string $description = 'Manage public share links for an experiment. Actions: generate (create/reset token), revoke (disable sharing), get (read current config), update (modify share_config options like show_costs, show_deliverables, expires_at).';
 
     public function schema(JsonSchema $schema): array
     {
@@ -36,6 +36,8 @@ class ExperimentShareTool extends Tool
                 ->description('Whether to show pipeline stages in the public view (for update action)'),
             'show_outputs' => $schema->boolean()
                 ->description('Whether to show stage outputs in the public view (for update action)'),
+            'show_deliverables' => $schema->boolean()
+                ->description('Whether to show built files, the plan summary and evaluation findings in the public view. Off by default. Stage results also need show_outputs (for update action)'),
             'expires_at' => $schema->string()
                 ->description('ISO8601 expiry datetime after which the share link is invalid. Pass null to remove expiry. (for update action)'),
         ];
@@ -121,6 +123,7 @@ class ExperimentShareTool extends Tool
             'show_costs' => $request->get('show_costs'),
             'show_stages' => $request->get('show_stages'),
             'show_outputs' => $request->get('show_outputs'),
+            'show_deliverables' => $request->get('show_deliverables'),
         ], fn ($v) => $v !== null);
 
         // Handle expires_at separately (can be null to clear)

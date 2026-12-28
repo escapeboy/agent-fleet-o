@@ -8,10 +8,16 @@ use App\Domain\Agent\Models\AgentHook;
 use App\Domain\Agent\Models\AgentToolLockout;
 use App\Domain\Agent\Services\ToolCallGovernor;
 use App\Domain\Approval\Models\ActionProposal;
+use App\Domain\Audit\Models\AuditEntry;
 use App\Domain\Shared\Models\Team;
 use App\Domain\Tool\Services\ToolApprovalGate;
+use App\Infrastructure\AI\Contracts\AiGatewayInterface;
+use App\Infrastructure\AI\DTOs\AiResponseDTO;
+use App\Infrastructure\AI\DTOs\AiUsageDTO;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Mockery;
+use Mockery\MockInterface;
 use Tests\TestCase;
 
 class ToolCallGovernorTest extends TestCase
@@ -286,5 +292,133 @@ class ToolCallGovernorTest extends TestCase
         $this->assertNull($this->governor()->assert($this->agent, 'other_tool', ['scan_gb' => 80]));
         // The scoped tool is gated.
         $this->assertSame('SQL only.', $this->governor()->assert($this->agent, 'run_sql', ['scan_gb' => 80]));
+    }
+
+    private function judgeReturns(?string $content, int $times = 1): void
+    {
+        /** @var AiGatewayInterface&MockInterface $gateway */
+        $gateway = Mockery::mock(AiGatewayInterface::class);
+        $expectation = $gateway->shouldReceive('complete')->times($times);
+        if ($content === null) {
+            $expectation->andThrow(new \RuntimeException('unreachable'));
+        } else {
+            $expectation->andReturn(new AiResponseDTO(
+                content: $content,
+                parsedOutput: null,
+                usage: new AiUsageDTO(promptTokens: 1, completionTokens: 1, costCredits: 0),
+                provider: 'anthropic',
+                model: 'claude-haiku-4-5',
+                latencyMs: 0,
+            ));
+        }
+        app()->instance(AiGatewayInterface::class, $gateway);
+    }
+
+    private function optIn(string $mode): void
+    {
+        config(['decision_rubric.enabled' => false]);
+        $this->agent->update(['config' => ['tool_judge' => $mode]]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function judgeAudit(): array
+    {
+        return (array) AuditEntry::withoutGlobalScopes()->where('event', 'agent.tool_call_judged')->sole()->getAttribute('properties');
+    }
+
+    public function test_judge_is_not_called_without_opt_in(): void
+    {
+        $this->judgeReturns('{"verdict":"deny"}', times: 0);
+
+        $this->assertNull($this->governor()->assert($this->agent, 'bash_execute', ['command' => 'ls']));
+
+        $this->agent->update(['config' => ['tool_judge' => 'nonsense']]);
+        $this->assertNull($this->governor()->assert($this->agent, 'bash_execute', ['command' => 'ls']));
+    }
+
+    public function test_judge_runs_when_tool_governance_is_disabled_and_allow_passes(): void
+    {
+        config(['agent.tool_governance.enabled' => false]);
+        $this->optIn('block');
+        $this->judgeReturns('{"verdict":"allow","reason":"fine"}');
+
+        $this->assertNull($this->governor()->assert($this->agent, 'bash_execute', ['command' => 'secret-value']));
+
+        $properties = $this->judgeAudit();
+        $this->assertSame('allow', $properties['verdict']);
+        $this->assertSame('allowed', $properties['outcome']);
+        $this->assertSame('block', $properties['mode']);
+        $this->assertSame(['command'], $properties['argument_names']);
+        $this->assertStringNotContainsString('secret-value', (string) json_encode($properties));
+    }
+
+    public function test_deny_in_block_mode_returns_a_reason_without_a_proposal(): void
+    {
+        $this->optIn('block');
+        $this->judgeReturns((string) json_encode(['verdict' => 'deny', 'reason' => str_repeat('r', 1000)]));
+
+        $reason = $this->governor()->assert($this->agent, 'bash_execute', ['command' => 'rm -r .']);
+
+        $this->assertNotNull($reason);
+        $this->assertStringContainsString(str_repeat('r', 300), $reason);
+        $this->assertStringNotContainsString(str_repeat('r', 301), $reason);
+        $this->assertSame(0, ActionProposal::count());
+        $this->assertSame('blocked', $this->judgeAudit()['outcome']);
+    }
+
+    public function test_deny_in_approval_mode_holds_the_call(): void
+    {
+        $this->optIn('approval');
+        $this->judgeReturns('{"verdict":"deny","reason":"Outside the task."}');
+
+        $reason = $this->governor()->assert($this->agent, 'bash_execute', ['command' => 'rm -r .'], ['tool_id' => 'tool-row-1']);
+
+        $this->assertStringContainsString('held for human approval', (string) $reason);
+        $proposal = ActionProposal::sole();
+        $this->assertSame('agent_tool_call', $proposal->target_type);
+        $this->assertSame('high', $proposal->risk_level);
+        $this->assertSame($this->agent->id, $proposal->actor_agent_id);
+        $this->assertStringContainsString('Outside the task.', $proposal->summary);
+        $this->assertSame('tool_judge', $proposal->payload['source']);
+        $this->assertSame('tool-row-1', $proposal->payload['tool_id']);
+        $this->assertSame(['command' => 'rm -r .'], $proposal->payload['arguments']);
+        $this->assertSame('deny', $proposal->payload['judge']['verdict']);
+        $this->assertNotEmpty($proposal->payload['judge']['model']);
+        $this->assertTrue(Carbon::parse($proposal->expires_at)->between(now()->addHours(23), now()->addHours(25)));
+        $this->assertSame('held', $this->judgeAudit()['outcome']);
+    }
+
+    public function test_unreachable_judge_never_lets_the_call_run(): void
+    {
+        $this->optIn('block');
+        $this->judgeReturns(null);
+
+        $this->assertNotNull($this->governor()->assert($this->agent, 'ssh_execute', ['command' => 'uptime']));
+        $this->assertSame('unavailable', $this->judgeAudit()['verdict']);
+    }
+
+    public function test_approved_replay_is_not_judged_again_and_passes_once(): void
+    {
+        $this->optIn('block');
+        $this->judgeReturns('{"verdict":"deny"}', times: 1);
+
+        $replayed = ToolApprovalGate::withBypass('bash_execute', $this->agent->id, fn () => [
+            $this->governor()->assert($this->agent, 'bash_execute', ['command' => 'ls']),
+            $this->governor()->assert($this->agent, 'bash_execute', ['command' => 'ls']),
+        ]);
+
+        $this->assertNull($replayed[0]);
+        $this->assertNotNull($replayed[1]);
+    }
+
+    public function test_earlier_rules_deny_before_the_judge_is_asked(): void
+    {
+        $this->optIn('block');
+        $this->judgeReturns('{"verdict":"allow"}', times: 0);
+        $this->lock('src/auth.php', reason: 'Locked.');
+
+        $this->assertSame('Locked.', $this->governor()->assert($this->agent, 'file_write', ['path' => 'src/auth.php', 'content' => 'x']));
     }
 }
