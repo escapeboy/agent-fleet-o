@@ -126,6 +126,18 @@ class Skill extends Model
         ];
     }
 
+    /**
+     * Warnings recorded when the skill was imported.
+     *
+     * @return list<array{field: string, scanner: string, severity: string, excerpt: string}>
+     */
+    public function importScanFindings(): array
+    {
+        $findings = $this->safety_flags['import_scan']['findings'] ?? [];
+
+        return is_array($findings) ? $findings : [];
+    }
+
     public function versions(): HasMany
     {
         return $this->hasMany(SkillVersion::class)->orderByDesc('created_at');

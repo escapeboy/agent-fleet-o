@@ -6,6 +6,7 @@ use App\Domain\Skill\Enums\ExecutionType;
 use App\Domain\Skill\Enums\RiskLevel;
 use App\Domain\Skill\Enums\SkillType;
 use App\Domain\Skill\Models\Skill;
+use App\Domain\Skill\Services\SkillImportScanner;
 use InvalidArgumentException;
 use Symfony\Component\Yaml\Yaml;
 
@@ -19,7 +20,13 @@ use Symfony\Component\Yaml\Yaml;
  */
 class ImportSkillFromAgentSkillsAction
 {
-    public function __construct(private readonly CreateSkillAction $createSkill) {}
+    /** Configuration entries that skill execution puts into a model prompt. */
+    private const PROMPT_CONFIGURATION_KEYS = ['prompt_template', 'task', 'rules', 'questions'];
+
+    public function __construct(
+        private readonly CreateSkillAction $createSkill,
+        private readonly SkillImportScanner $scanner,
+    ) {}
 
     public function execute(string $teamId, string $skillMd, ?string $createdBy = null): Skill
     {
@@ -36,6 +43,15 @@ class ImportSkillFromAgentSkillsAction
         }
 
         $fleetq = $frontmatter['metadata']['fleetq'] ?? [];
+        $configuration = is_array($fleetq['configuration'] ?? null) ? $fleetq['configuration'] : [];
+
+        // Safety flags come only from this scan, never from the imported file.
+        $fields = ['name' => $name, 'description' => $description, 'body' => $body];
+        foreach (self::PROMPT_CONFIGURATION_KEYS as $key) {
+            $fields["configuration.{$key}"] = $this->textOf($configuration[$key] ?? null);
+        }
+        $fields['output_schema'] = $this->textOf($fleetq['output_schema'] ?? null);
+        $findings = $this->scanner->scan($fields);
 
         return $this->createSkill->execute(
             teamId: $teamId,
@@ -46,10 +62,36 @@ class ImportSkillFromAgentSkillsAction
             riskLevel: RiskLevel::tryFrom((string) ($fleetq['risk_level'] ?? '')) ?? RiskLevel::Low,
             inputSchema: is_array($fleetq['input_schema'] ?? null) ? $fleetq['input_schema'] : [],
             outputSchema: is_array($fleetq['output_schema'] ?? null) ? $fleetq['output_schema'] : [],
-            configuration: is_array($fleetq['configuration'] ?? null) ? $fleetq['configuration'] : [],
+            configuration: $configuration,
+            safetyFlags: $findings !== []
+                ? ['import_scan' => ['findings' => $findings, 'scanned_at' => now()->toIso8601String()]]
+                : [],
             systemPrompt: $body !== '' ? $body : null,
             createdBy: $createdBy,
         );
+    }
+
+    /**
+     * Text of a string or nested array, keys included. The "|" separator keeps
+     * a phrase from matching across two unrelated entries.
+     */
+    private function textOf(mixed $value): string
+    {
+        if (is_string($value)) {
+            return $value;
+        }
+
+        if (! is_array($value)) {
+            return '';
+        }
+
+        $parts = [];
+        foreach ($value as $key => $item) {
+            $text = $this->textOf($item);
+            $parts[] = is_string($key) ? "{$key}: {$text}" : $text;
+        }
+
+        return implode("\n| ", $parts);
     }
 
     /**
