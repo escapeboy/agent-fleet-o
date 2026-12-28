@@ -116,6 +116,47 @@
             @enderror
         @endif
 
+        {{-- Operator notes --}}
+        @if($canEdit && $canAddNote)
+            <form wire:submit="addNote" class="mb-4 rounded-lg border border-gray-200 p-3">
+                <div class="flex flex-wrap items-start gap-3">
+                    <div class="w-full sm:w-auto sm:flex-1">
+                        <x-form-textarea wire:model="note" id="operator-note-{{ $execution->id }}"
+                            label="Note for the crew" rows="2" maxlength="2000"
+                            hint="Used by tasks that start after you add it. Tasks already running are not changed."
+                            :error="$errors->first('note')" />
+                    </div>
+                    <button type="submit" wire:loading.attr="disabled" wire:target="addNote"
+                        class="min-h-11 rounded bg-blue-100 px-3 py-1.5 text-sm font-medium text-blue-700 hover:bg-blue-200 disabled:cursor-not-allowed disabled:opacity-50 sm:mt-6 sm:min-h-0">
+                        <span wire:loading.remove wire:target="addNote">Add note</span>
+                        <span wire:loading wire:target="addNote">Adding…</span>
+                    </button>
+                </div>
+            </form>
+        @else
+            {{-- A refused submit can also hide the form; the reason must still show. --}}
+            @error('note')
+                <div role="alert" class="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">{{ $message }}</div>
+            @enderror
+        @endif
+
+        @if($operatorNotes->isNotEmpty())
+            <div class="mb-4">
+                <h4 class="mb-2 text-xs font-semibold uppercase tracking-wider text-gray-500">Operator notes</h4>
+                <ul class="space-y-2">
+                    @foreach($operatorNotes as $operatorNote)
+                        <li wire:key="operator-note-{{ $operatorNote->id }}" class="rounded-lg bg-gray-50 p-2.5">
+                            <div class="mb-1 flex items-center gap-1.5">
+                                <span class="text-xs font-medium text-gray-700">{{ $operatorNote->agent_name }}</span>
+                                <span class="text-[10px] text-gray-500">{{ $operatorNote->created_at?->diffForHumans() }}</span>
+                            </div>
+                            <div class="whitespace-pre-wrap break-words text-sm text-gray-700">{{ $operatorNote->content }}</div>
+                        </li>
+                    @endforeach
+                </ul>
+            </div>
+        @endif
+
         {{-- Task list --}}
         <div class="space-y-1">
             @foreach($tasks as $task)
