@@ -2,8 +2,7 @@
 
 namespace App\Console\Commands;
 
-use App\Domain\Budget\Enums\LedgerType;
-use App\Domain\Budget\Models\CreditLedger;
+use App\Domain\Agent\Models\AiRun;
 use App\Domain\Experiment\Models\Experiment;
 use App\Domain\Outbound\Models\OutboundAction;
 use App\Domain\Shared\Models\Team;
@@ -11,6 +10,7 @@ use App\Domain\Shared\Notifications\WeeklyDigestNotification;
 use App\Domain\Signal\Models\Signal;
 use App\Infrastructure\AI\Contracts\AiGatewayInterface;
 use App\Infrastructure\AI\DTOs\AiRequestDTO;
+use App\Models\User;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
 
@@ -27,8 +27,14 @@ class SendWeeklyDigest extends Command
 
         Team::query()->with('owner')->chunk(100, function ($teams) use ($since, &$sent) {
             foreach ($teams as $team) {
+                /** @var User|null $owner */
                 $owner = $team->owner;
                 if (! $owner) {
+                    continue;
+                }
+
+                // Checked before generateBrief() so opted-out owners cost no LLM call.
+                if (! $owner->prefersChannel('weekly.digest', 'mail')) {
                     continue;
                 }
 
@@ -53,11 +59,10 @@ class SendWeeklyDigest extends Command
                     ->where('created_at', '>=', $since)
                     ->count();
 
-                $budgetSpent = CreditLedger::withoutGlobalScopes()
+                $budgetSpent = (int) AiRun::withoutGlobalScopes()
                     ->where('team_id', $team->id)
                     ->where('created_at', '>=', $since)
-                    ->where('type', LedgerType::Deduction)
-                    ->sum('amount');
+                    ->sum('cost_credits');
 
                 // Skip teams with zero activity
                 if ($experimentsCreated + $outboundSent + $signalsIngested === 0) {
@@ -70,7 +75,7 @@ class SendWeeklyDigest extends Command
                     experimentsCompleted: $experimentsCompleted,
                     outboundSent: $outboundSent,
                     signalsIngested: $signalsIngested,
-                    budgetSpentCredits: (int) abs($budgetSpent),
+                    budgetSpentCredits: $budgetSpent,
                 );
 
                 // Per-recipient guard: a single undeliverable owner address (SMTP
@@ -83,7 +88,7 @@ class SendWeeklyDigest extends Command
                         experimentsCompleted: $experimentsCompleted,
                         outboundSent: $outboundSent,
                         signalsIngested: $signalsIngested,
-                        budgetSpentCents: (int) abs($budgetSpent),
+                        budgetSpentCredits: $budgetSpent,
                         executiveBrief: $executiveBrief,
                     ));
 
@@ -123,7 +128,7 @@ class SendWeeklyDigest extends Command
             return null;
         }
 
-        $budgetUsd = number_format($budgetSpentCredits / 1000, 2);
+        $budgetUsd = number_format($budgetSpentCredits * (float) config('llm_pricing.credit_value_usd', 0.001), 2);
         $successRate = $experimentsCreated > 0
             ? round(($experimentsCompleted / $experimentsCreated) * 100)
             : 0;

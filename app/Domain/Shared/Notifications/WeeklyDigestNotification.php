@@ -17,18 +17,18 @@ class WeeklyDigestNotification extends Notification
         public readonly int $experimentsCompleted,
         public readonly int $outboundSent,
         public readonly int $signalsIngested,
-        public readonly int $budgetSpentCents,
+        public readonly int $budgetSpentCredits,
         public readonly ?string $executiveBrief = null,
     ) {}
 
     public function via(object $notifiable): array
     {
-        return ['mail'];
+        return $notifiable->prefersChannel('weekly.digest', 'mail') ? ['mail'] : [];
     }
 
     public function toMail(object $notifiable): MailMessage
     {
-        $budgetFormatted = '$'.number_format($this->budgetSpentCents / 100, 2);
+        $budgetFormatted = '$'.number_format($this->budgetSpentCredits * (float) config('llm_pricing.credit_value_usd', 0.001), 2);
 
         $mail = (new MailMessage)
             ->subject("Weekly Digest — {$this->team->name}")
