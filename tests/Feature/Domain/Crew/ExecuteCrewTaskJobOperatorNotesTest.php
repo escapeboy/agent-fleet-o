@@ -61,6 +61,7 @@ class ExecuteCrewTaskJobOperatorNotesTest extends TestCase
         $input = $this->runJob($task);
 
         $this->assertSame(['First note', 'Second note'], $input['operator_notes']);
+        $this->assertStringContainsString('later notes take precedence', $input['operator_notes_instructions']);
         $this->assertSame(['expected_output' => 'A report'], $input['context']);
         $this->assertEquals(
             ['expected_output' => 'A report', 'operator_notes' => ['First note', 'Second note']],
@@ -75,6 +76,7 @@ class ExecuteCrewTaskJobOperatorNotesTest extends TestCase
         $input = $this->runJob($task);
 
         $this->assertArrayNotHasKey('operator_notes', $input);
+        $this->assertArrayNotHasKey('operator_notes_instructions', $input);
         $this->assertSame(['expected_output' => 'A report'], $input['context']);
         $this->assertSame(['expected_output' => 'A report'], $task->fresh()?->input_context);
     }

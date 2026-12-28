@@ -145,6 +145,9 @@ class ExecuteCrewTaskJob implements ShouldQueue
 
             if ($operatorNotes !== []) {
                 $input['operator_notes'] = $operatorNotes;
+                // Agents with tools get the input as JSON, without the prompt section that explains the notes.
+                $input['operator_notes_instructions'] = 'The operator notes were added during the run, oldest first.'
+                    .' Follow them; later notes take precedence.';
             }
 
             // Include QA feedback from previous attempt if this is a retry
