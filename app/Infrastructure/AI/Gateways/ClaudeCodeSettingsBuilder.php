@@ -2,10 +2,13 @@
 
 namespace App\Infrastructure\AI\Gateways;
 
+use App\Domain\Agent\DTOs\CommandRule;
 use App\Domain\Agent\Models\Agent;
 use App\Domain\Tool\Models\Tool;
+use App\Infrastructure\AI\Services\ClaudeCodeCommandRuleHook;
 use App\Infrastructure\AI\Services\ClaudeCodeMcpConfigBuilder;
 use Illuminate\Support\Facades\Log;
+use InvalidArgumentException;
 
 /**
  * Builds the per-run Claude Code `--settings` payload used together with
@@ -23,6 +26,9 @@ use Illuminate\Support\Facades\Log;
  *    claude_code_permission proposal) are merged in. A deny grant is always
  *    added; an allow grant never lifts Bash(sudo...), a deny rule, a denied
  *    MCP server or allow_shell=false.
+ *  - The agent's shell command rules are enforced by a PreToolUse hook for
+ *    Bash and Monitor (ClaudeCodeCommandRuleHook). When the hook cannot be
+ *    set up, the shell is denied.
  */
 final class ClaudeCodeSettingsBuilder
 {
@@ -34,7 +40,10 @@ final class ClaudeCodeSettingsBuilder
     /** @var list<string> */
     private const ALWAYS_DENIED = ['Bash(sudo:*)'];
 
-    public function __construct(private readonly ClaudeCodeMcpConfigBuilder $mcpConfigBuilder) {}
+    public function __construct(
+        private readonly ClaudeCodeMcpConfigBuilder $mcpConfigBuilder,
+        private readonly ClaudeCodeCommandRuleHook $commandRuleHook = new ClaudeCodeCommandRuleHook,
+    ) {}
 
     /**
      * Whether a rule may be stored and applied as a lasting allow grant:
@@ -157,12 +166,14 @@ final class ClaudeCodeSettingsBuilder
 
     /**
      * Settings for a specific agent run. Never throws: on any failure it
-     * falls back to the defaults without agent-specific denies.
+     * falls back to the defaults without agent-specific denies, and denies
+     * the shell when the command rules cannot be enforced.
      *
      * @param  array<string, mixed>|null  $mcpConfig
-     * @return array{permissions: array{allow: list<string>, deny: list<string>}}
+     * @param  string|null  $refusalLogPath  file the command rule hook logs refused Ask rules to
+     * @return array{permissions: array{allow: list<string>, deny: list<string>}, hooks?: array<string, mixed>, disableAllHooks?: bool}
      */
-    public function forAgent(?Agent $agent, ?string $workingDirectory, ?array $mcpConfig): array
+    public function forAgent(?Agent $agent, ?string $workingDirectory, ?array $mcpConfig, ?string $refusalLogPath = null): array
     {
         if ($agent === null) {
             return self::build($workingDirectory, $mcpConfig);
@@ -194,15 +205,73 @@ final class ClaudeCodeSettingsBuilder
                 }
             }
 
-            return self::build($workingDirectory, $mcpConfig, $allowShell, $deniedServerNames, $extraAllow, $extraDeny);
+            $settings = self::build($workingDirectory, $mcpConfig, $allowShell, $deniedServerNames, $extraAllow, $extraDeny);
         } catch (\Throwable $e) {
             Log::warning('ClaudeCodeSettingsBuilder: failed to build agent permission settings', [
                 'agent_id' => $agent->id,
                 'error' => $e->getMessage(),
             ]);
 
-            return self::build($workingDirectory, $mcpConfig, $allowShell, [], $extraAllow, $extraDeny);
+            $settings = self::build($workingDirectory, $mcpConfig, $allowShell, [], $extraAllow, $extraDeny);
         }
+
+        return $this->withCommandRules($settings, $agent, $config, $refusalLogPath);
+    }
+
+    /**
+     * @param  array{permissions: array{allow: list<string>, deny: list<string>}}  $settings
+     * @param  array<mixed>  $config
+     * @return array{permissions: array{allow: list<string>, deny: list<string>}, hooks?: array<string, mixed>, disableAllHooks?: bool}
+     */
+    private function withCommandRules(array $settings, Agent $agent, array $config, ?string $refusalLogPath): array
+    {
+        try {
+            // listFromConfig() skips invalid entries; here each one must count.
+            $stored = $config['command_rules'] ?? [];
+            if (! is_array($stored)) {
+                throw new InvalidArgumentException('command_rules must be a list.');
+            }
+            foreach ($stored as $entry) {
+                CommandRule::fromArray(is_array($entry) ? $entry : []);
+            }
+
+            $rules = CommandRule::listFromConfig($config);
+            if ($rules === []) {
+                return $settings;
+            }
+
+            $settings['hooks'] = ['PreToolUse' => [$this->commandRuleHook->preToolUseEntry(
+                $rules,
+                $this->commandRuleHook->grantPrefixes($config),
+                $refusalLogPath,
+            )]];
+            // Project settings in the working directory must not switch it off.
+            $settings['disableAllHooks'] = false;
+
+            return $settings;
+        } catch (\Throwable $e) {
+            Log::warning('ClaudeCodeSettingsBuilder: command rules cannot be enforced, shell denied', [
+                'agent_id' => $agent->id,
+                'error' => $e->getMessage(),
+            ]);
+
+            return self::withShellDenied($settings);
+        }
+    }
+
+    /**
+     * @param  array{permissions: array{allow: list<string>, deny: list<string>}}  $settings
+     * @return array{permissions: array{allow: list<string>, deny: list<string>}}
+     */
+    public static function withShellDenied(array $settings): array
+    {
+        $allow = array_values(array_filter(
+            $settings['permissions']['allow'],
+            fn (string $rule): bool => $rule !== 'Bash' && ! str_starts_with($rule, 'Bash('),
+        ));
+        $deny = array_values(array_unique(array_merge($settings['permissions']['deny'], ['Bash', 'Monitor'])));
+
+        return ['permissions' => ['allow' => $allow, 'deny' => $deny]];
     }
 
     /**

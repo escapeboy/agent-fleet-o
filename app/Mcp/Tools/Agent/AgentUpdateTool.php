@@ -111,7 +111,7 @@ class AgentUpdateTool extends Tool
                     'prefix' => $schema->string()->description('Command word prefix, e.g. "git push"')->required(),
                     'action' => $schema->string()->enum(['allow', 'ask', 'block'])->required(),
                 ]))
-                ->description('Shell command rules for coding agents (max 100). The longest matching word prefix wins; chained commands are checked part by part; Block beats Ask beats Allow. Pass null to reset to the defaults (git push=ask, rm -rf=ask, sudo=block); [] means no rules. Not yet enforced in Claude Code runs.'),
+                ->description('Shell command rules for coding agents (max 100). The longest matching word prefix wins; chained commands are checked part by part; Block beats Ask beats Allow. Pass null to reset to the defaults (git push=ask, rm -rf=ask, sudo=block); [] means no rules. Enforced only for Claude Code started directly on the FleetQ host, including the hosted VPS runner, not for bridge or Codex runs. Ask refuses the command now and an approval applies from the next run. Commands hidden in substitutions or "sh -c" are refused without an approval request.'),
             'egress_allowlist' => $schema->array()
                 ->items($schema->string())
                 ->description('Hostnames or "*.domain" wildcards this agent\'s HTTP MCP and browser tools may reach (max 100). [] blocks all; null clears it (no limit). Does not cover stdio MCP, bash or Claude Code runs.'),

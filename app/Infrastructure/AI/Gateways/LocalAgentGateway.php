@@ -15,6 +15,7 @@ use App\Infrastructure\AI\Exceptions\LocalAgentModelUnavailableException;
 use App\Infrastructure\AI\Exceptions\LocalAgentRateLimitException;
 use App\Infrastructure\AI\Exceptions\VpsLocalAgentException;
 use App\Infrastructure\AI\Services\AgentToolAllowlistContext;
+use App\Infrastructure\AI\Services\ClaudeCodeCommandRuleHook;
 use App\Infrastructure\AI\Services\ClaudeCodeMcpConfigBuilder;
 use App\Infrastructure\AI\Services\ClaudeCodeUsageMeter;
 use App\Infrastructure\AI\Services\ClaudeCodeVpsConcurrencyCap;
@@ -77,15 +78,14 @@ class LocalAgentGateway implements AiGatewayInterface
         // Claude Code runs in dontAsk mode: only the tools in this allow list
         // (scoped to the agent and its working directory) may be used.
         $permissionSettings = null;
+        $permissionAgent = null;
+        $refusalLog = null;
         if ($agentKey === 'claude-code') {
-            $permissionAgent = $request->agentId
-                ? rescue(fn () => Agent::withoutGlobalScopes()->find($request->agentId), null, false)
-                : null;
-            $permissionSettings = app(ClaudeCodeSettingsBuilder::class)->forAgent(
-                $permissionAgent instanceof Agent ? $permissionAgent : null,
-                $workdir,
-                $mcpConfig,
-            );
+            // The command rule hook logs refused Ask rules here (0600 file).
+            if (! $isAssistant && $request->agentId) {
+                $refusalLog = tempnam(sys_get_temp_dir(), 'fleetq-refusals-') ?: null;
+            }
+            [$permissionSettings, $permissionAgent] = $this->permissionSettingsFor($request, $workdir, $mcpConfig, $refusalLog);
         }
 
         // Everything except the Claude Code assistant runs as a shell command.
@@ -98,6 +98,9 @@ class LocalAgentGateway implements AiGatewayInterface
             try {
                 return $this->completeShellCommand($agentKey, $config, $request, $binaryPath, $workdir, $timeout, $mcpConfig, $permissionSettings);
             } finally {
+                if ($refusalLog !== null) {
+                    $this->proposeRefusedCommands($permissionAgent, $refusalLog, $request);
+                }
                 if ($gitBefore !== null) {
                     app(LocalRunWorkdirChanges::class)->record(
                         $changesAgentId,
@@ -552,6 +555,65 @@ class LocalAgentGateway implements AiGatewayInterface
     }
 
     /**
+     * The --settings of a Claude Code run and the agent they were built for.
+     * When the agent cannot be looked up its command rules are unknown, so the
+     * shell is denied.
+     *
+     * @param  array<string, mixed>|null  $mcpConfig
+     * @return array{0: array<string, mixed>, 1: Agent|null}
+     */
+    private function permissionSettingsFor(AiRequestDTO $request, string $workdir, ?array $mcpConfig, ?string $refusalLog): array
+    {
+        try {
+            $agent = $request->agentId ? Agent::withoutGlobalScopes()->find($request->agentId) : null;
+        } catch (\Throwable $e) {
+            Log::warning('LocalAgentGateway: agent lookup for permissions failed, shell denied', [
+                'agent_id' => $request->agentId,
+                'error' => $e->getMessage(),
+            ]);
+
+            return [ClaudeCodeSettingsBuilder::withShellDenied(ClaudeCodeSettingsBuilder::build($workdir, $mcpConfig)), null];
+        }
+
+        $agent = $agent instanceof Agent ? $agent : null;
+
+        return [app(ClaudeCodeSettingsBuilder::class)->forAgent($agent, $workdir, $mcpConfig, $refusalLog), $agent];
+    }
+
+    /**
+     * Turn the Ask rules the command rule hook refused into approval
+     * proposals and delete the log. Never fails the run.
+     */
+    private function proposeRefusedCommands(?Agent $agent, string $logPath, AiRequestDTO $request): void
+    {
+        try {
+            if ($agent === null || $request->teamId === null || $request->teamId === '') {
+                return;
+            }
+
+            $refused = app(ClaudeCodeCommandRuleHook::class)->readRefusals($agent, $logPath);
+            if ($refused !== []) {
+                app(CreatePermissionDenialProposalsAction::class)->execute(
+                    $request->teamId,
+                    $agent->id,
+                    [],
+                    $request->experimentId,
+                    $refused,
+                );
+            }
+        } catch (\Throwable $e) {
+            Log::warning('LocalAgentGateway: creating command rule proposals failed, swallowing', [
+                'agent_id' => $request->agentId,
+                'error' => $e->getMessage(),
+            ]);
+        } finally {
+            if (is_file($logPath)) {
+                @unlink($logPath);
+            }
+        }
+    }
+
+    /**
      * Execute an agent via the host bridge HTTP server.
      */
     /**
@@ -619,6 +681,8 @@ class LocalAgentGateway implements AiGatewayInterface
         $isAssistant = $request->purpose === 'platform_assistant';
         $useStreaming = $isAssistant && $onChunk !== null;
         $mcpConfig = null;
+        $permissionAgent = null;
+        $refusalLog = null;
 
         if ($isAssistant) {
             // Write system prompt to a file in the ephemeral workdir to avoid ARG_MAX
@@ -642,14 +706,9 @@ class LocalAgentGateway implements AiGatewayInterface
             // dontAsk mode: only the tools in the agent's allow list may be used.
             // Edit/Write are scoped to $cwd (the repo worktree for in-repo builds,
             // the ephemeral workdir otherwise).
-            $permissionAgent = $request->agentId
-                ? rescue(fn () => Agent::withoutGlobalScopes()->find($request->agentId), null, false)
-                : null;
-            $permissionSettings = app(ClaudeCodeSettingsBuilder::class)->forAgent(
-                $permissionAgent instanceof Agent ? $permissionAgent : null,
-                $cwd,
-                $mcpConfig,
-            );
+            // Inside the ephemeral dir, so the write jail lets the hook write it.
+            $refusalLog = $workdir.'/refused-commands.log';
+            [$permissionSettings, $permissionAgent] = $this->permissionSettingsFor($request, $cwd, $mcpConfig, $refusalLog);
             $args = LocalAgentPromptBuilder::buildClaudeCodeVpsArgs(
                 $binaryPath,
                 $config['execute_flags'] ?? ['-p', '--output-format', 'stream-json', '--verbose'],
@@ -758,6 +817,9 @@ class LocalAgentGateway implements AiGatewayInterface
                 app(RunSecretVault::class)->revoke($proxyToken);
             }
             $cap->release($teamId, $slotToken);
+            if ($refusalLog !== null) {
+                $this->proposeRefusedCommands($permissionAgent, $refusalLog, $request);
+            }
             $this->removeEphemeralWorkdir($workdir);
             $gitChanges = $gitBefore !== null ? $this->diffGitSnapshot($gitBefore, $cwd) : [];
             $this->recordVpsAudit($request, $user, $team, $exitCode, $startTime, $stderr, $isAssistant ? null : $stdout, $gitChanges);

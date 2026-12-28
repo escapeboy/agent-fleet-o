@@ -65,7 +65,7 @@ class LocalAgentsDocsPageTest extends TestCase
         }
     }
 
-    public function test_command_rules_section_shows_defaults_and_not_enforced_notice(): void
+    public function test_command_rules_section_shows_defaults_and_where_they_are_enforced(): void
     {
         $response = $this->get('/docs/local-agents');
         $response->assertOk();
@@ -74,9 +74,12 @@ class LocalAgentsDocsPageTest extends TestCase
             $response->assertSee($rule->toLine());
         }
 
-        $response->assertSee('not yet enforced');
-        // CommandRuleMatcher has no callers, so no run type enforces the rules.
-        $response->assertDontSee('not yet enforced</strong> in Claude Code runs', false);
+        $response->assertDontSee('not yet enforced');
+        $response->assertSee('enforced only for Claude Code started directly on the FleetQ host, including the hosted VPS runner');
+        $response->assertSee('Bridge and Codex runs are not covered');
+        $response->assertSee('not a sandbox');
+        $response->assertSee('git -C dir push', false);
+        $response->assertSee('from the next run');
     }
 
     public function test_usage_and_limits_section_renders(): void
@@ -110,14 +113,14 @@ class LocalAgentsDocsPageTest extends TestCase
         $response->assertSee('starts one fresh session');
     }
 
-    public function test_vps_runner_is_not_described_as_permission_controlled(): void
+    public function test_vps_runner_is_described_as_permission_controlled(): void
     {
         $response = $this->get('/docs/local-agents');
 
         $response->assertOk();
-        $response->assertSee('The hosted VPS runner, available to super-admins only, is also a');
-        $response->assertSee('separate path and is not covered by this list');
-        // The VPS runner skips permissions, so the page must not call it safe.
+        $response->assertSee('The hosted VPS runner, available to super-admins only, receives the same list');
+        $response->assertDontSee('is not covered by this list');
+        // The permission list is not a sandbox, so the page must not call the runner safe.
         $response->assertDontSee('run Claude Code safely on a VPS');
     }
 

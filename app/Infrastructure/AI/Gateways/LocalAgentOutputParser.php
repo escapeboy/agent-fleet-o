@@ -582,22 +582,47 @@ final class LocalAgentOutputParser
      * [raw, unquoted] or null on an unterminated quote. A word ends at
      * whitespace or ; | & < > ( ) outside quotes; an empty raw word means the
      * command starts with such an operator or is exhausted.
+     * Backslashes work as in a shell: outside quotes the next character is
+     * literal, inside double quotes only $ ` " \ and newline are escaped, and
+     * backslash-newline is a line continuation, left out of both strings.
+     * An unquoted ${...} is one unit: spaces, operators and # inside it do not
+     * end the word, and an unclosed one gives null.
      * CommandRule and CommandRuleMatcher reuse it to split shell commands.
      *
      * @return array{0: string, 1: string}|null
      */
     public static function nextShellWord(string $s, int &$pos, int $len): ?array
     {
-        while ($pos < $len && ctype_space($s[$pos])) {
-            $pos++;
+        while ($pos < $len) {
+            if (ctype_space($s[$pos])) {
+                $pos++;
+            } elseif (substr($s, $pos, 2) === "\\\n") {
+                $pos += 2;
+            } else {
+                break;
+            }
         }
 
         $raw = '';
         $text = '';
         $quote = null;
+        $braces = 0; // open unquoted ${
+        $dollar = false; // the previous character is an unquoted, unpaired $
 
         while ($pos < $len) {
             $c = $s[$pos];
+            if ($c === '\\' && $quote !== "'" && $pos + 1 < $len) {
+                $next = $s[$pos + 1];
+                $pos += 2;
+                if ($next === "\n") {
+                    continue;
+                }
+                $dollar = false;
+                $raw .= $c.$next;
+                $text .= $quote === null || str_contains('$`"\\', $next) ? $next : $c.$next;
+
+                continue;
+            }
             if ($quote !== null) {
                 $raw .= $c;
                 $pos++;
@@ -611,20 +636,27 @@ final class LocalAgentOutputParser
             }
             if ($c === "'" || $c === '"') {
                 $quote = $c;
+                $dollar = false;
                 $raw .= $c;
                 $pos++;
 
                 continue;
             }
-            if (ctype_space($c) || str_contains(';|&<>()', $c)) {
+            if ($braces === 0 && (ctype_space($c) || str_contains(';|&<>()', $c))) {
                 break;
             }
+            if ($c === '{' && $dollar) {
+                $braces++;
+            } elseif ($c === '}' && $braces > 0) {
+                $braces--;
+            }
+            $dollar = $c === '$' && ! $dollar; // $$ is the process id
             $raw .= $c;
             $text .= $c;
             $pos++;
         }
 
-        return $quote !== null ? null : [$raw, $text];
+        return $quote !== null || $braces > 0 ? null : [$raw, $text];
     }
 
     /**

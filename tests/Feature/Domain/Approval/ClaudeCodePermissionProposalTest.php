@@ -89,8 +89,8 @@ class ClaudeCodePermissionProposalTest extends TestCase
             ['tool_name' => 'Edit', 'tool_input' => ['file_path' => '/srv/app/notes.txt', 'old_string' => 'a', 'new_string' => 'b']],
         ]);
 
-        $this->assertSame(3, $created);
-        $this->assertSame(['Bash(git:*)', 'Edit(//srv/app/notes.txt)', 'WebFetch'], $this->proposedRules($agent));
+        $this->assertSame(4, $created);
+        $this->assertSame(['Bash(git push:*)', 'Bash(git:*)', 'Edit(//srv/app/notes.txt)', 'WebFetch'], $this->proposedRules($agent));
 
         $proposal = $this->proposalsFor($agent)->first();
         $this->assertSame(ActionProposalStatus::Pending, $proposal->status);
@@ -168,12 +168,51 @@ class ClaudeCodePermissionProposalTest extends TestCase
         // Approving twice does not duplicate the grant.
         app(ActionProposalExecutor::class)->execute($approved, $this->owner);
 
-        $this->assertSame(['agent_id' => $agent->id, 'rule' => 'Bash(git:*)', 'granted' => true], $result);
+        $this->assertSame(['agent_id' => $agent->id, 'rule' => 'Bash(git push:*)', 'granted' => true], $result);
         $agent->refresh();
-        $this->assertSame(['Bash(git:*)'], $agent->config[ClaudeCodeSettingsBuilder::GRANTS_CONFIG_KEY]['allow']);
+        $this->assertSame(['Bash(git push:*)'], $agent->config[ClaudeCodeSettingsBuilder::GRANTS_CONFIG_KEY]['allow']);
 
         $settings = (new ClaudeCodeSettingsBuilder(new ClaudeCodeMcpConfigBuilder))->forAgent($agent, null, null);
-        $this->assertContains('Bash(git:*)', $settings['permissions']['allow']);
+        $this->assertContains('Bash(git push:*)', $settings['permissions']['allow']);
+
+        // Granted: the same refusal proposes nothing again.
+        $this->assertSame(0, app(CreatePermissionDenialProposalsAction::class)->execute($this->team->id, $agent->id, [], null, ['git push']));
+    }
+
+    public function test_blocked_and_unverifiable_commands_propose_nothing(): void
+    {
+        $agent = $this->makeAgent(['command_rules' => [['prefix' => 'npm publish', 'action' => 'block']]]);
+
+        $created = $this->propose($agent, [
+            ['tool_name' => 'Bash', 'tool_input' => ['command' => 'npm publish']],
+            ['tool_name' => 'Monitor', 'tool_input' => ['command' => 'npm publish --tag x']],
+            ['tool_name' => 'Bash', 'tool_input' => ['command' => "sh -c 'ls'"]],
+            ['tool_name' => 'Bash', 'tool_input' => ['command' => 'echo $(ls)']],
+        ]);
+
+        $this->assertSame(0, $created);
+        $this->assertCount(0, $this->proposalsFor($agent));
+    }
+
+    public function test_refused_prefixes_and_denials_deduplicate(): void
+    {
+        $agent = $this->makeAgent();
+        $action = app(CreatePermissionDenialProposalsAction::class);
+        $denials = [['tool_name' => 'Monitor', 'tool_input' => ['command' => 'git push']]];
+
+        $this->assertSame(1, $action->execute($this->team->id, $agent->id, $denials, null, ['git push']));
+        $this->assertSame(0, $action->execute($this->team->id, $agent->id, [], null, ['git push']));
+        $this->assertSame(['Bash(git push:*)'], $this->proposedRules($agent));
+    }
+
+    public function test_refused_prefixes_are_skipped_when_shell_is_off_or_sudo(): void
+    {
+        $action = app(CreatePermissionDenialProposalsAction::class);
+        $off = $this->makeAgent(['allow_shell' => false]);
+        $on = $this->makeAgent();
+
+        $this->assertSame(0, $action->execute($this->team->id, $off->id, [], null, ['git push']));
+        $this->assertSame(0, $action->execute($this->team->id, $on->id, [], null, ['sudo']));
     }
 
     public function test_only_owner_or_admin_can_grant(): void
