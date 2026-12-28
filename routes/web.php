@@ -36,6 +36,7 @@ use App\Http\Middleware\BypassAuth;
 use App\Http\Middleware\EnsureTermsAccepted;
 use App\Http\Middleware\InternalNetworkOnly;
 use App\Http\Middleware\SetCurrentTeam;
+use App\Http\Middleware\SetNoIndexHeader;
 use App\Http\Middleware\SetPostgresRlsContext;
 use App\Livewire\Admin\AiControlCenterPage;
 use App\Livewire\Admin\SentryWatchdogPage;
@@ -288,7 +289,9 @@ Route::get('/llms-full.txt', [LlmsTxtController::class, 'full'])
     ->middleware('throttle:30,1');
 
 // Public experiment share (no auth)
-Route::get('/share/{shareToken}', [PublicExperimentController::class, 'show'])->name('experiments.share');
+Route::get('/share/{shareToken}', [PublicExperimentController::class, 'show'])
+    ->middleware(SetNoIndexHeader::class)
+    ->name('experiments.share');
 Route::get('/share/release/{shareToken}', [PublicReleaseController::class, 'show'])->name('releases.share');
 
 // Public skill-quality leaderboard (no auth) — ranks published skills by community
