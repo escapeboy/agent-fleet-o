@@ -44,7 +44,7 @@ class NotificationTool extends Tool
             'user_id' => $schema->string()
                 ->description('For send. Target user ID. If omitted, notifies all team members.'),
             'preferences' => $schema->object()
-                ->description('For update_preferences. Map of notification_type => array of channels (in_app, mail, push). E.g. {"experiment.stuck": ["in_app","mail","push"]}'),
+                ->description('For update_preferences. Map of notification_type => array of channels (in_app, mail, push). E.g. {"experiment.stuck": ["in_app","mail","push"]}. Types left out keep their saved value.'),
         ];
     }
 
@@ -116,6 +116,8 @@ class NotificationTool extends Tool
                 title: $data['title'],
                 body: $data['body'],
                 actionUrl: $data['action_url'] ?? null,
+                // Free-form input must not become a way to email arbitrary content.
+                allowEmail: false,
             );
 
             return Response::text(json_encode([
@@ -130,6 +132,7 @@ class NotificationTool extends Tool
             title: $data['title'],
             body: $data['body'],
             actionUrl: $data['action_url'] ?? null,
+            allowEmail: false,
         );
 
         return Response::text(json_encode([
@@ -177,8 +180,21 @@ class NotificationTool extends Tool
             return $this->invalidArgumentError('preferences object is required for update_preferences action.');
         }
 
-        app(NotificationPreferencesService::class)->updateForUser($user, (array) $data['preferences']);
+        $preferences = (array) $data['preferences'];
+        $available = NotificationPreferencesService::availableChannels();
 
-        return Response::text(json_encode(['success' => true]));
+        if (array_intersect_key($preferences, $available) === []) {
+            return $this->invalidArgumentError(
+                'No known notification type given. Valid types: '.implode(', ', array_keys($available)).'.',
+            );
+        }
+
+        app(NotificationPreferencesService::class)->updateForUser($user, $preferences);
+
+        return Response::text(json_encode([
+            'success' => true,
+            'preferences' => $user->getPreferences(),
+            'ignored_types' => array_keys(array_diff_key($preferences, $available)),
+        ]));
     }
 }

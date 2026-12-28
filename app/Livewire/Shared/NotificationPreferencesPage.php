@@ -103,6 +103,8 @@ class NotificationPreferencesPage extends Component
                 'member.budget.warning' => 'Member spend warning',
                 'crew.execution.completed' => 'Crew execution completed',
                 'usage.alert' => 'Usage limit alert',
+                'provider_key.rejected' => 'Provider key rejected',
+                'api_token.expiring' => 'API token expiring',
                 'weekly.digest' => 'Weekly digest email',
                 'system.deploy' => 'System deployment notifications',
             ],

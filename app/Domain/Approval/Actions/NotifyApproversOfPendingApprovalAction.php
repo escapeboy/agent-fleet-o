@@ -14,8 +14,8 @@ use Illuminate\Support\Str;
 use Throwable;
 
 /**
- * Sends the 'approval.requested' notification (in-app + push, following each
- * user's preferences) to a team's approvers when a new approval is waiting.
+ * Sends the 'approval.requested' notification (in-app, push and email, following
+ * each user's preferences) to a team's approvers when a new approval is waiting.
  * Viewer-role members are skipped. A failure here never blocks the approval.
  */
 class NotifyApproversOfPendingApprovalAction

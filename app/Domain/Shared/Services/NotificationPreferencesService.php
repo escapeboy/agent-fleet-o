@@ -86,6 +86,9 @@ class NotificationPreferencesService
             );
         }
 
-        $user->update(['notification_preferences' => $sanitized]);
+        // Types left out keep their saved value.
+        $user->update([
+            'notification_preferences' => array_merge($user->notification_preferences ?? [], $sanitized),
+        ]);
     }
 }
