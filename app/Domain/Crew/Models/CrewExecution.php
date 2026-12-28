@@ -183,6 +183,19 @@ class CrewExecution extends Model
         return $this->hasMany(CrewChatMessage::class)->orderBy('round')->orderBy('created_at');
     }
 
+    /**
+     * Notes added by users while the run was open, oldest first.
+     *
+     * @return HasMany<CrewChatMessage, $this>
+     */
+    public function operatorNotes(): HasMany
+    {
+        return $this->hasMany(CrewChatMessage::class)
+            ->where('role', CrewChatMessage::ROLE_OPERATOR)
+            ->orderBy('created_at')
+            ->orderBy('id');
+    }
+
     public function artifacts(): HasMany
     {
         return $this->hasMany(Artifact::class);

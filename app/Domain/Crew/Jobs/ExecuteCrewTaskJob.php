@@ -115,10 +115,18 @@ class ExecuteCrewTaskJob implements ShouldQueue
             return;
         }
 
+        // Record the notes this attempt receives, so QA judges it with the same ones.
+        $operatorNotes = $execution->operatorNotes()->pluck('content')->all();
+        $context = (array) ($taskExecution->getAttribute('input_context') ?? []);
+        unset($context['operator_notes']);
+
         $startTime = hrtime(true);
         $taskExecution->update([
             'status' => CrewTaskStatus::Running,
             'started_at' => now(),
+            'input_context' => $operatorNotes !== []
+                ? $context + ['operator_notes' => $operatorNotes]
+                : $context,
         ]);
 
         /** @var array{claude_session_id?: string, claude_session_hash?: string|null} $session */
@@ -132,8 +140,12 @@ class ExecuteCrewTaskJob implements ShouldQueue
             $input = [
                 'task' => $taskExecution->title,
                 'description' => $taskExecution->description,
-                'context' => $taskExecution->input_context ?? [],
+                'context' => $context,
             ];
+
+            if ($operatorNotes !== []) {
+                $input['operator_notes'] = $operatorNotes;
+            }
 
             // Include QA feedback from previous attempt if this is a retry
             if ($taskExecution->attempt_number > 1 && $taskExecution->qa_feedback) {
