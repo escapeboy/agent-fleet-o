@@ -38,6 +38,20 @@ class NotificationPreferencesPageTest extends TestCase
         }
     }
 
+    public function test_crew_alert_types_are_labelled_and_can_be_switched_off(): void
+    {
+        $component = Livewire::actingAs($this->user)->test(NotificationPreferencesPage::class)
+            ->assertSee('Crew execution failed')
+            ->assertSee('Crew run stuck / paused');
+        $preferences = $component->get('preferences');
+        $preferences['crew.stuck']['push'] = false;
+
+        $component->set('preferences', $preferences)->call('save')->assertHasNoErrors();
+
+        $this->assertFalse($this->user->refresh()->prefersChannel('crew.stuck', 'push'));
+        $this->assertTrue($this->user->prefersChannel('crew.stuck', 'mail'));
+    }
+
     public function test_saving_the_full_form_still_turns_channels_off(): void
     {
         $component = Livewire::actingAs($this->user)->test(NotificationPreferencesPage::class);

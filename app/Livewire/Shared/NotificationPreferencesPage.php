@@ -102,6 +102,8 @@ class NotificationPreferencesPage extends Component
                 'agent.run_cap.reached' => 'Agent run cap reached',
                 'member.budget.warning' => 'Member spend warning',
                 'crew.execution.completed' => 'Crew execution completed',
+                'crew.execution.failed' => 'Crew execution failed',
+                'crew.stuck' => 'Crew run stuck / paused',
                 'usage.alert' => 'Usage limit alert',
                 'provider_key.rejected' => 'Provider key rejected',
                 'api_token.expiring' => 'API token expiring',

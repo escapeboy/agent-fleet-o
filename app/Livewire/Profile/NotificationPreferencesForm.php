@@ -114,6 +114,8 @@ class NotificationPreferencesForm extends Component
                 'agent.run_cap.reached' => 'Agent run cap reached',
                 'member.budget.warning' => 'Member spend warning',
                 'crew.execution.completed' => 'Crew execution completed',
+                'crew.execution.failed' => 'Crew execution failed',
+                'crew.stuck' => 'Crew run stuck / paused',
                 'usage.alert' => 'Usage limit alert',
                 'weekly.digest' => 'Weekly digest email',
             ],

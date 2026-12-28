@@ -36,6 +36,7 @@ use App\Domain\Project\Enums\ProjectRunStatus;
 use App\Domain\Project\Models\ProjectRun;
 use App\Domain\Shared\Enums\TeamRole;
 use App\Domain\Shared\Models\Team;
+use App\Domain\Shared\Services\NotificationService;
 use App\Models\GlobalSetting;
 use App\Models\User;
 use Carbon\CarbonInterface;
@@ -442,8 +443,10 @@ class RecoverStuckTasks extends Command
 
         $creatorId = Crew::withoutGlobalScopes()->whereKey($execution->crew_id)->value('user_id');
 
-        if ($creatorId) {
-            User::find($creatorId)?->notify($notification);
+        $recipients = [];
+
+        if ($creatorId && ($creator = User::find($creatorId))) {
+            $recipients[] = $creator;
         }
 
         $team = Team::find($execution->team_id);
@@ -455,9 +458,27 @@ class RecoverStuckTasks extends Command
 
             foreach ($admins as $admin) {
                 if ($admin instanceof User) {
-                    $admin->notify($notification);
+                    $recipients[] = $admin;
                 }
             }
+        }
+
+        // In-app and push first, so a mail error cannot block them.
+        foreach ($recipients as $recipient) {
+            app(NotificationService::class)->notify(
+                userId: (string) $recipient->id,
+                teamId: (string) $execution->getAttribute('team_id'),
+                type: 'crew.stuck',
+                title: $notification->title(),
+                body: $notification->body(),
+                actionUrl: "/crews/{$execution->crew_id}",
+                data: $notification->toArray($recipient),
+                allowEmail: false,
+            );
+        }
+
+        foreach ($recipients as $recipient) {
+            $recipient->notify($notification);
         }
     }
 

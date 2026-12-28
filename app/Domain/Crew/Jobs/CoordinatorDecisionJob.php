@@ -3,6 +3,7 @@
 namespace App\Domain\Crew\Jobs;
 
 use App\Domain\Agent\Models\Agent;
+use App\Domain\Crew\Actions\NotifyCrewExecutionFailedAction;
 use App\Domain\Crew\Enums\CrewExecutionStatus;
 use App\Domain\Crew\Enums\CrewTaskStatus;
 use App\Domain\Crew\Models\CrewExecution;
@@ -90,6 +91,8 @@ class CoordinatorDecisionJob implements ShouldQueue
                 'error_message' => 'Coordinator agent not found.',
                 'completed_at' => now(),
             ]);
+
+            app(NotifyCrewExecutionFailedAction::class)->execute($execution);
 
             return;
         }
@@ -190,11 +193,20 @@ class CoordinatorDecisionJob implements ShouldQueue
                 return;
             }
 
+            $alreadyFailed = CrewExecution::withoutGlobalScopes()
+                ->whereKey($execution->id)
+                ->where('status', CrewExecutionStatus::Failed->value)
+                ->exists();
+
             $execution->update([
                 'status' => CrewExecutionStatus::Failed,
                 'error_message' => 'Coordinator decision failed: '.$e->getMessage(),
                 'completed_at' => now(),
             ]);
+
+            if (! $alreadyFailed) {
+                app(NotifyCrewExecutionFailedAction::class)->execute($execution);
+            }
         }
     }
 

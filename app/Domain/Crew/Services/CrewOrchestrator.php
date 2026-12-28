@@ -8,6 +8,7 @@ use App\Domain\Crew\Actions\ClaimNextTaskAction;
 use App\Domain\Crew\Actions\CollectCrewArtifactsAction;
 use App\Domain\Crew\Actions\ComputeCrewQualityAction;
 use App\Domain\Crew\Actions\DecomposeGoalAction;
+use App\Domain\Crew\Actions\NotifyCrewExecutionFailedAction;
 use App\Domain\Crew\Actions\SendAgentMessageAction;
 use App\Domain\Crew\Actions\SynthesizeResultAction;
 use App\Domain\Crew\Actions\ValidateTaskOutputAction;
@@ -1216,22 +1217,34 @@ class CrewOrchestrator
 
     private function failExecution(CrewExecution $execution, string $error): void
     {
-        if ($execution->wasTerminated()) {
+        // One conditional write: parallel jobs report one failure, and a late one
+        // never overwrites an earlier failure or a termination.
+        $updated = CrewExecution::withoutGlobalScopes()
+            ->whereKey($execution->id)
+            ->whereNotIn('status', [
+                CrewExecutionStatus::Failed->value,
+                CrewExecutionStatus::Terminated->value,
+            ])
+            ->update([
+                'status' => CrewExecutionStatus::Failed->value,
+                'error_message' => $error,
+                'completed_at' => now(),
+                'duration_ms' => $execution->started_at
+                    ? (int) $execution->started_at->diffInMilliseconds(now())
+                    : null,
+            ]);
+
+        if ($updated === 0) {
             return;
         }
 
-        $execution->update([
-            'status' => CrewExecutionStatus::Failed,
-            'error_message' => $error,
-            'completed_at' => now(),
-            'duration_ms' => $execution->started_at
-                ? (int) $execution->started_at->diffInMilliseconds(now())
-                : null,
-        ]);
+        $execution->refresh();
 
         activity()
             ->performedOn($execution)
             ->withProperties(['error' => $error])
             ->log('crew.execution_failed');
+
+        app(NotifyCrewExecutionFailedAction::class)->execute($execution);
     }
 }
