@@ -279,6 +279,10 @@
                                     aria-label="Download run report as JSON"
                                     class="text-primary-600 hover:text-primary-800">JSON</a>
                             </span>
+                            @if($canShare && $execution->status->isTerminal())
+                                <button type="button" wire:click="openShare('{{ $execution->id }}')"
+                                    class="text-primary-600 hover:text-primary-800">Share</button>
+                            @endif
                         </div>
                     </div>
 
@@ -504,6 +508,65 @@
                 </div>
             </div>
         @endif
+    @endif
+
+    {{-- Public link to one run's report --}}
+    @if($shareRun)
+        <x-modal id="crew-run-share-modal" title="Share run report" max-width="lg" on-close="$wire.closeShare()">
+            <p class="mb-4 text-sm text-gray-500">Anyone with the link can read the goal, task outputs, QA feedback and final result. No sign-in is needed.</p>
+
+            @error('share')
+                <div role="alert" class="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">{{ $message }}</div>
+            @enderror
+
+            @if($shareRun->isShared())
+                <div class="mb-4" x-data="{ copied: false }">
+                    <label for="share-url" class="mb-1 block text-sm font-medium text-gray-700">Public link</label>
+                    <div class="flex gap-2">
+                        <input id="share-url" x-ref="url" type="text" readonly
+                            value="{{ route('crews.share', $shareRun->share_token) }}"
+                            class="min-w-0 flex-1 rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-700">
+                        <button type="button"
+                            x-on:click="navigator.clipboard.writeText($refs.url.value); copied = true; setTimeout(() => copied = false, 2000)"
+                            class="rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
+                            <span x-text="copied ? 'Copied' : 'Copy'">Copy</span>
+                        </button>
+                    </div>
+                    <p class="mt-1 text-xs text-gray-500">
+                        Expires on {{ $shareRun->share_expires_at->toFormattedDateString() }}.
+                        Credits are {{ ($shareRun->share_config['show_costs'] ?? false) ? 'shown' : 'hidden' }}.
+                    </p>
+                </div>
+            @endif
+
+            <div class="grid grid-cols-1 items-end gap-4 sm:grid-cols-2">
+                <x-form-select wire:model="shareExpiresInDays" label="Link expires after" :error="$errors->first('shareExpiresInDays')">
+                    <option value="7">7 days</option>
+                    <option value="30">30 days</option>
+                    <option value="90">90 days</option>
+                </x-form-select>
+                <label class="flex min-h-10 items-center gap-2 text-sm text-gray-700">
+                    <input type="checkbox" wire:model="shareShowCosts" class="rounded border-gray-300 text-primary-600">
+                    Show credits
+                </label>
+            </div>
+
+            @if($shareRun->isShared())
+                <p class="mt-4 text-xs text-gray-500">When you create a new link, the old link stops working.</p>
+            @endif
+
+            <div class="mt-4 flex flex-wrap items-center justify-end gap-3">
+                @if($shareRun->share_token)
+                    <button type="button" wire:click="revokeShareLink"
+                        wire:confirm="Revoke this link? People who have it can no longer open the report."
+                        class="mr-auto text-sm font-medium text-red-600 hover:text-red-800">Revoke</button>
+                @endif
+                <button type="button" wire:click="createShareLink" wire:loading.attr="disabled" wire:target="createShareLink"
+                    class="rounded-lg bg-primary-600 px-4 py-2 text-sm font-medium text-white hover:bg-primary-700 disabled:opacity-50">
+                    {{ $shareRun->isShared() ? 'Create new link' : 'Create link' }}
+                </button>
+            </div>
+        </x-modal>
     @endif
 
     {{-- Plugin extension point: inject custom content into crew detail --}}

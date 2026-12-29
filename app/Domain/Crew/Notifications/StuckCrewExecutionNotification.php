@@ -8,8 +8,7 @@ use App\Models\User;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
-use NotificationChannels\WebPush\WebPushChannel;
-use NotificationChannels\WebPush\WebPushMessage;
+use Illuminate\Support\Str;
 
 class StuckCrewExecutionNotification extends Notification
 {
@@ -26,36 +25,32 @@ class StuckCrewExecutionNotification extends Notification
         public readonly ?string $stalledStep = null,
     ) {}
 
+    /** Email only: the in-app and push alerts go through NotificationService. */
     public function via(object $notifiable): array
     {
-        $channels = ['mail'];
-
-        if ($notifiable instanceof User
-            && $notifiable->prefersChannel('crew.stuck', 'push')
-            && $notifiable->pushSubscriptions()->exists()) {
-            $channels[] = WebPushChannel::class;
-        }
-
-        return $channels;
+        return $notifiable instanceof User && $notifiable->prefersChannel('crew.stuck', 'mail')
+            ? ['mail']
+            : [];
     }
 
-    public function toWebPush(object $notifiable, self $notification): WebPushMessage
+    /** Title of the in-app and push alert; fits the title column. */
+    public function title(): string
     {
-        $url = route('crews.show', $this->execution->crew_id);
-
         $title = $this->stalledStep === null
             ? "Crew run paused: {$this->task?->title}"
             : "Crew run paused: {$this->stalledStep} failed";
+
+        return Str::limit($title, 250);
+    }
+
+    /** Body of the in-app and push alert. */
+    public function body(): string
+    {
         $cause = $this->stalledStep === null
             ? "Worker stopped responding for {$this->stuckDuration}."
             : "The {$this->stalledStep} step failed {$this->stuckDuration} ago.";
 
-        return (new WebPushMessage)
-            ->title($title)
-            ->body("{$cause} Paused after {$this->recoveryAttempts} recovery attempt(s); resume it manually.")
-            ->icon('/favicon.ico')
-            ->action('View Crew', $url)
-            ->data(['url' => $url, 'type' => 'crew.stuck']);
+        return "{$cause} Paused after {$this->recoveryAttempts} recovery attempt(s); resume it manually.";
     }
 
     public function toMail(object $notifiable): MailMessage

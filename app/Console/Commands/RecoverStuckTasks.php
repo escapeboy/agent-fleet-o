@@ -36,6 +36,7 @@ use App\Domain\Project\Enums\ProjectRunStatus;
 use App\Domain\Project\Models\ProjectRun;
 use App\Domain\Shared\Enums\TeamRole;
 use App\Domain\Shared\Models\Team;
+use App\Domain\Shared\Services\NotificationService;
 use App\Models\GlobalSetting;
 use App\Models\User;
 use Carbon\CarbonInterface;
@@ -442,12 +443,16 @@ class RecoverStuckTasks extends Command
 
         $creatorId = Crew::withoutGlobalScopes()->whereKey($execution->crew_id)->value('user_id');
 
-        if ($creatorId) {
-            User::find($creatorId)?->notify($notification);
-        }
+        $recipients = [];
 
         $team = Team::find($execution->team_id);
         if ($team) {
+            // A creator who left the team must not receive its run details.
+            $creator = $creatorId ? User::find($creatorId) : null;
+            if ($creator && ($team->owner_id === $creator->id || $creator->belongsToTeam($team))) {
+                $recipients[] = $creator;
+            }
+
             $admins = $team->users()
                 ->wherePivotIn('role', [TeamRole::Owner->value, TeamRole::Admin->value])
                 ->when($creatorId, fn ($q) => $q->where('users.id', '!=', $creatorId))
@@ -455,10 +460,46 @@ class RecoverStuckTasks extends Command
 
             foreach ($admins as $admin) {
                 if ($admin instanceof User) {
-                    $admin->notify($notification);
+                    $recipients[] = $admin;
                 }
             }
         }
+
+        // The run is paused already, so this alert is never retried: an error in one
+        // channel or for one recipient must not block the others.
+        foreach ($recipients as $recipient) {
+            try {
+                app(NotificationService::class)->notify(
+                    userId: (string) $recipient->id,
+                    teamId: (string) $execution->getAttribute('team_id'),
+                    type: 'crew.stuck',
+                    title: $notification->title(),
+                    body: $notification->body(),
+                    actionUrl: "/crews/{$execution->crew_id}",
+                    data: $notification->toArray($recipient),
+                    allowEmail: false,
+                );
+            } catch (\Throwable $e) {
+                $this->logStuckAlertFailure($execution, $recipient, 'in_app/push', $e);
+            }
+
+            try {
+                $recipient->notify($notification);
+            } catch (\Throwable $e) {
+                $this->logStuckAlertFailure($execution, $recipient, 'mail', $e);
+            }
+        }
+    }
+
+    private function logStuckAlertFailure(CrewExecution $execution, User $recipient, string $channel, \Throwable $e): void
+    {
+        Log::error('RecoverStuckTasks: Failed to notify about stuck crew execution', [
+            'crew_execution_id' => $execution->id,
+            'user_id' => $recipient->id,
+            'channel' => $channel,
+            'error' => $e->getMessage(),
+            'exception' => $e,
+        ]);
     }
 
     /**

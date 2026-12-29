@@ -38,11 +38,26 @@ class NotificationPreferencesPageTest extends TestCase
         }
     }
 
+    public function test_crew_alert_types_are_labelled_and_can_be_switched_off(): void
+    {
+        $component = Livewire::actingAs($this->user)->test(NotificationPreferencesPage::class)
+            ->assertSee('Crew execution failed')
+            ->assertSee('Crew run stuck / paused')
+            ->assertSeeHtml('wire:model="preferences.crew.stuck.push"')
+            ->assertSet('preferences.crew.stuck.push', true);
+
+        // The path the checkbox is bound to, as the browser sends it.
+        $component->set('preferences.crew.stuck.push', false)->call('save')->assertHasNoErrors();
+
+        $this->assertFalse($this->user->refresh()->prefersChannel('crew.stuck', 'push'));
+        $this->assertTrue($this->user->prefersChannel('crew.stuck', 'mail'));
+    }
+
     public function test_saving_the_full_form_still_turns_channels_off(): void
     {
         $component = Livewire::actingAs($this->user)->test(NotificationPreferencesPage::class);
         $preferences = $component->get('preferences');
-        $preferences['approval.requested']['mail'] = false;
+        $preferences['approval']['requested']['mail'] = false;
 
         $component->set('preferences', $preferences)->call('save')->assertHasNoErrors();
 
