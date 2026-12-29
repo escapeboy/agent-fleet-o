@@ -165,6 +165,35 @@ class PublicCrewRunSharingTest extends TestCase
         }
     }
 
+    public function test_ids_inside_structured_outputs_are_masked(): void
+    {
+        $reviewer = Agent::factory()->for($this->team)->create();
+        $run = $this->makeRun();
+        $task = $this->makeTask($run, [
+            'output' => ['sections' => ['Task part'], 'agent_id' => $this->agent->id],
+            'qa_feedback' => [
+                'feedback' => "Checked by {$reviewer->id}",
+                'issues' => ["See task {$run->id}"],
+                'criterion_scores' => ["criterion {$reviewer->id}" => 0.7],
+            ],
+        ]);
+        // No readable text key, so the whole JSON is published.
+        $run->forceFill(['final_output' => [
+            'sections' => ['Final part'],
+            'output_review' => ['score' => 0.4, 'reviewer_agent_id' => $reviewer->id],
+            '_arbitration' => ['winner' => ['task_id' => $task->id, 'agent_id' => strtoupper((string) $this->agent->id)]],
+        ]])->save();
+
+        $response = $this->open($run)->assertOk()
+            ->assertSee('Task part')
+            ->assertSee('Final part')
+            ->assertSee('[ID removed]');
+
+        foreach ([$reviewer->id, $this->agent->id, strtoupper((string) $this->agent->id), $task->id, $run->id] as $id) {
+            $response->assertDontSee((string) $id, false);
+        }
+    }
+
     public function test_long_output_is_not_cut_again(): void
     {
         $run = $this->makeRun();

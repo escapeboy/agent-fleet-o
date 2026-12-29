@@ -290,7 +290,7 @@ All three return 403 when the caller's role in the run's team cannot edit (viewe
 
 - The link always expires (7, 30 or 90 days in the web page; 1 to 90 days through MCP, default 30), can be revoked, and creating a new one stops the old one. It also stops when the crew is deleted.
 - The page is read-only, sent with `noindex` and is not cached. It shows the goal, status, tasks, outputs, QA results and final result.
-- It does not show approvals, run notes, error messages, task descriptions or internal IDs. Credits are hidden unless the creator turns them on; an amount an agent wrote in its own text is still shown. Secrets recognised by `SecretRedactor` are redacted.
+- It does not show approvals, run notes, error messages, task descriptions or internal IDs; every UUID in the shown text is replaced with `[ID removed]`. Credits are hidden unless the creator turns them on; an amount an agent wrote in its own text is still shown. Secrets recognised by `SecretRedactor` are redacted.
 - The page shows the run's current data, so re-running a task changes what the link shows.
 - The crew page lists the latest 20 runs; revoke the link of an older run through MCP, or let it expire.
 

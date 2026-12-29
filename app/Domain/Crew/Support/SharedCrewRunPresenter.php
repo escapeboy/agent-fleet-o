@@ -23,6 +23,8 @@ class SharedCrewRunPresenter
 
     private const DIMENSIONS = ['coherence', 'efficiency', 'diversity', 'quality', 'overall'];
 
+    private const UUID = '/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i';
+
     /**
      * @param  array<string, mixed>  $report
      * @param  array<string, mixed>|null  $shareConfig
@@ -52,15 +54,44 @@ class SharedCrewRunPresenter
         }
 
         return [
-            'run' => $run,
-            'tasks' => $tasks,
-            'final_output' => $report['final_output']['text'] ?? null,
+            'run' => $this->withoutIds($run),
+            'tasks' => array_map($this->withoutIds(...), $tasks),
+            'final_output' => isset($report['final_output']['text']) ? $this->maskIds($report['final_output']['text']) : null,
             'cost' => $showCosts ? [
                 'total_credits' => (int) $report['cost']['total_credits'],
                 'task_credits' => (int) $report['cost']['task_credits'],
                 'coordination_and_qa_credits' => (int) $report['cost']['coordination_and_qa_credits'],
             ] : null,
         ];
+    }
+
+    /**
+     * Structured outputs are published as JSON, and the crew services add agent and
+     * task IDs to them (output_review, _arbitration). Text does not say which UUIDs
+     * are ours, so all of them are masked.
+     */
+    private function maskIds(string $text): string
+    {
+        return (string) preg_replace(self::UUID, '[ID removed]', $text);
+    }
+
+    /**
+     * @param  array<string, mixed>  $values
+     * @return array<string, mixed>
+     */
+    private function withoutIds(array $values): array
+    {
+        $masked = [];
+        foreach ($values as $key => $value) {
+            // Keys too: criterion names come from the QA model.
+            $masked[$this->maskIds((string) $key)] = match (true) {
+                is_string($value) => $this->maskIds($value),
+                is_array($value) => $this->withoutIds($value),
+                default => $value,
+            };
+        }
+
+        return $masked;
     }
 
     /**

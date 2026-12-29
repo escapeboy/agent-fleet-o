@@ -305,6 +305,7 @@ class CrewDetailPage extends Component
 
     public function openShare(string $executionId): void
     {
+        Gate::authorize('edit-content');
         $this->authorizeSharing();
 
         $this->shareRunId = $this->findRun($executionId)->id;
@@ -315,6 +316,7 @@ class CrewDetailPage extends Component
 
     public function createShareLink(EnableCrewRunShareAction $action): void
     {
+        Gate::authorize('edit-content');
         $this->authorizeSharing();
         $execution = $this->findRun((string) $this->shareRunId);
 
@@ -330,6 +332,7 @@ class CrewDetailPage extends Component
 
     public function revokeShareLink(RevokeCrewRunShareAction $action): void
     {
+        Gate::authorize('edit-content');
         $this->authorizeSharing();
 
         $action->execute($this->findRun((string) $this->shareRunId), auth()->user());
@@ -337,15 +340,16 @@ class CrewDetailPage extends Component
 
     public function closeShare(): void
     {
+        Gate::authorize('edit-content');
         $this->authorizeSharing();
 
         $this->shareRunId = null;
         $this->resetErrorBag('share');
     }
 
+    /** The user's role in the crew's own team; the edit-content gate is checked by each caller. */
     private function authorizeSharing(): void
     {
-        Gate::authorize('edit-content');
         abort_unless(EnableCrewRunShareAction::canManage(auth()->user(), (string) $this->crew->team_id), 403);
     }
 
