@@ -20,6 +20,7 @@ use App\Http\Controllers\MarketplacePageController;
 use App\Http\Controllers\McpToolCatalogController;
 use App\Http\Controllers\McpToolOAuthController;
 use App\Http\Controllers\PrometheusMetricsController;
+use App\Http\Controllers\PublicCrewRunController;
 use App\Http\Controllers\PublicExperimentController;
 use App\Http\Controllers\PublicReleaseController;
 use App\Http\Controllers\ReleaseKeysController;
@@ -293,6 +294,13 @@ Route::get('/share/{shareToken}', [PublicExperimentController::class, 'show'])
     ->middleware(SetNoIndexHeader::class)
     ->name('experiments.share');
 Route::get('/share/release/{shareToken}', [PublicReleaseController::class, 'show'])->name('releases.share');
+// Public crew run report. Database row security is left off: it would hide the run
+// from a signed-in viewer of another team.
+Route::get('/share/crew-run/{shareToken}', [PublicCrewRunController::class, 'show'])
+    ->where('shareToken', '[a-f0-9]{64}')
+    ->withoutMiddleware([SetCurrentTeam::class, BypassAuth::class, EnsureTermsAccepted::class, SetPostgresRlsContext::class])
+    ->middleware([SetNoIndexHeader::class, 'throttle:30,1'])
+    ->name('crews.share');
 
 // Public skill-quality leaderboard (no auth) — ranks published skills by community
 // quality score + ZooEval blind A/B lift.

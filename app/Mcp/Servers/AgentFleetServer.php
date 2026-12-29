@@ -214,6 +214,8 @@ use App\Mcp\Tools\Crew\CrewDeleteTool;
 use App\Mcp\Tools\Crew\CrewExecuteTool;
 use App\Mcp\Tools\Crew\CrewExecutionPauseTool;
 use App\Mcp\Tools\Crew\CrewExecutionResumeTool;
+use App\Mcp\Tools\Crew\CrewExecutionShareEnableTool;
+use App\Mcp\Tools\Crew\CrewExecutionShareRevokeTool;
 use App\Mcp\Tools\Crew\CrewExecutionsListTool;
 use App\Mcp\Tools\Crew\CrewExecutionStatusTool;
 use App\Mcp\Tools\Crew\CrewExecutionTerminateTool;
@@ -946,6 +948,8 @@ class AgentFleetServer extends Server
         CrewExecutionPauseTool::class,
         CrewExecutionResumeTool::class,
         CrewExecutionTerminateTool::class,
+        CrewExecutionShareEnableTool::class,
+        CrewExecutionShareRevokeTool::class,
         CrewExecutionsListTool::class,
         CrewSendMessageTool::class,
         CrewGetMessagesTool::class,

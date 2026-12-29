@@ -46,9 +46,16 @@ class CrewExecution extends Model
         'recovery_attempts',
     ];
 
+    /** The token is the whole secret of the public link. */
+    protected $hidden = [
+        'share_token',
+    ];
+
     protected function casts(): array
     {
         return [
+            'share_expires_at' => 'datetime',
+            'share_config' => 'array',
             'status' => CrewExecutionStatus::class,
             'task_plan' => 'array',
             'final_output' => 'array',
@@ -67,6 +74,16 @@ class CrewExecution extends Model
             'stalled_at' => 'datetime',
             'recovery_attempts' => 'integer',
         ];
+    }
+
+    /** True while the run has a public link that has not expired. */
+    public function isShared(): bool
+    {
+        $expiresAt = $this->getAttribute('share_expires_at');
+
+        return $this->getAttribute('share_token') !== null
+            && $expiresAt instanceof CarbonInterface
+            && $expiresAt->isFuture();
     }
 
     /**

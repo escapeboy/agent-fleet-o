@@ -5,9 +5,11 @@ namespace App\Livewire\Crews;
 use App\Domain\Agent\Enums\AgentStatus;
 use App\Domain\Agent\Models\Agent;
 use App\Domain\Budget\Services\BudgetCapPermission;
+use App\Domain\Crew\Actions\EnableCrewRunShareAction;
 use App\Domain\Crew\Actions\ExportCrewYamlAction;
 use App\Domain\Crew\Actions\ReorderCrewMembersAction;
 use App\Domain\Crew\Actions\RerunCrewTaskAction;
+use App\Domain\Crew\Actions\RevokeCrewRunShareAction;
 use App\Domain\Crew\Actions\UpdateCrewAction;
 use App\Domain\Crew\Enums\CrewExecutionStatus;
 use App\Domain\Crew\Enums\CrewProcessType;
@@ -20,6 +22,7 @@ use App\Domain\Crew\Models\CrewMember;
 use App\Domain\Crew\Models\CrewTaskExecution;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -68,6 +71,14 @@ class CrewDetailPage extends Component
     public string $editMemberMaxSteps = '';
 
     public string $editMemberMaxCredits = '';
+
+    /** The run whose share dialog is open. */
+    #[Locked]
+    public ?string $shareRunId = null;
+
+    public int $shareExpiresInDays = EnableCrewRunShareAction::DEFAULT_DAYS;
+
+    public bool $shareShowCosts = false;
 
     public function mount(Crew $crew): void
     {
@@ -292,6 +303,65 @@ class CrewDetailPage extends Component
         }
     }
 
+    public function openShare(string $executionId): void
+    {
+        Gate::authorize('edit-content');
+        $this->authorizeSharing();
+
+        $this->shareRunId = $this->findRun($executionId)->id;
+        $this->shareExpiresInDays = EnableCrewRunShareAction::DEFAULT_DAYS;
+        $this->shareShowCosts = false;
+        $this->resetErrorBag('share');
+    }
+
+    public function createShareLink(EnableCrewRunShareAction $action): void
+    {
+        Gate::authorize('edit-content');
+        $this->authorizeSharing();
+        $execution = $this->findRun((string) $this->shareRunId);
+
+        $this->resetErrorBag('share');
+        $this->validate(['shareExpiresInDays' => 'required|integer|in:7,30,90']);
+
+        try {
+            $action->execute($execution, auth()->user(), $this->shareExpiresInDays, $this->shareShowCosts);
+        } catch (InvalidCrewExecutionStateException $e) {
+            $this->addError('share', $e->getMessage());
+        }
+    }
+
+    public function revokeShareLink(RevokeCrewRunShareAction $action): void
+    {
+        Gate::authorize('edit-content');
+        $this->authorizeSharing();
+
+        $action->execute($this->findRun((string) $this->shareRunId), auth()->user());
+    }
+
+    public function closeShare(): void
+    {
+        Gate::authorize('edit-content');
+        $this->authorizeSharing();
+
+        $this->shareRunId = null;
+        $this->resetErrorBag('share');
+    }
+
+    /** The user's role in the crew's own team; the edit-content gate is checked by each caller. */
+    private function authorizeSharing(): void
+    {
+        abort_unless(EnableCrewRunShareAction::canManage(auth()->user(), (string) $this->crew->team_id), 403);
+    }
+
+    /** Through the relation, so runs of another crew or team are not found. */
+    private function findRun(string $executionId): CrewExecution
+    {
+        /** @var CrewExecution $execution */
+        $execution = $this->crew->executions()->whereKey($executionId)->firstOrFail();
+
+        return $execution;
+    }
+
     public function deleteCrew(): void
     {
         Gate::authorize('edit-content');
@@ -408,7 +478,14 @@ class CrewDetailPage extends Component
             }
         }
 
+        $canShare = Gate::allows('edit-content')
+            && EnableCrewRunShareAction::canManage(auth()->user(), (string) $this->crew->team_id);
+
         return view('livewire.crews.crew-detail-page', [
+            'canShare' => $canShare,
+            'shareRun' => $canShare && $this->shareRunId !== null
+                ? $this->crew->executions()->whereKey($this->shareRunId)->first()
+                : null,
             'agents' => $agents,
             'members' => $members,
             'executions' => $executions,
