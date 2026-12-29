@@ -81,24 +81,48 @@ class SyncProjectRunWithCrewExecutionAction
             return null;
         }
 
-        if (in_array($runStatus, [ProjectRunStatus::Completed, ProjectRunStatus::Failed], true)
-            && in_array($status, [CrewExecutionStatus::Planning, CrewExecutionStatus::Executing], true)) {
-            $this->reopen($project, $run);
+        if (in_array($runStatus, [ProjectRunStatus::Completed, ProjectRunStatus::Failed], true)) {
+            if (in_array($status, [CrewExecutionStatus::Planning, CrewExecutionStatus::Executing], true)) {
+                $this->reopen($project, $run);
+            } elseif ($status->isTerminal()) {
+                $this->addLateSpend($project, $run, $spend);
+            }
         }
 
         return null;
     }
 
-    /**
-     * Take the recorded result back out of the project. A project restarted after
-     * the run ended already dropped it from its totals.
-     */
-    private function reopen(Project $project, ProjectRun $run): void
+    /** Record credits charged after the run ended, by calls that were still in flight. */
+    private function addLateSpend(Project $project, ProjectRun $run, int $spend): void
+    {
+        $late = $spend - (int) $run->getAttribute('spend_credits');
+
+        if ($late <= 0) {
+            return;
+        }
+
+        if (! $this->restartedSince($project, $run)) {
+            $project->update([
+                'total_spend_credits' => (int) $project->getAttribute('total_spend_credits') + $late,
+            ]);
+        }
+
+        $run->update(['spend_credits' => $spend]);
+    }
+
+    /** A project restarted after the run ended has already dropped the run from its totals. */
+    private function restartedSince(Project $project, ProjectRun $run): bool
     {
         $startedAt = $project->getAttribute('started_at');
         $endedAt = $run->getAttribute('completed_at');
 
-        if ($startedAt === null || $endedAt === null || ! $startedAt->gt($endedAt)) {
+        return $startedAt !== null && $endedAt !== null && $startedAt->gt($endedAt);
+    }
+
+    /** Take the recorded result back out of the project. */
+    private function reopen(Project $project, ProjectRun $run): void
+    {
+        if (! $this->restartedSince($project, $run)) {
             $counter = $run->getAttribute('status') === ProjectRunStatus::Completed ? 'successful_runs' : 'failed_runs';
 
             $project->update([

@@ -37,6 +37,9 @@ class CrewProjectRestrictionsTest extends TestCase
     /** @var list<?string> project ids handed to the agent, null when none */
     private array $projects = [];
 
+    /** Credits each agent call costs. */
+    private int $turnCost = 0;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -59,8 +62,8 @@ class CrewProjectRestrictionsTest extends TestCase
             $this->projects[] = $project?->id;
 
             return [
-                'execution' => (object) ['cost_credits' => 0, 'duration_ms' => 1],
-                'output' => ['response' => 'I agree'],
+                'execution' => (object) ['cost_credits' => $this->turnCost, 'duration_ms' => 1],
+                'output' => ['response' => $this->turnCost > 0 ? 'Not yet' : 'I agree'],
             ];
         });
         $this->app->instance(ExecuteAgentAction::class, $executeAgent);
@@ -93,6 +96,24 @@ class CrewProjectRestrictionsTest extends TestCase
         app(CrewChatRoomOrchestrator::class)->start($execution);
 
         $this->assertSame([$project->id], $this->projects);
+    }
+
+    public function test_chat_room_stops_and_fails_at_the_run_cap(): void
+    {
+        $this->turnCost = 60;
+        $execution = $this->makeExecution();
+        $execution->update(['max_credits_per_run' => 100]);
+        $project = $this->ownByProject($execution);
+
+        app(CrewChatRoomOrchestrator::class)->start($execution);
+
+        // Soft cap: the second turn crosses it, no third turn starts.
+        $this->assertCount(2, $this->projects);
+        $fresh = CrewExecution::withoutGlobalScopes()->findOrFail($execution->id);
+        $this->assertSame(CrewExecutionStatus::Failed, $fresh->getAttribute('status'));
+        $this->assertSame(120, $fresh->total_cost_credits);
+        $this->assertSame('run_budget_exceeded', data_get($fresh->getAttribute('error_metadata'), 'reason'));
+        $this->assertSame(120, $project->fresh()?->total_spend_credits);
     }
 
     public function test_project_of_another_team_is_not_resolved(): void

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Domain\Project;
 
+use App\Domain\Agent\Actions\ExecuteAgentAction;
 use App\Domain\Agent\Models\Agent;
 use App\Domain\Assistant\Models\AssistantConversation;
 use App\Domain\Crew\Actions\FailCrewExecutionForBudgetAction;
@@ -11,10 +12,16 @@ use App\Domain\Crew\Enums\CrewExecutionStatus;
 use App\Domain\Crew\Enums\CrewProcessType;
 use App\Domain\Crew\Enums\CrewTaskStatus;
 use App\Domain\Crew\Jobs\CoordinatorDecisionJob;
+use App\Domain\Crew\Jobs\ExecuteCrewTaskJob;
 use App\Domain\Crew\Models\Crew;
 use App\Domain\Crew\Models\CrewExecution;
+use App\Domain\Crew\Models\CrewMember;
 use App\Domain\Crew\Models\CrewTaskExecution;
+use App\Domain\Crew\Services\CrewChatRoomOrchestrator;
 use App\Domain\Crew\Services\CrewOrchestrator;
+use App\Domain\Outbound\Actions\SendOutboundAction;
+use App\Domain\Outbound\Models\OutboundAction;
+use App\Domain\Outbound\Models\OutboundProposal;
 use App\Domain\Project\Actions\SyncProjectRunWithCrewExecutionAction;
 use App\Domain\Project\Enums\ProjectRunStatus;
 use App\Domain\Project\Enums\ProjectStatus;
@@ -25,6 +32,7 @@ use App\Domain\Shared\Models\Team;
 use App\Domain\Shared\Services\NotificationService;
 use App\Domain\Webhook\Actions\SendWebhookAction;
 use App\Infrastructure\AI\Contracts\AiGatewayInterface;
+use App\Models\Artifact;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
@@ -193,6 +201,83 @@ class SyncProjectRunWithCrewExecutionTest extends TestCase
         $execution->update(['status' => CrewExecutionStatus::Executing]);
 
         $this->assertSame(5, $project->fresh()->total_spend_credits);
+    }
+
+    public function test_cost_of_a_task_in_flight_at_termination_reaches_the_project(): void
+    {
+        [$project, $run, $execution] = $this->makeRun(type: 'continuous');
+        $execution->update(['total_cost_credits' => 5]);
+        $task = $this->makeTask($execution, 1, CrewTaskStatus::Assigned);
+        $this->mock(ExecuteAgentAction::class)->shouldReceive('execute')->once()->andReturnUsing(function () use ($execution): array {
+            app(TerminateCrewExecutionAction::class)->execute(CrewExecution::withoutGlobalScopes()->findOrFail($execution->id));
+
+            return ['output' => ['response' => 'late'], 'execution' => (object) ['cost_credits' => 7, 'duration_ms' => 1]];
+        });
+
+        app()->call([new ExecuteCrewTaskJob($execution->id, $task->id, $this->team->id), 'handle']);
+
+        $this->assertSame(ProjectRunStatus::Failed, $run->fresh()->status);
+        $this->assertSame(12, $run->fresh()->spend_credits);
+        $this->assertSame(12, $project->fresh()->total_spend_credits);
+        $this->assertSame(12, $project->fresh()->periodSpend('daily'));
+        $this->assertSame(1, $project->fresh()->failed_runs);
+        $this->assertCount(1, $this->webhooks);
+    }
+
+    public function test_cost_of_a_chat_room_turn_in_flight_at_termination_reaches_the_project(): void
+    {
+        [$project, $run, $execution] = $this->makeRun(type: 'continuous');
+        CrewMember::factory()->create([
+            'crew_id' => $this->crew->id,
+            'agent_id' => $this->crew->coordinator_agent_id,
+            'role' => 'worker',
+        ]);
+        $this->mock(ExecuteAgentAction::class)->shouldReceive('execute')->once()->andReturnUsing(function () use ($execution): array {
+            app(TerminateCrewExecutionAction::class)->execute(CrewExecution::withoutGlobalScopes()->findOrFail($execution->id));
+
+            return ['output' => ['response' => 'late'], 'execution' => (object) ['cost_credits' => 4, 'duration_ms' => 1]];
+        });
+
+        app(CrewChatRoomOrchestrator::class)->start($execution);
+
+        $this->assertSame(ProjectRunStatus::Failed, $run->fresh()->status);
+        $this->assertSame(4, $run->fresh()->spend_credits);
+        $this->assertSame(4, $project->fresh()->total_spend_credits);
+    }
+
+    public function test_late_cost_after_a_project_restart_stays_out_of_the_new_total(): void
+    {
+        [$project, $run, $execution] = $this->makeRun(type: 'continuous');
+        $execution->update(['status' => CrewExecutionStatus::Completed, 'total_cost_credits' => 10]);
+        $project->fresh()->update(['started_at' => now()->addMinute(), 'total_spend_credits' => 0]);
+
+        $execution->increment('total_cost_credits', 3);
+
+        $this->assertSame(13, $run->fresh()->spend_credits);
+        $this->assertSame(0, $project->fresh()->total_spend_credits);
+    }
+
+    public function test_delivery_sends_the_final_output_of_a_crew_run(): void
+    {
+        [$project, $run, $execution] = $this->makeRun([
+            'delivery_config' => ['channel' => 'webhook', 'target' => 'https://example.com/hook'],
+        ]);
+        $execution->update(['status' => CrewExecutionStatus::Completed, 'final_output' => ['response' => 'The digest']]);
+        Artifact::create([
+            'team_id' => $this->team->id,
+            'type' => 'report',
+            'name' => 'Unrelated artifact',
+            'current_version' => 1,
+        ]);
+        $this->mock(SendOutboundAction::class)->shouldReceive('execute')->once()->andReturn(new OutboundAction);
+
+        app()->call([new DeliverWorkflowResultsJob($run->id), 'handle']);
+
+        $proposal = OutboundProposal::withoutGlobalScopes()->sole();
+        $this->assertSame($project->team_id, $proposal->team_id);
+        $this->assertNull($proposal->experiment_id);
+        $this->assertSame('The digest', $proposal->content['body']);
+        $this->assertSame('https://example.com/hook', $proposal->target['url']);
     }
 
     public function test_recovery_command_syncs_stale_crew_runs(): void
