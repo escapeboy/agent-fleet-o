@@ -721,7 +721,8 @@ class AppServiceProvider extends ServiceProvider
         });
 
         // A project run carried by a crew follows the status of its execution.
-        // Bulk status updates fire no model event and call the action themselves.
+        // Bulk status updates fire no model event: they must call the action themselves,
+        // or the run is synced only by tasks:recover-stuck.
         CrewExecution::updated(function (CrewExecution $execution): void {
             if ($execution->wasChanged('status')) {
                 app(SyncProjectRunWithCrewExecutionAction::class)->execute($execution);
