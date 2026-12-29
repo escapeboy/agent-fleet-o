@@ -37,6 +37,7 @@ use App\Domain\Chatbot\Listeners\ExtractChatMemoriesListener;
 use App\Domain\Chatbot\Services\ChatbotResponseService;
 use App\Domain\Chatbot\Services\DefaultChatbotFeedbackRecorder;
 use App\Domain\Credential\Observers\SecretScanObserver;
+use App\Domain\Crew\Models\CrewExecution;
 use App\Domain\Evaluation\Listeners\AppendRegressionCaseOnFailureListener;
 use App\Domain\Experiment\Events\ExperimentTransitioned;
 use App\Domain\Experiment\Events\StuckPatternDetected;
@@ -140,6 +141,7 @@ use App\Domain\Tool\Services\McpHandleRegistry;
 use App\Domain\Webhook\Listeners\SendWebhookOnAgentSessionEnded;
 use App\Domain\Webhook\Listeners\SendWebhookOnAgentSessionNeedsInput;
 use App\Domain\Webhook\Listeners\SendWebhookOnAuditEntryCreated;
+use App\Domain\Webhook\Listeners\SendWebhookOnCrewExecutionEnded;
 use App\Domain\Webhook\Listeners\SendWebhookOnExperimentTransition;
 use App\Domain\Webhook\Listeners\SendWebhookOnProjectRunComplete;
 use App\Domain\Website\Drivers\VercelDeploymentDriver;
@@ -716,6 +718,9 @@ class AppServiceProvider extends ServiceProvider
         // MCP/admin cancel, or from any future path. The model event covers them all.
         AgentSession::updated(function (AgentSession $session): void {
             app(SendWebhookOnAgentSessionEnded::class)->handle($session);
+        });
+        CrewExecution::updated(function (CrewExecution $execution): void {
+            app(SendWebhookOnCrewExecutionEnded::class)->handle($execution);
         });
 
         // SIEM stream: opt-in audit.entry.created with the OCSF record of each team entry.

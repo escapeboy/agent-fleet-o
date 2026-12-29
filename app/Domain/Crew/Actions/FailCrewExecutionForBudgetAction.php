@@ -9,12 +9,16 @@ use App\Domain\Crew\Models\CrewExecution;
 use App\Domain\Shared\Enums\TeamRole;
 use App\Domain\Shared\Models\Team;
 use App\Domain\Shared\Services\NotificationService;
+use App\Domain\Webhook\Listeners\SendWebhookOnCrewExecutionEnded;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\Log;
 
 class FailCrewExecutionForBudgetAction
 {
-    public function __construct(private readonly NotificationService $notifications) {}
+    public function __construct(
+        private readonly NotificationService $notifications,
+        private readonly SendWebhookOnCrewExecutionEnded $webhook,
+    ) {}
 
     /**
      * End an unfinished run as Failed because the budget check dropped one of its jobs.
@@ -51,6 +55,9 @@ class FailCrewExecutionForBudgetAction
         }
 
         $execution->refresh();
+
+        // The query-builder update above fires no model event.
+        $this->webhook->send($execution);
 
         activity()
             ->performedOn($execution)
