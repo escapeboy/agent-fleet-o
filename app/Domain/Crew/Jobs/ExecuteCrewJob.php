@@ -118,7 +118,9 @@ class ExecuteCrewJob implements HasSentryContext, ShouldQueue
 
         $execution = CrewExecution::withoutGlobalScopes()->find($this->crewExecutionId);
 
-        if ($execution && ! $execution->status->isTerminal() && ! $execution->wasTerminated()) {
+        $status = $execution?->getAttribute('status');
+
+        if ($status instanceof CrewExecutionStatus && ! $status->isTerminal() && ! $execution->wasTerminated()) {
             $execution->update([
                 'status' => CrewExecutionStatus::Failed,
                 'error_message' => $exception->getMessage(),
