@@ -34,9 +34,9 @@ class ViewerRoleHiddenButtonsTest extends TestCase
         $this->actAsRole($role);
 
         $cases = [
-            [CrewExecutionStatus::Paused, ['wire:click="resumeExecution"']],
+            [CrewExecutionStatus::Paused, ['wire:click="resumeExecution"', 'wire:submit="addNote"']],
             [CrewExecutionStatus::Failed, ['wire:click="resumeFailedExecution"']],
-            [CrewExecutionStatus::Executing, ['wire:click="pauseExecution"', 'wire:click="terminateExecution"']],
+            [CrewExecutionStatus::Executing, ['wire:click="pauseExecution"', 'wire:click="terminateExecution"', 'wire:submit="addNote"']],
         ];
 
         foreach ($cases as [$status, $targets]) {

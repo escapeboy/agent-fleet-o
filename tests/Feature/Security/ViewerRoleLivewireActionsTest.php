@@ -191,6 +191,18 @@ class ViewerRoleLivewireActionsTest extends TestCase
         ];
     }
 
+    public function test_viewer_cannot_add_a_note_to_a_crew_run(): void
+    {
+        $execution = $this->makeExecution(CrewExecutionStatus::Executing);
+
+        Livewire::test(CrewExecutionPanel::class, ['executionId' => $execution->id])
+            ->set('note', 'Viewer note')
+            ->call('addNote')
+            ->assertForbidden();
+
+        $this->assertSame(0, $execution->chatMessages()->count());
+    }
+
     public function test_viewer_cannot_retry_a_step(): void
     {
         [$experiment, $step] = $this->makeFailedStep();

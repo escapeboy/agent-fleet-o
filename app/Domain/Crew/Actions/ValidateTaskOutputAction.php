@@ -52,6 +52,7 @@ class ValidateTaskOutputAction
         $userPrompt = "Task: {$taskExecution->title}\n"
             ."Description: {$taskExecution->description}\n"
             ."Expected output: {$expectedOutput}\n\n"
+            .$this->buildOperatorNotesSection($taskExecution)
             ."Actual output:\n".json_encode($taskExecution->output, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE)."\n\n"
             .'Evaluate this output.';
 
@@ -136,6 +137,7 @@ class ValidateTaskOutputAction
         $userPrompt = "Task: {$taskExecution->title}\n"
             ."Description: {$taskExecution->description}\n"
             ."Expected output: {$expectedOutput}\n\n"
+            .$this->buildOperatorNotesSection($taskExecution)
             ."Actual output:\n".json_encode($taskExecution->output, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE)."\n\n"
             .'Evaluate this output.';
 
@@ -210,6 +212,27 @@ class ValidateTaskOutputAction
         $execution->increment('total_cost_credits', $totalCost);
 
         return $merged;
+    }
+
+    /**
+     * The operator notes the task attempt received. Notes added to the run after it
+     * started are not recorded on the task, so they are not held against its output.
+     */
+    private function buildOperatorNotesSection(CrewTaskExecution $taskExecution): string
+    {
+        $context = $taskExecution->getAttribute('input_context');
+        $notes = is_array($context) ? ($context['operator_notes'] ?? null) : null;
+
+        if (! is_array($notes) || $notes === []) {
+            return '';
+        }
+
+        $lines = ['Operator notes the agent received (later notes take precedence; judge the output with them):'];
+        foreach (array_values(array_filter($notes, 'is_string')) as $index => $note) {
+            $lines[] = ($index + 1).'. '.$note;
+        }
+
+        return implode("\n", $lines)."\n\n";
     }
 
     /**

@@ -26,6 +26,9 @@ class CrewChatMessage extends Model
 {
     use HasUuids;
 
+    /** Role of a note a user added to a running crew; agents write 'system' and 'assistant'. */
+    public const ROLE_OPERATOR = 'user';
+
     protected $fillable = [
         'crew_execution_id',
         'agent_id',

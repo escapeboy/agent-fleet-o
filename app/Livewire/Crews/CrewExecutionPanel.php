@@ -3,15 +3,18 @@
 namespace App\Livewire\Crews;
 
 use App\Domain\Budget\Services\BudgetCapPermission;
+use App\Domain\Crew\Actions\AddCrewExecutionNoteAction;
 use App\Domain\Crew\Actions\PauseCrewExecutionAction;
 use App\Domain\Crew\Actions\ResumeCrewExecutionAction;
 use App\Domain\Crew\Actions\ResumeFailedCrewExecutionAction;
 use App\Domain\Crew\Actions\TerminateCrewExecutionAction;
 use App\Domain\Crew\Enums\CrewTaskStatus;
 use App\Domain\Crew\Exceptions\InvalidCrewExecutionStateException;
+use App\Domain\Crew\Models\CrewChatMessage;
 use App\Domain\Crew\Models\CrewExecution;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\Gate;
+use InvalidArgumentException;
 use Livewire\Attributes\Reactive;
 use Livewire\Component;
 
@@ -21,6 +24,8 @@ class CrewExecutionPanel extends Component
     public string $executionId;
 
     public string $newRunCap = '';
+
+    public string $note = '';
 
     public function terminateExecution(TerminateCrewExecutionAction $action): void
     {
@@ -80,6 +85,30 @@ class CrewExecutionPanel extends Component
         $this->reset('newRunCap');
     }
 
+    public function addNote(AddCrewExecutionNoteAction $action): void
+    {
+        Gate::authorize('edit-content');
+
+        $execution = CrewExecution::query()->find($this->executionId);
+
+        if (! $execution) {
+            return;
+        }
+
+        $this->note = trim($this->note);
+        $this->validate(['note' => 'required|string|max:'.AddCrewExecutionNoteAction::MAX_LENGTH]);
+
+        try {
+            $action->execute($execution, $this->note, auth()->user());
+        } catch (InvalidCrewExecutionStateException|InvalidArgumentException $e) {
+            $this->addError('note', $e->getMessage());
+
+            return;
+        }
+
+        $this->reset('note');
+    }
+
     /**
      * Runs a status transition on this team's execution. Callers must authorize first.
      * TeamScope resolves another team's executionId to null. A state exception means
@@ -117,6 +146,8 @@ class CrewExecutionPanel extends Component
                 'tasks' => collect(),
                 'progress' => 0,
                 'canEdit' => $canEdit,
+                'canAddNote' => false,
+                'operatorNotes' => collect(),
             ]);
         }
 
@@ -143,6 +174,11 @@ class CrewExecutionPanel extends Component
             'canResumeFailed' => $canResumeFailed,
             'canRaiseCap' => $canRaiseCap,
             'canEdit' => $canEdit,
+            'canAddNote' => AddCrewExecutionNoteAction::canAddNote($execution),
+            'operatorNotes' => $chatMessages
+                ->where('role', CrewChatMessage::ROLE_OPERATOR)
+                ->sortBy([['created_at', 'asc'], ['id', 'asc']])
+                ->values(),
         ]);
     }
 }

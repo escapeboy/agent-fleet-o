@@ -805,6 +805,18 @@ class ExecuteAgentAction
                 }
                 $userPromptParts[] = $feedbackPart;
             }
+            $operatorNotes = $input['operator_notes'] ?? null;
+            if (is_array($operatorNotes)) {
+                $noteLines = [];
+                foreach (array_values(array_filter($operatorNotes, 'is_string')) as $index => $note) {
+                    $noteLines[] = ($index + 1).'. '.$note;
+                }
+                if ($noteLines !== []) {
+                    $userPromptParts[] = "## Operator notes\n"
+                        ."These notes were added during the run; later notes take precedence.\n\n"
+                        .implode("\n", $noteLines);
+                }
+            }
 
             $team = Team::find($teamId);
             $resolved = $this->providerResolver->resolve(agent: $agent, team: $team);

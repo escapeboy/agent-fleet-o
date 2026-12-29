@@ -97,7 +97,7 @@ class ResolveAgentToolsAction
             'execution_id' => $executionId,
             'sidecar_session_id' => $sidecarSessionId,
         ];
-        $prismTools = $this->translateToPrismTools($agentTools, $agent, $workspace, $programContext, $replayContext);
+        $prismTools = $this->translateToPrismTools($agentTools, $agent, $workspace, $programContext, $replayContext, task: $semanticQuery);
 
         // Inject git tools for repositories configured on the agent
         $gitRepoIds = $agent->config['git_repository_ids'] ?? [];
@@ -362,7 +362,7 @@ class ResolveAgentToolsAction
     /**
      * @param  array<string, mixed>  $replayContext
      */
-    private function translateToPrismTools(Collection $agentTools, Agent $agent, ?SandboxedWorkspace $workspace, ?ToolProgramContext $programContext = null, array $replayContext = [], bool $refreshDefinitions = true): array
+    private function translateToPrismTools(Collection $agentTools, Agent $agent, ?SandboxedWorkspace $workspace, ?ToolProgramContext $programContext = null, array $replayContext = [], bool $refreshDefinitions = true, ?string $task = null): array
     {
         // Read org-level command security policy from GlobalSettings
         $orgPolicy = GlobalSetting::get('org_security_policy', []) ?: null;
@@ -398,7 +398,7 @@ class ResolveAgentToolsAction
                 $prepared->tool_definitions = $tool->tool_definitions;
             }
 
-            $translated = $this->translator->toPrismTools($prepared, $overrides, $orgPolicy, $workspace, $agent, $programContext);
+            $translated = $this->translator->toPrismTools($prepared, $overrides, $orgPolicy, $workspace, $agent, $programContext, $task);
 
             // approval_mode=ask: every call becomes an approval request and runs only
             // after a person approves it (ToolApprovalGate). Such tools are also never
