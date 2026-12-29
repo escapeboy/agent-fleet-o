@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\ActionProposalChatLinkController;
 use App\Http\Controllers\AgentCardController;
 use App\Http\Controllers\AgentSkillsController;
 use App\Http\Controllers\AgentTemplatesPageController;
@@ -588,6 +589,12 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('/approvals/{approval}/chat/{decision}', [ApprovalChatLinkController::class, 'decide'])
         ->middleware(['signed', 'throttle:30,1'])
         ->name('approvals.chat-link.decide');
+    Route::get('/approvals/proposals/{proposal}/chat/{decision}', [ActionProposalChatLinkController::class, 'show'])
+        ->middleware(['signed', 'throttle:30,1'])
+        ->name('approvals.proposal-chat-link.show');
+    Route::post('/approvals/proposals/{proposal}/chat/{decision}', [ActionProposalChatLinkController::class, 'decide'])
+        ->middleware(['signed', 'throttle:30,1'])
+        ->name('approvals.proposal-chat-link.decide');
     Route::get('/evaluation', EvaluationPage::class)->name('evaluation.index');
     Route::get('/evaluation/compare', EvaluationCompareRunsPage::class)->name('evaluation.compare');
     Route::get('/evaluation/drift', DriftSignalsPage::class)->name('evaluation.drift');
