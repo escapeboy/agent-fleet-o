@@ -97,6 +97,9 @@ class CrewListPage extends Component
     {
         Gate::authorize('edit-content');
 
+        $teamId = auth()->user()?->current_team_id;
+        abort_if($teamId === null, 403);
+
         $this->resetValidation();
 
         $this->validate([
@@ -105,13 +108,18 @@ class CrewListPage extends Component
 
         $yaml = $this->importFile !== null ? (string) $this->importFile->get() : $this->yamlImport;
 
+        // Windows editors may save a UTF-8 byte order mark, which the parser reads as part of the first key.
+        if (str_starts_with($yaml, "\xEF\xBB\xBF")) {
+            $yaml = substr($yaml, 3);
+        }
+
         if (trim($yaml) === '') {
             $this->addError('yamlImport', 'Choose a YAML file or paste the YAML.');
 
             return;
         }
 
-        $result = $action->execute($yaml, (string) auth()->user()?->current_team_id, (string) auth()->id());
+        $result = $action->execute($yaml, (string) $teamId, (string) auth()->id());
 
         if ($result['crew'] === null) {
             $this->addError('yamlImport', 'These agents were not found in this team: '.implode(', ', $result['unresolved_agents']).'. Create them or change the names in the YAML, then import again.');

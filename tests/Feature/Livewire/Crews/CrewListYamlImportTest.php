@@ -70,6 +70,52 @@ class CrewListYamlImportTest extends TestCase
         $this->assertImported($test);
     }
 
+    public function test_uploaded_file_with_a_byte_order_mark_is_imported(): void
+    {
+        $this->makeAgents();
+
+        $test = Livewire::test(CrewListPage::class)
+            ->set('showImportModal', true)
+            ->set('importFile', UploadedFile::fake()->createWithContent('team.yaml', "\xEF\xBB\xBF".$this->yaml()))
+            ->call('importYaml')
+            ->assertHasNoErrors();
+
+        $this->assertImported($test);
+    }
+
+    public function test_chosen_file_can_be_removed_to_import_the_pasted_yaml(): void
+    {
+        $this->makeAgents();
+
+        $test = Livewire::test(CrewListPage::class)
+            ->set('showImportModal', true)
+            ->assertDontSee('Remove file')
+            ->set('importFile', UploadedFile::fake()->createWithContent('team.txt', 'x'))
+            ->set('yamlImport', $this->yaml())
+            ->call('importYaml')
+            ->assertHasErrors('importFile')
+            ->assertSee('team.txt')
+            ->assertSee('Remove file')
+            ->set('importFile', null)
+            ->assertDontSee('Remove file')
+            ->call('importYaml')
+            ->assertHasNoErrors();
+
+        $this->assertImported($test);
+    }
+
+    public function test_user_without_a_team_is_forbidden(): void
+    {
+        $this->actingAs(User::factory()->create(['current_team_id' => null]));
+
+        Livewire::test(CrewListPage::class)
+            ->set('yamlImport', $this->yaml())
+            ->call('importYaml')
+            ->assertForbidden();
+
+        $this->assertNothingCreated();
+    }
+
     public function test_missing_agents_are_all_shown_and_nothing_is_created(): void
     {
         $yaml = $this->yaml('ghost-lead', 'ghost-worker');

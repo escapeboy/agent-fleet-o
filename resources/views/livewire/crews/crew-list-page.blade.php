@@ -51,6 +51,14 @@
                     <label for="crew-import-file" class="mb-1 block text-sm font-medium text-gray-700">YAML file (max 64 KB)</label>
                     <input id="crew-import-file" type="file" wire:model="importFile" accept=".yaml,.yml"
                         class="block w-full text-sm text-gray-500 file:mr-4 file:rounded-lg file:border-0 file:bg-primary-50 file:px-4 file:py-2 file:text-sm file:font-medium file:text-primary-700 hover:file:bg-primary-100" />
+                    @if($importFile instanceof \Livewire\Features\SupportFileUploads\TemporaryUploadedFile)
+                        <p class="mt-1 break-words text-xs text-gray-500">
+                            Chosen file: {{ $importFile->getClientOriginalName() }}
+                            <button type="button" wire:click="$set('importFile', null)" class="ml-1 font-medium text-primary-600 hover:underline">
+                                Remove file
+                            </button>
+                        </p>
+                    @endif
                     @error('importFile') <p class="mt-1 break-words text-xs text-red-600" role="alert">{{ $message }}</p> @enderror
                 </div>
 
