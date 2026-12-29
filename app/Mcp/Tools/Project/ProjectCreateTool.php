@@ -41,7 +41,7 @@ class ProjectCreateTool extends Tool
             'workflow_id' => $schema->string()
                 ->description('UUID of an active workflow to run for each project execution. The workflow must be in active status.'),
             'crew_id' => $schema->string()
-                ->description('UUID of a crew to run for each project execution. Alternative to workflow_id.'),
+                ->description('UUID of a crew to run on every project execution. Alternative to workflow_id; ignored while workflow_id is set.'),
             'allowed_tool_ids' => $schema->array()
                 ->description('Restrict which tools agents can use in this project. Pass an array of tool UUIDs. Empty = all team tools allowed.')
                 ->items($schema->string()),

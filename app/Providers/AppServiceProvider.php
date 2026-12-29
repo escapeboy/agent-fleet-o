@@ -37,6 +37,7 @@ use App\Domain\Chatbot\Listeners\ExtractChatMemoriesListener;
 use App\Domain\Chatbot\Services\ChatbotResponseService;
 use App\Domain\Chatbot\Services\DefaultChatbotFeedbackRecorder;
 use App\Domain\Credential\Observers\SecretScanObserver;
+use App\Domain\Crew\Models\CrewExecution;
 use App\Domain\Evaluation\Listeners\AppendRegressionCaseOnFailureListener;
 use App\Domain\Experiment\Events\ExperimentTransitioned;
 use App\Domain\Experiment\Events\StuckPatternDetected;
@@ -66,10 +67,13 @@ use App\Domain\Outbound\Connectors\NotificationConnector;
 use App\Domain\Outbound\Connectors\SmtpEmailConnector;
 use App\Domain\Outbound\Connectors\WebhookOutboundConnector;
 use App\Domain\Outbound\Managers\OutboundConnectorManager;
+use App\Domain\Project\Actions\SyncProjectRunWithCrewExecutionAction;
+use App\Domain\Project\Enums\ProjectRunStatus;
 use App\Domain\Project\Listeners\LogProjectActivity;
 use App\Domain\Project\Listeners\NotifyAssistantOnProjectComplete;
 use App\Domain\Project\Listeners\NotifyDependentsOnRunComplete;
 use App\Domain\Project\Listeners\SyncProjectStatusOnRunComplete;
+use App\Domain\Project\Models\ProjectRun;
 use App\Domain\Search\Contracts\WebSearchProviderInterface;
 use App\Domain\Search\Providers\SearxngWebSearchProvider;
 use App\Domain\Search\Providers\SerperWebSearchProvider;
@@ -716,6 +720,26 @@ class AppServiceProvider extends ServiceProvider
         // MCP/admin cancel, or from any future path. The model event covers them all.
         AgentSession::updated(function (AgentSession $session): void {
             app(SendWebhookOnAgentSessionEnded::class)->handle($session);
+        });
+
+        // A project run carried by a crew follows the status of its execution.
+        // Bulk status updates fire no model event: they must call the action themselves or
+        // refresh the model (see CrewExecution::refresh()), or only tasks:recover-stuck syncs the run.
+        // Cost counts too: a call in flight when the run ended is charged after the first sync.
+        CrewExecution::updated(function (CrewExecution $execution): void {
+            if ($execution->wasChanged(['status', 'total_cost_credits'])) {
+                app(SyncProjectRunWithCrewExecutionAction::class)->execute($execution);
+            }
+        });
+
+        // The delegate tools attach the conversation after the trigger returns. A crew that
+        // could not start has failed its run by then, so the notice is sent on attachment.
+        ProjectRun::updated(function (ProjectRun $run): void {
+            if ($run->wasChanged('triggered_by_conversation_id')
+                && $run->experiment_id === null
+                && $run->getAttribute('status') === ProjectRunStatus::Failed) {
+                rescue(fn () => app(NotifyAssistantOnProjectComplete::class)->handleRun($run));
+            }
         });
 
         // SIEM stream: opt-in audit.entry.created with the OCSF record of each team entry.

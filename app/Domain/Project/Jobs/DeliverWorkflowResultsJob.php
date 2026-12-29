@@ -33,7 +33,8 @@ class DeliverWorkflowResultsJob implements ShouldQueue
             ->with(['project', 'experiment'])
             ->find($this->projectRunId);
 
-        if (! $run || ! $run->project || ! $run->experiment) {
+        // A crew run has no experiment; its output summary is all there is to deliver.
+        if (! $run || ! $run->project || (! $run->experiment && ! $run->crew_execution_id)) {
             Log::warning('DeliverWorkflowResultsJob: Run or related models not found', [
                 'run_id' => $this->projectRunId,
             ]);
@@ -53,7 +54,8 @@ class DeliverWorkflowResultsJob implements ShouldQueue
 
         // Use pre-collected output summary (set by SyncProjectStatusOnRunComplete),
         // fall back to collecting if not yet populated
-        $summary = $run->output_summary ?? $this->collectWorkflowOutput($experiment->id);
+        $summary = $run->output_summary
+            ?? ($experiment ? $this->collectWorkflowOutput($experiment->id) : 'Crew run completed with no output.');
 
         if (! $run->output_summary) {
             $run->update(['output_summary' => $summary]);
@@ -79,7 +81,7 @@ class DeliverWorkflowResultsJob implements ShouldQueue
         try {
             $proposal = OutboundProposal::withoutGlobalScopes()->create([
                 'team_id' => $project->team_id,
-                'experiment_id' => $experiment->id,
+                'experiment_id' => $experiment?->id,
                 'channel' => $channel,
                 'target' => $target,
                 'content' => $content,
@@ -176,6 +178,11 @@ class DeliverWorkflowResultsJob implements ShouldQueue
 
     private function buildArtifactSection(ProjectRun $run): ?string
     {
+        // Without this, a crew run would match every artifact that has no experiment.
+        if (! $run->experiment_id) {
+            return null;
+        }
+
         $artifacts = Artifact::withoutGlobalScopes()
             ->where('experiment_id', $run->experiment_id)
             ->orderBy('created_at')

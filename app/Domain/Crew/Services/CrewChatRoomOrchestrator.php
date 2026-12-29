@@ -64,7 +64,7 @@ class CrewChatRoomOrchestrator
         $maxRounds = $execution->config_snapshot['max_chat_rounds'] ?? self::MAX_ROUNDS;
 
         for ($round = 1; $round <= $maxRounds; $round++) {
-            if ($execution->wasTerminated()) {
+            if ($execution->wasTerminated() || $execution->runBudgetExceeded()) {
                 break;
             }
 
@@ -90,12 +90,20 @@ class CrewChatRoomOrchestrator
             return;
         }
 
+        // Soft cap, as for the other process types: checked between steps, and a run at its cap fails.
+        if ($execution->runBudgetExceeded()) {
+            $execution->markRunBudgetExceeded();
+
+            return;
+        }
+
         // Synthesize final output
         $this->synthesize($execution);
     }
 
     /**
-     * Record what a terminated run has spent, leaving its status alone.
+     * Record what the run has spent so far, leaving its status alone. Saved through the
+     * model, so the cap check sees it and a run that already ended passes it to its project.
      */
     private function saveCost(CrewExecution $execution): void
     {
@@ -104,9 +112,7 @@ class CrewChatRoomOrchestrator
             ->get()
             ->sum(fn ($m) => $m->metadata['cost_credits'] ?? 0);
 
-        CrewExecution::withoutGlobalScopes()
-            ->whereKey($execution->id)
-            ->update(['total_cost_credits' => $totalCost]);
+        $execution->update(['total_cost_credits' => $totalCost]);
     }
 
     /**
@@ -116,8 +122,10 @@ class CrewChatRoomOrchestrator
      */
     private function executeRound(CrewExecution $execution, Collection $members, int $round): void
     {
+        $project = $execution->resolveProject();
+
         foreach ($members as $member) {
-            if ($execution->wasTerminated()) {
+            if ($execution->wasTerminated() || $execution->runBudgetExceeded()) {
                 return;
             }
 
@@ -145,6 +153,7 @@ class CrewChatRoomOrchestrator
                     ],
                     teamId: $execution->team_id,
                     userId: $execution->crew->user_id ?? $execution->team_id,
+                    project: $project,
                 );
 
                 $output = $result['output']['response'] ?? ($result['output']['text'] ?? json_encode($result['output']));
@@ -178,6 +187,8 @@ class CrewChatRoomOrchestrator
                     'metadata' => ['error' => $e->getMessage()],
                 ]);
             }
+
+            $this->saveCost($execution);
         }
     }
 

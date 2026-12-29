@@ -2,6 +2,7 @@
 
 namespace App\Domain\Project\Services;
 
+use App\Domain\Crew\Models\CrewExecution;
 use App\Domain\Experiment\Enums\StageStatus;
 use App\Domain\Project\Enums\ProjectRunStatus;
 use App\Domain\Project\Models\Project;
@@ -86,34 +87,27 @@ class DependencyResolver
         ];
 
         if (! $experiment) {
+            $crewExecutionId = $run->crew_execution_id;
+
+            if (! $crewExecutionId) {
+                return $context;
+            }
+
+            if (in_array('artifacts', $include)) {
+                $context['artifacts'] = $this->extractArtifacts('crew_execution_id', $crewExecutionId);
+            }
+
+            if (in_array('stage_outputs', $include)) {
+                $execution = CrewExecution::withoutGlobalScopes()->find($crewExecutionId);
+                $context['stage_outputs'] = ['crew' => $execution?->getAttribute('final_output') ?? []];
+            }
+
             return $context;
         }
 
         // Extract artifacts with latest version content
         if (in_array('artifacts', $include)) {
-            $context['artifacts'] = Artifact::withoutGlobalScopes()
-                ->where('experiment_id', $experiment->id)
-                ->get()
-                ->map(function (Artifact $artifact) {
-                    $latestVersion = $artifact->versions()
-                        ->orderByDesc('version')
-                        ->first();
-
-                    $content = $latestVersion->content ?? '';
-
-                    // Truncate very large artifacts to prevent context overflow
-                    if (strlen($content) > 5000) {
-                        $content = mb_substr($content, 0, 5000)."\n\n[... truncated, full content available in artifact]";
-                    }
-
-                    return [
-                        'type' => $artifact->type,
-                        'name' => $artifact->name,
-                        'version' => $artifact->current_version,
-                        'content' => $content,
-                    ];
-                })
-                ->toArray();
+            $context['artifacts'] = $this->extractArtifacts('experiment_id', $experiment->id);
         }
 
         // Extract stage output_snapshots
@@ -145,5 +139,33 @@ class DependencyResolver
         }
 
         return $context;
+    }
+
+    /** Artifacts of one source, each with its latest version content. */
+    private function extractArtifacts(string $column, string $id): array
+    {
+        return Artifact::withoutGlobalScopes()
+            ->where($column, $id)
+            ->get()
+            ->map(function (Artifact $artifact) {
+                $latestVersion = $artifact->versions()
+                    ->orderByDesc('version')
+                    ->first();
+
+                $content = $latestVersion->content ?? '';
+
+                // Truncate very large artifacts to prevent context overflow
+                if (strlen($content) > 5000) {
+                    $content = mb_substr($content, 0, 5000)."\n\n[... truncated, full content available in artifact]";
+                }
+
+                return [
+                    'type' => $artifact->type,
+                    'name' => $artifact->name,
+                    'version' => $artifact->current_version,
+                    'content' => $content,
+                ];
+            })
+            ->toArray();
     }
 }

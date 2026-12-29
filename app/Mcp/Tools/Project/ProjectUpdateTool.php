@@ -2,10 +2,12 @@
 
 namespace App\Mcp\Tools\Project;
 
+use App\Domain\Crew\Models\Crew;
 use App\Domain\Project\Actions\UpdateProjectAction;
 use App\Domain\Project\Models\Project;
 use App\Mcp\Concerns\HasStructuredErrors;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\Support\Str;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Tool;
@@ -38,7 +40,7 @@ class ProjectUpdateTool extends Tool
             'workflow_id' => $schema->string()
                 ->description('UUID of an active workflow to assign to this project. Must be in active status. Pass empty string to detach.'),
             'crew_id' => $schema->string()
-                ->description('UUID of a crew to assign to this project. Pass empty string to detach.'),
+                ->description('UUID of a crew to run on every project execution; ignored while workflow_id is set. Pass empty string to detach.'),
             'allowed_tool_ids' => $schema->array()
                 ->description('Restrict which tools agents can use. Pass an array of tool UUIDs. Empty array = all team tools allowed.')
                 ->items($schema->string()),
@@ -90,6 +92,11 @@ class ProjectUpdateTool extends Tool
 
         if (! $project) {
             return $this->notFoundError('project');
+        }
+
+        $crewId = $validated['crew_id'] ?? null;
+        if ($crewId && ! (Str::isUuid($crewId) && Crew::withoutGlobalScopes()->whereNull('deleted_at')->where('team_id', $teamId)->whereKey($crewId)->exists())) {
+            return $this->notFoundError('crew');
         }
 
         $data = array_filter([
