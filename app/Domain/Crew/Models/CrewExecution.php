@@ -3,6 +3,7 @@
 namespace App\Domain\Crew\Models;
 
 use App\Domain\Budget\Models\CreditLedger;
+use App\Domain\Crew\Actions\NotifyCrewExecutionFailedAction;
 use App\Domain\Crew\Enums\CrewBudgetBlockReason;
 use App\Domain\Crew\Enums\CrewExecutionStatus;
 use App\Domain\Crew\Enums\CrewExecutionTrustMode;
@@ -142,24 +143,38 @@ class CrewExecution extends Model
         $error = "Crew run budget exceeded: spent {$spent} of {$cap} credits.";
         $startedAt = $this->getAttribute('started_at');
 
-        $this->update([
-            'status' => CrewExecutionStatus::Failed,
-            'error_message' => $error,
-            'error_metadata' => [
-                'reason' => 'run_budget_exceeded',
-                'spent' => $spent,
-                'cap' => $cap,
-            ],
-            'completed_at' => now(),
-            'duration_ms' => $startedAt instanceof CarbonInterface
-                ? (int) $startedAt->diffInMilliseconds(now())
-                : null,
-        ]);
+        $open = array_filter(CrewExecutionStatus::cases(), fn (CrewExecutionStatus $case) => ! $case->isTerminal());
+
+        // Conditional on the stored status, so a stale model cannot fail the run twice.
+        $updated = self::withoutGlobalScopes()
+            ->whereKey($this->getKey())
+            ->whereIn('status', array_column($open, 'value'))
+            ->update([
+                'status' => CrewExecutionStatus::Failed->value,
+                'error_message' => $error,
+                'error_metadata' => json_encode([
+                    'reason' => 'run_budget_exceeded',
+                    'spent' => $spent,
+                    'cap' => $cap,
+                ]),
+                'completed_at' => now(),
+                'duration_ms' => $startedAt instanceof CarbonInterface
+                    ? (int) $startedAt->diffInMilliseconds(now())
+                    : null,
+            ]);
+
+        if ($updated === 0) {
+            return;
+        }
+
+        $this->refresh();
 
         activity()
             ->performedOn($this)
             ->withProperties(['error' => $error])
             ->log('crew.execution_failed');
+
+        app(NotifyCrewExecutionFailedAction::class)->execute($this);
     }
 
     public function crew(): BelongsTo
