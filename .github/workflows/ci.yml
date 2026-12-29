@@ -60,12 +60,18 @@ jobs:
   # ─────────────────────────────────────────
   # Job 2: Test Suite (SQLite in-memory)
   # ─────────────────────────────────────────
-  tests:
-    name: Tests
+  test-shards:
+    name: Tests shard ${{ matrix.shard }}/2
     runs-on: ubuntu-latest
     container: shivammathur/node:2404@sha256:e701c38cc9f7168fa46c70c7dcce292249cbf6fd5a15b742b418918fd4306838
 
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+
     # Redis for the tests lives on the job network (host `redis`); nothing is published on the host.
+    # Each shard gets its own Redis service.
     services:
       redis:
         image: redis:7-alpine
@@ -124,6 +130,8 @@ jobs:
         run: |
           cp .env.example .env
           php artisan key:generate
+          # Some tests need Passport keys that another test file writes; that file may be in the other shard.
+          php artisan passport:keys --force
           php artisan config:clear
           mkdir -p storage/framework/{cache,sessions,views} storage/logs
           # Self-hosted runner shares storage/framework between runs — purge stale compiled views
@@ -131,8 +139,25 @@ jobs:
           rm -f storage/framework/views/*.php
           php artisan view:clear
 
+      # Every *Test.php of the phpunit.xml suites, dealt alternately to the two shards.
       - name: Run tests
-        run: vendor/bin/phpunit
+        run: |
+          mapfile -t files < <(find tests/Unit tests/Feature tests/Property -name '*Test.php' | LC_ALL=C sort | awk -v shard=${{ matrix.shard }} 'NR % 2 == shard % 2')
+          # With no file arguments PHPUnit would run the whole suite.
+          [ "${#files[@]}" -gt 0 ]
+          echo "Shard ${{ matrix.shard }}/2: ${#files[@]} test files"
+          vendor/bin/phpunit "${files[@]}"
+
+  # Keeps the "Tests" check name: passes only when both shards passed.
+  tests:
+    name: Tests
+    needs: test-shards
+    if: always()
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check shard results
+        run: test "${{ needs.test-shards.result }}" = "success"
 
   # ─────────────────────────────────────────
   # Job 3: Frontend Build Verification
