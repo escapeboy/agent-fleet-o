@@ -13,6 +13,7 @@ use App\Domain\Crew\Jobs\ExecuteCrewJob;
 use App\Domain\Crew\Jobs\ValidateCrewTaskJob;
 use App\Domain\Crew\Models\CrewExecution;
 use App\Domain\Crew\Models\CrewTaskExecution;
+use App\Domain\Project\Actions\SyncProjectRunWithCrewExecutionAction;
 use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
@@ -179,6 +180,9 @@ class ResumeFailedCrewExecutionAction
                 ->whereNotNull('stalled_at')
                 ->update(['stalled_at' => null]);
         });
+
+        // Before any job is queued, so the project run is open again when the run ends.
+        app(SyncProjectRunWithCrewExecutionAction::class)->execute($execution);
 
         // A completed task was waiting for QA; its validation job may have died with the worker.
         $awaitingQa = CrewTaskExecution::query()

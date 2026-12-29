@@ -3,8 +3,10 @@
 namespace App\Domain\Approval\Actions;
 
 use App\Domain\Approval\Enums\ApprovalStatus;
+use App\Domain\Approval\Jobs\SendActionProposalChatLinksJob;
 use App\Domain\Approval\Models\ActionProposal;
 use App\Domain\Approval\Models\ApprovalRequest;
+use App\Domain\Shared\Models\Team;
 use App\Domain\Shared\Services\NotificationService;
 use App\Domain\Webhook\Listeners\SendWebhookOnApprovalRequested;
 use Carbon\CarbonInterface;
@@ -113,11 +115,13 @@ class NotifyApproversOfPendingApprovalAction
 
     public function forActionProposal(ActionProposal $proposal): void
     {
-        try {
-            if (! $proposal->isPending() || ! $proposal->team_id) {
-                return;
-            }
+        if (! $proposal->isPending() || ! $proposal->team_id) {
+            return;
+        }
 
+        $this->postToChat($proposal);
+
+        try {
             $this->webhooks->forActionProposal($proposal);
 
             $exclude = $this->viewerIds((string) $proposal->team_id);
@@ -139,6 +143,35 @@ class NotifyApproversOfPendingApprovalAction
                 'action_proposal_id' => $proposal->id,
                 'error' => $e->getMessage(),
             ]);
+        }
+    }
+
+    /**
+     * Opt-in per team: post the proposal to the team's chat connectors. Guarded
+     * on its own so it cannot affect the webhook or the notifications.
+     */
+    private function postToChat(ActionProposal $proposal): void
+    {
+        $logFailure = fn (Throwable $e) => Log::warning('NotifyApproversOfPendingApprovalAction: failed to post to chat', [
+            'action_proposal_id' => $proposal->id,
+            'error' => $e->getMessage(),
+        ]);
+
+        try {
+            $team = Team::withoutGlobalScopes()->find($proposal->team_id);
+            if (($team?->settings['approval_chat_links'] ?? false) !== true) {
+                return;
+            }
+
+            DB::afterCommit(function () use ($proposal, $logFailure): void {
+                try {
+                    SendActionProposalChatLinksJob::dispatch($proposal->id);
+                } catch (Throwable $e) {
+                    $logFailure($e);
+                }
+            });
+        } catch (Throwable $e) {
+            $logFailure($e);
         }
     }
 

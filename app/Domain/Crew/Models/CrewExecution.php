@@ -8,6 +8,9 @@ use App\Domain\Crew\Enums\CrewBudgetBlockReason;
 use App\Domain\Crew\Enums\CrewExecutionStatus;
 use App\Domain\Crew\Enums\CrewExecutionTrustMode;
 use App\Domain\Experiment\Models\Experiment;
+use App\Domain\Project\Actions\SyncProjectRunWithCrewExecutionAction;
+use App\Domain\Project\Models\Project;
+use App\Domain\Project\Models\ProjectRun;
 use App\Domain\Shared\Models\Team;
 use App\Domain\Shared\Traits\BelongsToTeam;
 use App\Models\Artifact;
@@ -191,7 +194,48 @@ class CrewExecution extends Model
             ->withProperties(['error' => $error])
             ->log('crew.execution_failed');
 
+        // The bulk update above fires no model event.
+        app(SyncProjectRunWithCrewExecutionAction::class)->execute($this);
+
         app(NotifyCrewExecutionFailedAction::class)->execute($this);
+    }
+
+    /**
+     * CrewOrchestrator and CoordinatorDecisionJob end a failed run with a bulk update,
+     * which fires no model event, and then refresh the model. An end that first shows up
+     * here is passed on to the project run; the sync does nothing when it already knows.
+     */
+    public function refresh(): static
+    {
+        $before = $this->getAttribute('status');
+
+        parent::refresh();
+
+        $status = $this->getAttribute('status');
+        if ($status !== $before && $status instanceof CrewExecutionStatus && $status->isTerminal()) {
+            app(SyncProjectRunWithCrewExecutionAction::class)->execute($this);
+        }
+
+        return $this;
+    }
+
+    /**
+     * The project whose run this execution carries, or null for a standalone run.
+     * Its tool, credential and watcher limits apply to the run's agents.
+     */
+    public function resolveProject(): ?Project
+    {
+        $projectId = ProjectRun::withoutGlobalScopes()
+            ->where('crew_execution_id', $this->getKey())
+            ->value('project_id');
+
+        if (! $projectId) {
+            return null;
+        }
+
+        return Project::withoutGlobalScopes()
+            ->where('team_id', $this->getAttribute('team_id'))
+            ->find($projectId);
     }
 
     public function crew(): BelongsTo
