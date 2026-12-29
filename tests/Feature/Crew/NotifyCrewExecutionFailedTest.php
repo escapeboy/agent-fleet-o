@@ -5,9 +5,13 @@ declare(strict_types=1);
 namespace Tests\Feature\Crew;
 
 use App\Domain\Agent\Models\Agent;
+use App\Domain\Crew\Actions\CollectCrewArtifactsAction;
+use App\Domain\Crew\Actions\SynthesizeResultAction;
+use App\Domain\Crew\Actions\ValidateTaskOutputAction;
 use App\Domain\Crew\Enums\CrewExecutionStatus;
 use App\Domain\Crew\Enums\CrewProcessType;
 use App\Domain\Crew\Enums\CrewTaskStatus;
+use App\Domain\Crew\Events\CrewExecuted;
 use App\Domain\Crew\Jobs\CoordinatorDecisionJob;
 use App\Domain\Crew\Jobs\ExecuteCrewJob;
 use App\Domain\Crew\Models\Crew;
@@ -25,6 +29,7 @@ use App\Infrastructure\AI\Services\ProviderResolver;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
 use Mockery\MockInterface;
@@ -196,6 +201,28 @@ class NotifyCrewExecutionFailedTest extends TestCase
         $this->assertSame(CrewExecutionStatus::Completed, $fresh->status);
         $this->assertNull($fresh->error_message);
         $this->assertAlerted([]);
+    }
+
+    public function test_error_after_completion_keeps_the_run_and_its_other_follow_up_steps(): void
+    {
+        Event::fake([CrewExecuted::class]);
+        $this->mock(SynthesizeResultAction::class, function (MockInterface $mock) {
+            $mock->shouldReceive('execute')->once()->andReturn(['result' => ['text' => 'ok'], 'cost' => 0]);
+        });
+        $this->mock(ValidateTaskOutputAction::class, function (MockInterface $mock) {
+            $mock->shouldReceive('execute')->once()->andReturn(['passed' => true, 'score' => 0.8, 'feedback' => '', 'issues' => []]);
+        });
+        $this->mock(CollectCrewArtifactsAction::class, function (MockInterface $mock) {
+            $mock->shouldReceive('execute')->once()->andThrow(new RuntimeException('storage down'));
+        });
+        $execution = $this->makeExecution();
+
+        app(CrewOrchestrator::class)->synthesizeAndComplete($execution);
+
+        $this->assertSame(CrewExecutionStatus::Completed, $this->reload($execution)->status);
+        $this->assertAlerted([]);
+        Event::assertDispatchedTimes(CrewExecuted::class, 1);
+        $this->assertSame(4, UserNotification::withoutGlobalScopes()->where('type', 'crew.execution.completed')->count());
     }
 
     public function test_resumed_run_that_fails_again_alerts_again(): void

@@ -30,11 +30,12 @@ class NotificationPreferencesFormTest extends TestCase
     {
         $component = Livewire::actingAs($this->user)->test(NotificationPreferencesForm::class)
             ->assertSee('Crew execution failed')
-            ->assertSee('Crew run stuck / paused');
-        $preferences = $component->get('preferences');
-        $preferences['crew.execution.failed']['mail'] = false;
+            ->assertSee('Crew run stuck / paused')
+            ->assertSeeHtml('wire:model="preferences.crew.execution.failed.mail"')
+            ->assertSet('preferences.crew.execution.failed.mail', true);
 
-        $component->set('preferences', $preferences)->call('save')->assertHasNoErrors();
+        // The path the checkbox is bound to, as the browser sends it.
+        $component->set('preferences.crew.execution.failed.mail', false)->call('save')->assertHasNoErrors();
 
         $this->assertFalse($this->user->refresh()->prefersChannel('crew.execution.failed', 'mail'));
         $this->assertTrue($this->user->prefersChannel('crew.execution.failed', 'in_app'));

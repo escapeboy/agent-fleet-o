@@ -9,7 +9,11 @@ use Livewire\Component;
 
 class NotificationPreferencesForm extends Component
 {
-    /** @var array<string, array<string, bool>> */
+    /**
+     * Nested by the dots of the type, as wire:model addresses it: preferences.crew.stuck.mail = bool.
+     *
+     * @var array<string, mixed>
+     */
     public array $preferences = [];
 
     public string $pushStatus = 'unknown';
@@ -22,7 +26,7 @@ class NotificationPreferencesForm extends Component
 
         foreach ($available as $type => $channels) {
             foreach ($channels as $channel) {
-                $this->preferences[$type][$channel] = in_array($channel, $saved[$type] ?? []);
+                data_set($this->preferences, "{$type}.{$channel}", in_array($channel, $saved[$type] ?? []));
             }
         }
     }
@@ -72,13 +76,15 @@ class NotificationPreferencesForm extends Component
         Gate::authorize('update-self');
 
         $user = auth()->user();
+        $saved = $user->getPreferences();
         $available = NotificationPreferencesService::availableChannels();
 
         $toSave = [];
         foreach ($available as $type => $channels) {
+            // A value missing from the form keeps its saved setting.
             $toSave[$type] = array_values(array_filter(
                 $channels,
-                fn ($ch) => (bool) ($this->preferences[$type][$ch] ?? false),
+                fn ($ch) => (bool) data_get($this->preferences, "{$type}.{$ch}", in_array($ch, $saved[$type] ?? [])),
             ));
         }
 

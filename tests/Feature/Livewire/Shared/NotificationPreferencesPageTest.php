@@ -42,11 +42,12 @@ class NotificationPreferencesPageTest extends TestCase
     {
         $component = Livewire::actingAs($this->user)->test(NotificationPreferencesPage::class)
             ->assertSee('Crew execution failed')
-            ->assertSee('Crew run stuck / paused');
-        $preferences = $component->get('preferences');
-        $preferences['crew.stuck']['push'] = false;
+            ->assertSee('Crew run stuck / paused')
+            ->assertSeeHtml('wire:model="preferences.crew.stuck.push"')
+            ->assertSet('preferences.crew.stuck.push', true);
 
-        $component->set('preferences', $preferences)->call('save')->assertHasNoErrors();
+        // The path the checkbox is bound to, as the browser sends it.
+        $component->set('preferences.crew.stuck.push', false)->call('save')->assertHasNoErrors();
 
         $this->assertFalse($this->user->refresh()->prefersChannel('crew.stuck', 'push'));
         $this->assertTrue($this->user->prefersChannel('crew.stuck', 'mail'));
@@ -56,7 +57,7 @@ class NotificationPreferencesPageTest extends TestCase
     {
         $component = Livewire::actingAs($this->user)->test(NotificationPreferencesPage::class);
         $preferences = $component->get('preferences');
-        $preferences['approval.requested']['mail'] = false;
+        $preferences['approval']['requested']['mail'] = false;
 
         $component->set('preferences', $preferences)->call('save')->assertHasNoErrors();
 

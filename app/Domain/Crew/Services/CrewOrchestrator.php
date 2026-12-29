@@ -999,46 +999,65 @@ class CrewOrchestrator
             }
 
             $execution->update($completion);
+        } catch (\Throwable $e) {
+            $this->failExecution($execution, 'Synthesis failed: '.$e->getMessage());
 
-            app(ComputeCrewQualityAction::class)->execute($execution);
+            return;
+        }
 
-            // Collect artifacts from task outputs
-            $this->collectArtifacts->execute($execution);
+        $this->runCompletionSteps($execution, $finalQa['score'], $qaError !== null);
+    }
 
+    /**
+     * Follow-up work of a run that is already Completed. failExecution() cannot report an
+     * error here, so each step is logged on its own and never costs the run the others.
+     */
+    private function runCompletionSteps(CrewExecution $execution, ?float $score, bool $hasQaError): void
+    {
+        $steps = [
+            'quality' => fn () => app(ComputeCrewQualityAction::class)->execute($execution),
+            'artifacts' => fn () => $this->collectArtifacts->execute($execution),
             // Plugin hook: notify plugins of completed crew execution
-            event(new CrewExecuted($execution->crew, $execution));
-
-            activity()
+            'event' => fn () => event(new CrewExecuted($execution->crew, $execution)),
+            'activity' => fn () => activity()
                 ->performedOn($execution)
                 ->withProperties([
-                    'quality_score' => $finalQa['score'],
-                    'qa_error' => $qaError !== null,
+                    'quality_score' => $score,
+                    'qa_error' => $hasQaError,
                     'total_cost_credits' => $execution->total_cost_credits,
                     'duration_ms' => $execution->duration_ms,
                 ])
-                ->log('crew.execution_completed');
+                ->log('crew.execution_completed'),
+            'notification' => fn () => $execution->team_id ? $this->notifications->notifyTeam(
+                teamId: $execution->team_id,
+                type: 'crew.execution.completed',
+                title: 'Crew Execution Complete',
+                body: sprintf(
+                    'Crew "%s" finished successfully (%s).',
+                    $execution->crew->name ?? 'Crew',
+                    $score === null
+                        ? 'quality check unavailable'
+                        : 'quality score: '.round($score * 100).'%',
+                ),
+                actionUrl: '/crews/'.$execution->crew_id.'/execute',
+                data: ['crew_execution_id' => $execution->id, 'url' => '/crews/'.$execution->crew_id.'/execute'],
+            ) : null,
+            'skill_extraction' => fn () => ($execution->coordinator_iterations ?? 0) >= 3
+                ? ExtractSkillFromTrajectoryJob::dispatch($execution->id, 'crew')
+                : null,
+        ];
 
-            if ($execution->team_id) {
-                $this->notifications->notifyTeam(
-                    teamId: $execution->team_id,
-                    type: 'crew.execution.completed',
-                    title: 'Crew Execution Complete',
-                    body: sprintf(
-                        'Crew "%s" finished successfully (%s).',
-                        $execution->crew->name ?? 'Crew',
-                        $finalQa['score'] === null
-                            ? 'quality check unavailable'
-                            : 'quality score: '.round($finalQa['score'] * 100).'%',
-                    ),
-                    actionUrl: '/crews/'.$execution->crew_id.'/execute',
-                    data: ['crew_execution_id' => $execution->id, 'url' => '/crews/'.$execution->crew_id.'/execute'],
-                );
+        foreach ($steps as $step => $run) {
+            try {
+                $run();
+            } catch (\Throwable $e) {
+                Log::error('Crew run completed, but a follow-up step failed', [
+                    'execution_id' => $execution->id,
+                    'step' => $step,
+                    'error' => $e->getMessage(),
+                    'exception' => $e,
+                ]);
             }
-            if (($execution->coordinator_iterations ?? 0) >= 3) {
-                ExtractSkillFromTrajectoryJob::dispatch($execution->id, 'crew');
-            }
-        } catch (\Throwable $e) {
-            $this->failExecution($execution, 'Synthesis failed: '.$e->getMessage());
         }
     }
 
