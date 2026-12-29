@@ -130,6 +130,8 @@ jobs:
         run: |
           cp .env.example .env
           php artisan key:generate
+          # Some tests need Passport keys that another test file writes; that file may be in the other shard.
+          php artisan passport:keys --force
           php artisan config:clear
           mkdir -p storage/framework/{cache,sessions,views} storage/logs
           # Self-hosted runner shares storage/framework between runs — purge stale compiled views
