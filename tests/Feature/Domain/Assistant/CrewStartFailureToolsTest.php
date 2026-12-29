@@ -9,9 +9,13 @@ use App\Domain\Assistant\Models\AssistantConversation;
 use App\Domain\Assistant\Services\RequestRouter;
 use App\Domain\Assistant\Tools\DelegationTools;
 use App\Domain\Assistant\Tools\Mutations\ProjectMutationTools;
+use App\Domain\Crew\Enums\CrewStatus;
 use App\Domain\Crew\Models\Crew;
+use App\Domain\Project\Enums\ProjectRunStatus;
 use App\Domain\Project\Models\Project;
+use App\Domain\Project\Models\ProjectRun;
 use App\Domain\Shared\Models\Team;
+use App\Domain\Shared\Services\NotificationService;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
@@ -84,6 +88,30 @@ class CrewStartFailureToolsTest extends TestCase
 
         $this->assertArrayNotHasKey('error', $result);
         $this->assertTrue($result['success'] ?? $result['dispatched'] ?? false);
+    }
+
+    /** @return array<string, array{string}> */
+    public static function delegatingTools(): array
+    {
+        return array_intersect_key(self::tools(), array_flip([
+            'agent delegate tool', 'prism delegate tool', 'prism router tool',
+        ]));
+    }
+
+    #[DataProvider('delegatingTools')]
+    public function test_the_conversation_is_told_when_the_delegated_crew_cannot_start(string $tool): void
+    {
+        $this->crew->update(['status' => CrewStatus::Draft]);
+        $this->mock(NotificationService::class)
+            ->shouldReceive('notify')
+            ->once()
+            ->withArgs(fn (...$args) => in_array('delegation_complete', $args, true));
+
+        $this->callTool($tool);
+
+        $run = ProjectRun::where('project_id', $this->project->id)->sole();
+        $this->assertSame(ProjectRunStatus::Failed, $run->getAttribute('status'));
+        $this->assertSame($this->conversationId, $run->triggered_by_conversation_id);
     }
 
     /** @return array<string, mixed> */

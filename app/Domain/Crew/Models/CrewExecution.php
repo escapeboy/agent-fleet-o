@@ -201,6 +201,25 @@ class CrewExecution extends Model
     }
 
     /**
+     * CrewOrchestrator and CoordinatorDecisionJob end a failed run with a bulk update,
+     * which fires no model event, and then refresh the model. An end that first shows up
+     * here is passed on to the project run; the sync does nothing when it already knows.
+     */
+    public function refresh(): static
+    {
+        $before = $this->getAttribute('status');
+
+        parent::refresh();
+
+        $status = $this->getAttribute('status');
+        if ($status !== $before && $status instanceof CrewExecutionStatus && $status->isTerminal()) {
+            app(SyncProjectRunWithCrewExecutionAction::class)->execute($this);
+        }
+
+        return $this;
+    }
+
+    /**
      * The project whose run this execution carries, or null for a standalone run.
      * Its tool, credential and watcher limits apply to the run's agents.
      */

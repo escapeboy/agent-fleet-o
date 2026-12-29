@@ -9,8 +9,12 @@ use App\Domain\Crew\Actions\TerminateCrewExecutionAction;
 use App\Domain\Crew\Enums\CrewBudgetBlockReason;
 use App\Domain\Crew\Enums\CrewExecutionStatus;
 use App\Domain\Crew\Enums\CrewProcessType;
+use App\Domain\Crew\Enums\CrewTaskStatus;
+use App\Domain\Crew\Jobs\CoordinatorDecisionJob;
 use App\Domain\Crew\Models\Crew;
 use App\Domain\Crew\Models\CrewExecution;
+use App\Domain\Crew\Models\CrewTaskExecution;
+use App\Domain\Crew\Services\CrewOrchestrator;
 use App\Domain\Project\Actions\SyncProjectRunWithCrewExecutionAction;
 use App\Domain\Project\Enums\ProjectRunStatus;
 use App\Domain\Project\Enums\ProjectStatus;
@@ -20,6 +24,7 @@ use App\Domain\Project\Models\ProjectRun;
 use App\Domain\Shared\Models\Team;
 use App\Domain\Shared\Services\NotificationService;
 use App\Domain\Webhook\Actions\SendWebhookAction;
+use App\Infrastructure\AI\Contracts\AiGatewayInterface;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
@@ -127,6 +132,40 @@ class SyncProjectRunWithCrewExecutionTest extends TestCase
         $this->assertSame(2, $project->fresh()->failed_runs);
     }
 
+    public function test_orchestrator_failure_syncs_the_run_at_once(): void
+    {
+        [$project, $run, $execution] = $this->makeRun(type: 'continuous');
+        $validated = $this->makeTask($execution, 1, CrewTaskStatus::Validated);
+        $failed = $this->makeTask($execution, 2, CrewTaskStatus::QaFailed);
+        $this->makeTask($execution, 3, CrewTaskStatus::Blocked, [$failed->id]);
+
+        app(CrewOrchestrator::class)->onTaskValidated($execution, $validated);
+
+        $this->assertSame(CrewExecutionStatus::Failed, $execution->getAttribute('status'));
+        $this->assertSame(ProjectRunStatus::Failed, $run->fresh()->status);
+        $this->assertSame($execution->error_message, $run->fresh()->error_message);
+        $this->assertSame(1, $project->fresh()->failed_runs);
+        $this->assertCount(1, $this->webhooks);
+    }
+
+    public function test_coordinator_failure_syncs_the_run_at_once(): void
+    {
+        [$project, $run, $execution] = $this->makeRun(type: 'continuous');
+        $execution->update(['config_snapshot' => [
+            'process_type' => CrewProcessType::Hierarchical->value,
+            'coordinator' => ['id' => $this->crew->coordinator_agent_id],
+            'workers' => [],
+        ]]);
+        $this->mock(AiGatewayInterface::class)->shouldReceive('complete')->andThrow(new \RuntimeException('Gateway down'));
+
+        app()->call([new CoordinatorDecisionJob($execution->id, $this->team->id), 'handle']);
+
+        $this->assertSame(ProjectRunStatus::Failed, $run->fresh()->status);
+        $this->assertSame('Coordinator decision failed: Gateway down', $run->fresh()->error_message);
+        $this->assertSame(1, $project->fresh()->failed_runs);
+        $this->assertCount(1, $this->webhooks);
+    }
+
     public function test_reopened_execution_reverses_the_recorded_result(): void
     {
         [$project, $run, $execution] = $this->makeRun(type: 'continuous');
@@ -173,6 +212,20 @@ class SyncProjectRunWithCrewExecutionTest extends TestCase
         ProjectRun::query()->delete();
 
         $this->assertFalse(app(SyncProjectRunWithCrewExecutionAction::class)->execute($execution));
+    }
+
+    /** @param  list<string>  $dependsOn */
+    private function makeTask(CrewExecution $execution, int $order, CrewTaskStatus $status, array $dependsOn = []): CrewTaskExecution
+    {
+        return CrewTaskExecution::create([
+            'crew_execution_id' => $execution->id,
+            'agent_id' => $this->crew->coordinator_agent_id,
+            'title' => "Task {$order}",
+            'description' => 'Work',
+            'status' => $status,
+            'depends_on' => $dependsOn,
+            'sort_order' => $order,
+        ]);
     }
 
     /**

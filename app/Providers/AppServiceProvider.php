@@ -68,10 +68,12 @@ use App\Domain\Outbound\Connectors\SmtpEmailConnector;
 use App\Domain\Outbound\Connectors\WebhookOutboundConnector;
 use App\Domain\Outbound\Managers\OutboundConnectorManager;
 use App\Domain\Project\Actions\SyncProjectRunWithCrewExecutionAction;
+use App\Domain\Project\Enums\ProjectRunStatus;
 use App\Domain\Project\Listeners\LogProjectActivity;
 use App\Domain\Project\Listeners\NotifyAssistantOnProjectComplete;
 use App\Domain\Project\Listeners\NotifyDependentsOnRunComplete;
 use App\Domain\Project\Listeners\SyncProjectStatusOnRunComplete;
+use App\Domain\Project\Models\ProjectRun;
 use App\Domain\Search\Contracts\WebSearchProviderInterface;
 use App\Domain\Search\Providers\SearxngWebSearchProvider;
 use App\Domain\Search\Providers\SerperWebSearchProvider;
@@ -721,11 +723,21 @@ class AppServiceProvider extends ServiceProvider
         });
 
         // A project run carried by a crew follows the status of its execution.
-        // Bulk status updates fire no model event: they must call the action themselves,
-        // or the run is synced only by tasks:recover-stuck.
+        // Bulk status updates fire no model event: they must call the action themselves or
+        // refresh the model (see CrewExecution::refresh()), or only tasks:recover-stuck syncs the run.
         CrewExecution::updated(function (CrewExecution $execution): void {
             if ($execution->wasChanged('status')) {
                 app(SyncProjectRunWithCrewExecutionAction::class)->execute($execution);
+            }
+        });
+
+        // The delegate tools attach the conversation after the trigger returns. A crew that
+        // could not start has failed its run by then, so the notice is sent on attachment.
+        ProjectRun::updated(function (ProjectRun $run): void {
+            if ($run->wasChanged('triggered_by_conversation_id')
+                && $run->experiment_id === null
+                && $run->getAttribute('status') === ProjectRunStatus::Failed) {
+                rescue(fn () => app(NotifyAssistantOnProjectComplete::class)->handleRun($run));
             }
         });
 
