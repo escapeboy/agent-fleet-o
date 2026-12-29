@@ -51,6 +51,7 @@ use Illuminate\Support\Carbon;
  * @property int $nesting_depth
  * @property array|null $orchestration_config
  * @property array|null $meta
+ * @property array<string, mixed>|null $share_config
  * @property-read ProjectRun|null $projectRun
  */
 class Experiment extends Model
@@ -255,6 +256,7 @@ class Experiment extends Model
             'share_enabled' => true,
             'share_config' => array_merge($this->share_config ?? [], [
                 'show_costs' => false,
+                'show_deliverables' => false,
                 'show_stages' => true,
                 'show_outputs' => true,
                 'expires_at' => null,

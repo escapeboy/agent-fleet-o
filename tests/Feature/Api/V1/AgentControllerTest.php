@@ -297,6 +297,40 @@ class AgentControllerTest extends ApiTestCase
         $this->assertSame('high', $config['reasoning_effort'] ?? null);
     }
 
+    public function test_create_and_update_accept_tool_judge_and_null_removes_it(): void
+    {
+        $this->actingAsApiUser();
+
+        $this->postJson('/api/v1/agents', [
+            'name' => 'Judged Agent',
+            'provider' => 'anthropic',
+            'model' => 'claude-sonnet-4-5',
+            'config' => ['tool_judge' => 'block'],
+        ])->assertSuccessful()->assertJsonPath('data.config.tool_judge', 'block');
+
+        $agent = $this->createAgent(['config' => ['reasoning_effort' => 'high']]);
+
+        $this->putJson("/api/v1/agents/{$agent->id}", ['config' => ['tool_judge' => 'approval']])->assertOk();
+        $this->assertSame('approval', $agent->fresh()->config['tool_judge'] ?? null);
+
+        $this->putJson("/api/v1/agents/{$agent->id}", ['config' => ['tool_judge' => null]])->assertOk();
+        $this->assertSame(['reasoning_effort' => 'high'], $agent->fresh()->config);
+    }
+
+    public function test_invalid_tool_judge_is_rejected(): void
+    {
+        $this->actingAsApiUser();
+        $agent = $this->createAgent();
+
+        $this->postJson('/api/v1/agents', [
+            'name' => 'Judged Agent',
+            'config' => ['tool_judge' => 'off'],
+        ])->assertUnprocessable()->assertJsonValidationErrors(['config.tool_judge']);
+
+        $this->putJson("/api/v1/agents/{$agent->id}", ['config' => ['tool_judge' => 'always']])
+            ->assertUnprocessable()->assertJsonValidationErrors(['config.tool_judge']);
+    }
+
     public function test_can_create_agent_with_tool_search_config(): void
     {
         $this->actingAsApiUser();

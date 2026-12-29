@@ -61,6 +61,7 @@ return [
     'skip_purposes' => [
         'chatbot.answer_cache_judge',
         'chatbot.answer_cache_check',
+        'agent.tool_call_judge',
     ],
 
 ];

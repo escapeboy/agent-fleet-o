@@ -4,6 +4,7 @@ namespace App\Http\Requests\Api\V1;
 
 use App\Domain\Agent\Enums\AgentEnvironment;
 use App\Domain\Agent\Enums\ExecutionTier;
+use App\Domain\Agent\Enums\ToolJudgeMode;
 use App\Domain\Agent\Models\Agent;
 use App\Domain\Budget\Services\BudgetCapPermission;
 use App\Infrastructure\AI\Enums\ReasoningEffort;
@@ -74,6 +75,7 @@ class UpdateAgentRequest extends FormRequest
             'environment' => ['sometimes', 'nullable', Rule::enum(AgentEnvironment::class)],
             'config.execution_tier' => ['sometimes', 'nullable', Rule::enum(ExecutionTier::class)],
             'config.reasoning_effort' => ['sometimes', 'nullable', Rule::enum(ReasoningEffort::class)],
+            'config.tool_judge' => ['sometimes', 'nullable', Rule::enum(ToolJudgeMode::class)],
             'config.use_tool_search' => ['sometimes', 'nullable', 'boolean'],
             'config.tool_search_top_k' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:20'],
             'knowledge_base_id' => ['nullable', 'uuid', Rule::exists('knowledge_bases', 'id')->where('team_id', $teamId)],
