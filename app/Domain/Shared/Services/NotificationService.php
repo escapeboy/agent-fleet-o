@@ -31,6 +31,7 @@ class NotificationService
         'usage.alert',
         'member.budget.warning',
         'experiment.budget.warning',
+        'crew.execution.failed',
     ];
 
     /** Alert emails allowed per user and type within the window. */

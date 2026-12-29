@@ -18,6 +18,7 @@ use App\Domain\Crew\Notifications\StuckCrewExecutionNotification;
 use App\Domain\Crew\Services\CrewOrchestrator;
 use App\Domain\Shared\Enums\TeamRole;
 use App\Domain\Shared\Models\Team;
+use App\Domain\Shared\Models\UserNotification;
 use App\Infrastructure\AI\Contracts\AiGatewayInterface;
 use App\Infrastructure\AI\DTOs\AiResponseDTO;
 use App\Infrastructure\AI\DTOs\AiUsageDTO;
@@ -229,6 +230,16 @@ class RecoverStalledCrewFlowTest extends TestCase
             fn (StuckCrewExecutionNotification $n) => ($n->toArray($this->creator)['stalled_step'] ?? null) === $stepName
                 && str_contains($n->toArray($this->creator)['message'], $stepName),
         );
+
+        $rows = UserNotification::withoutGlobalScopes()->where('type', 'crew.stuck')->get();
+        $this->assertEqualsCanonicalizing(
+            [$this->creator->id, $this->owner->id, $this->admin->id],
+            $rows->pluck('user_id')->all(),
+        );
+        foreach ($rows as $row) {
+            $this->assertStringContainsString($stepName, $row->title);
+            $this->assertStringContainsString($stepName, $row->body);
+        }
     }
 
     public function test_unmarked_work_is_left_alone(): void

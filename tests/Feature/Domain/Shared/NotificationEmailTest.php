@@ -36,6 +36,7 @@ class NotificationEmailTest extends TestCase
         'usage.alert',
         'member.budget.warning',
         'experiment.budget.warning',
+        'crew.execution.failed',
     ];
 
     private User $user;
@@ -118,7 +119,7 @@ class NotificationEmailTest extends TestCase
         Notification::fake();
         $types = [
             'experiment.stuck', 'project.run.failed', 'project.budget.warning', 'provider_key.rejected',
-            'api_token.expiring', 'weekly.digest', 'system.deploy', 'something.unknown',
+            'api_token.expiring', 'weekly.digest', 'system.deploy', 'crew.stuck', 'something.unknown',
         ];
         $this->user->update(['notification_preferences' => array_fill_keys($types, ['in_app', 'mail'])]);
 

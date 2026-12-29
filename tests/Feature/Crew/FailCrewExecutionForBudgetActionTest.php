@@ -10,11 +10,13 @@ use App\Domain\Crew\Enums\CrewBudgetBlockReason;
 use App\Domain\Crew\Enums\CrewExecutionStatus;
 use App\Domain\Crew\Models\Crew;
 use App\Domain\Crew\Models\CrewExecution;
+use App\Domain\Crew\Services\CrewOrchestrator;
 use App\Domain\Shared\Models\Team;
 use App\Domain\Shared\Models\UserNotification;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
+use ReflectionMethod;
 use Tests\TestCase;
 
 class FailCrewExecutionForBudgetActionTest extends TestCase
@@ -89,6 +91,25 @@ class FailCrewExecutionForBudgetActionTest extends TestCase
         $this->assertEqualsCanonicalizing(
             [$this->owner->id, $this->admin->id],
             UserNotification::query()->where('type', 'budget.exceeded')->pluck('user_id')->all(),
+        );
+    }
+
+    public function test_late_orchestrator_failure_after_a_budget_failure_sends_no_second_alert(): void
+    {
+        $execution = $this->makeExecution($this->owner, CrewExecutionStatus::Executing);
+        $stale = CrewExecution::withoutGlobalScopes()->findOrFail($execution->id);
+        Bus::fake();
+
+        app(FailCrewExecutionForBudgetAction::class)
+            ->execute($execution, CrewBudgetBlockReason::TeamCreditsExhausted);
+
+        $orchestrator = app(CrewOrchestrator::class);
+        (new ReflectionMethod($orchestrator, 'failExecution'))->invoke($orchestrator, $stale, 'late failure');
+
+        $this->assertSame(0, UserNotification::query()->where('type', 'crew.execution.failed')->count());
+        $this->assertSame(
+            CrewBudgetBlockReason::TeamCreditsExhausted->errorMessage(),
+            CrewExecution::withoutGlobalScopes()->findOrFail($execution->id)->getAttribute('error_message'),
         );
     }
 

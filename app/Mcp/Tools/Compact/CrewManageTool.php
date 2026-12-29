@@ -8,6 +8,8 @@ use App\Mcp\Tools\Crew\CrewDeleteTool;
 use App\Mcp\Tools\Crew\CrewExecuteTool;
 use App\Mcp\Tools\Crew\CrewExecutionPauseTool;
 use App\Mcp\Tools\Crew\CrewExecutionResumeTool;
+use App\Mcp\Tools\Crew\CrewExecutionShareEnableTool;
+use App\Mcp\Tools\Crew\CrewExecutionShareRevokeTool;
 use App\Mcp\Tools\Crew\CrewExecutionsListTool;
 use App\Mcp\Tools\Crew\CrewExecutionStatusTool;
 use App\Mcp\Tools\Crew\CrewExecutionTerminateTool;
@@ -38,6 +40,8 @@ Actions:
 - execution_resume (write) — crew_id, execution_id. Continues a paused execution.
 - execution_terminate (DESTRUCTIVE) — crew_id, execution_id. Permanently ends a planning, executing or paused execution.
 - execution_trust_mode (read) — crew_id, execution_id. Current trust/autonomy mode for the run.
+- execution_share_enable (DESTRUCTIVE — publishes data) — execution_id; optional expires_in_days (1-90, default 30), show_costs. Public read-only link to a finished run's report.
+- execution_share_revoke (write) — execution_id. Turns the public link off.
 TXT;
 
     protected function toolMap(): array
@@ -56,6 +60,8 @@ TXT;
             'execution_resume' => CrewExecutionResumeTool::class,
             'execution_terminate' => CrewExecutionTerminateTool::class,
             'execution_trust_mode' => CrewExecutionTrustModeTool::class,
+            'execution_share_enable' => CrewExecutionShareEnableTool::class,
+            'execution_share_revoke' => CrewExecutionShareRevokeTool::class,
         ];
     }
 }

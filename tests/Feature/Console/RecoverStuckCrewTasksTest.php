@@ -15,13 +15,19 @@ use App\Domain\Crew\Models\CrewExecution;
 use App\Domain\Crew\Models\CrewTaskExecution;
 use App\Domain\Crew\Notifications\StuckCrewExecutionNotification;
 use App\Domain\Shared\Enums\TeamRole;
+use App\Domain\Shared\Jobs\SendPushNotificationJob;
 use App\Domain\Shared\Models\Team;
+use App\Domain\Shared\Models\UserNotification;
+use App\Domain\Shared\Notifications\AlertEmailNotification;
+use App\Domain\Shared\Services\NotificationService;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Testing\Fakes\QueueFake;
+use Mockery\MockInterface;
+use RuntimeException;
 use Tests\TestCase;
 
 class RecoverStuckCrewTasksTest extends TestCase
@@ -181,6 +187,83 @@ class RecoverStuckCrewTasksTest extends TestCase
         Notification::assertSentToTimes($this->owner, StuckCrewExecutionNotification::class, 1);
         Notification::assertSentToTimes($this->admin, StuckCrewExecutionNotification::class, 1);
         Notification::assertNotSentTo($this->member, StuckCrewExecutionNotification::class);
+    }
+
+    public function test_paused_run_also_reaches_the_bell_and_push_once(): void
+    {
+        $max = (int) config('crew.recovery.max_retry_attempts');
+        $execution = $this->makeExecution();
+        $this->makeTask($execution, 20, ['recovery_attempts' => $max]);
+
+        $this->runCommand();
+        $this->runCommand();
+
+        $expected = [$this->creator->id, $this->owner->id, $this->admin->id];
+        $rows = UserNotification::withoutGlobalScopes()->where('type', 'crew.stuck')->get();
+        $this->assertEqualsCanonicalizing($expected, $rows->pluck('user_id')->all());
+        $row = $rows->firstOrFail();
+        $this->assertSame('Crew run paused: Write the report', $row->title);
+        $this->assertStringContainsString('resume it manually', $row->body);
+        $this->assertSame("/crews/{$this->crew->id}", $row->action_url);
+        $this->assertSame($execution->id, data_get($row->data, 'crew_execution_id'));
+
+        $pushes = $this->queueFake->pushed(SendPushNotificationJob::class);
+        $this->assertEqualsCanonicalizing($expected, $pushes->map(fn (SendPushNotificationJob $job) => $job->userId)->all());
+        Notification::assertSentToTimes($this->owner, StuckCrewExecutionNotification::class, 1);
+        Notification::assertNotSentTo($this->owner, AlertEmailNotification::class);
+    }
+
+    public function test_stuck_email_is_skipped_when_mail_is_off(): void
+    {
+        $max = (int) config('crew.recovery.max_retry_attempts');
+        $this->owner->update(['notification_preferences' => ['crew.stuck' => ['in_app', 'push']]]);
+        $this->makeTask($this->makeExecution(), 20, ['recovery_attempts' => $max]);
+
+        $this->runCommand();
+
+        Notification::assertNotSentTo($this->owner, StuckCrewExecutionNotification::class);
+        Notification::assertSentToTimes($this->admin, StuckCrewExecutionNotification::class, 1);
+        $this->assertSame(1, UserNotification::withoutGlobalScopes()
+            ->where('type', 'crew.stuck')->where('user_id', $this->owner->id)->count());
+    }
+
+    public function test_in_app_error_does_not_block_the_stuck_emails(): void
+    {
+        $this->mock(NotificationService::class, function (MockInterface $mock) {
+            $mock->shouldReceive('notify')->times(3)->andThrow(new RuntimeException('down'));
+        });
+        $max = (int) config('crew.recovery.max_retry_attempts');
+        $this->makeTask($this->makeExecution(), 20, ['recovery_attempts' => $max]);
+
+        $this->runCommand();
+
+        foreach ([$this->creator, $this->owner, $this->admin] as $user) {
+            Notification::assertSentToTimes($user, StuckCrewExecutionNotification::class, 1);
+        }
+    }
+
+    public function test_creator_no_longer_in_the_team_gets_no_stuck_alert(): void
+    {
+        $this->team->users()->detach($this->creator->id);
+        $max = (int) config('crew.recovery.max_retry_attempts');
+        $this->makeTask($this->makeExecution(), 20, ['recovery_attempts' => $max]);
+
+        $this->runCommand();
+
+        Notification::assertNotSentTo($this->creator, StuckCrewExecutionNotification::class);
+        $this->assertEqualsCanonicalizing(
+            [$this->owner->id, $this->admin->id],
+            UserNotification::withoutGlobalScopes()->where('type', 'crew.stuck')->pluck('user_id')->all(),
+        );
+    }
+
+    public function test_stuck_crew_notification_is_mail_only(): void
+    {
+        $execution = $this->makeExecution();
+        $notification = new StuckCrewExecutionNotification($execution, $this->makeTask($execution), 2, '20 minutes');
+        $this->creator->updatePushSubscription('https://example.com/push', 'key', 'token');
+
+        $this->assertSame(['mail'], $notification->via($this->creator));
     }
 
     public function test_fresh_running_crew_task_is_left_alone(): void

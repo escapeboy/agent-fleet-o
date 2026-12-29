@@ -10,6 +10,7 @@ use App\Domain\Crew\Enums\CrewExecutionStatus;
 use App\Domain\Crew\Models\CrewExecution;
 use App\Domain\Crew\Models\CrewTaskExecution;
 use App\Domain\Experiment\Services\ArtifactContentResolver;
+use App\Domain\Shared\Scopes\TeamScope;
 use BackedEnum;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Model;
@@ -33,12 +34,22 @@ class BuildCrewRunReportAction
     /**
      * @return array<string, mixed>
      */
-    public function execute(CrewExecution $execution): array
+    public function execute(CrewExecution $execution, bool $withApprovals = true): array
     {
+        // Names come from the run's own team, not from the signed-in viewer's.
+        $teamId = $execution->getAttribute('team_id');
+        $ofRunTeam = function ($query) use ($teamId): void {
+            $column = $query->getModel()->qualifyColumn('team_id');
+
+            $query->withoutGlobalScope(TeamScope::class)
+                ->where(fn ($team) => $team->where($column, $teamId)->orWhereNull($column))
+                ->withTrashed();
+        };
+
         $execution->load([
-            'crew' => fn ($query) => $query->withTrashed(),
-            'taskExecutions.agent' => fn ($query) => $query->withTrashed(),
-            'taskExecutions.externalAgent' => fn ($query) => $query->withTrashed(),
+            'crew' => $ofRunTeam,
+            'taskExecutions.agent' => $ofRunTeam,
+            'taskExecutions.externalAgent' => $ofRunTeam,
         ]);
 
         $tasks = $execution->taskExecutions
@@ -56,7 +67,7 @@ class BuildCrewRunReportAction
             'run' => $this->run($execution),
             'tasks' => $tasks,
             'final_output' => $this->output($execution->getAttribute('final_output')),
-            'approvals' => $this->approvals($execution),
+            'approvals' => $withApprovals ? $this->approvals($execution) : [],
             'cost' => [
                 'total_credits' => $total,
                 'task_credits' => $taskCredits,

@@ -8,7 +8,11 @@ use Livewire\Component;
 
 class NotificationPreferencesPage extends Component
 {
-    /** @var array<string, array<string, bool>> preferences[type][channel] = bool */
+    /**
+     * Nested by the dots of the type, as wire:model addresses it: preferences.crew.stuck.mail = bool.
+     *
+     * @var array<string, mixed>
+     */
     public array $preferences = [];
 
     public string $pushStatus = 'unknown';
@@ -21,7 +25,7 @@ class NotificationPreferencesPage extends Component
 
         foreach ($available as $type => $channels) {
             foreach ($channels as $channel) {
-                $this->preferences[$type][$channel] = in_array($channel, $saved[$type] ?? []);
+                data_set($this->preferences, "{$type}.{$channel}", in_array($channel, $saved[$type] ?? []));
             }
         }
     }
@@ -67,13 +71,15 @@ class NotificationPreferencesPage extends Component
         Gate::authorize('update-self');
 
         $user = auth()->user();
+        $saved = $user->getPreferences();
         $available = NotificationPreferencesService::availableChannels();
 
         $toSave = [];
         foreach ($available as $type => $channels) {
+            // A value missing from the form keeps its saved setting.
             $toSave[$type] = array_values(array_filter(
                 $channels,
-                fn ($ch) => (bool) ($this->preferences[$type][$ch] ?? false),
+                fn ($ch) => (bool) data_get($this->preferences, "{$type}.{$ch}", in_array($ch, $saved[$type] ?? [])),
             ));
         }
 
@@ -102,6 +108,8 @@ class NotificationPreferencesPage extends Component
                 'agent.run_cap.reached' => 'Agent run cap reached',
                 'member.budget.warning' => 'Member spend warning',
                 'crew.execution.completed' => 'Crew execution completed',
+                'crew.execution.failed' => 'Crew execution failed',
+                'crew.stuck' => 'Crew run stuck / paused',
                 'usage.alert' => 'Usage limit alert',
                 'provider_key.rejected' => 'Provider key rejected',
                 'api_token.expiring' => 'API token expiring',

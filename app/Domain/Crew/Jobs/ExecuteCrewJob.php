@@ -2,6 +2,7 @@
 
 namespace App\Domain\Crew\Jobs;
 
+use App\Domain\Crew\Actions\NotifyCrewExecutionFailedAction;
 use App\Domain\Crew\Enums\CrewExecutionStatus;
 use App\Domain\Crew\Models\CrewExecution;
 use App\Domain\Crew\Services\CrewOrchestrator;
@@ -117,7 +118,9 @@ class ExecuteCrewJob implements HasSentryContext, ShouldQueue
 
         $execution = CrewExecution::withoutGlobalScopes()->find($this->crewExecutionId);
 
-        if ($execution && $execution->status !== CrewExecutionStatus::Failed && ! $execution->wasTerminated()) {
+        $status = $execution?->getAttribute('status');
+
+        if ($status instanceof CrewExecutionStatus && ! $status->isTerminal() && ! $execution->wasTerminated()) {
             $execution->update([
                 'status' => CrewExecutionStatus::Failed,
                 'error_message' => $exception->getMessage(),
@@ -127,6 +130,8 @@ class ExecuteCrewJob implements HasSentryContext, ShouldQueue
                     $captured->toMetadata($exception),
                 ),
             ]);
+
+            app(NotifyCrewExecutionFailedAction::class)->execute($execution);
         }
 
         Log::error('ExecuteCrewJob failed', [

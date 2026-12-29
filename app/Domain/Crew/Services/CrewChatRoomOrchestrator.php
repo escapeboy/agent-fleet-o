@@ -5,6 +5,7 @@ namespace App\Domain\Crew\Services;
 use App\Domain\Agent\Actions\ExecuteAgentAction;
 use App\Domain\Agent\Models\Agent;
 use App\Domain\AgentChatProtocol\Actions\DispatchChatMessageAction;
+use App\Domain\Crew\Actions\NotifyCrewExecutionFailedAction;
 use App\Domain\Crew\Enums\CrewExecutionStatus;
 use App\Domain\Crew\Models\CrewChatMessage;
 use App\Domain\Crew\Models\CrewExecution;
@@ -43,6 +44,8 @@ class CrewChatRoomOrchestrator
                 'status' => CrewExecutionStatus::Failed,
                 'error_message' => 'No worker members for chat room.',
             ]);
+
+            app(NotifyCrewExecutionFailedAction::class)->execute($execution);
 
             return;
         }

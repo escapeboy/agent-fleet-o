@@ -13,6 +13,7 @@ use App\Domain\Crew\Models\CrewExecution;
 use App\Domain\Crew\Models\CrewTaskExecution;
 use App\Domain\Crew\Services\CrewOrchestrator;
 use App\Domain\Shared\Models\Team;
+use App\Domain\Shared\Models\UserNotification;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
@@ -135,6 +136,22 @@ class CrewRunBudgetCapTest extends TestCase
 
         Bus::assertDispatched(ExecuteCrewTaskJob::class, fn (ExecuteCrewTaskJob $job) => $job->taskExecutionId === $second->id);
         $this->assertSame(CrewExecutionStatus::Executing, $execution->fresh()?->status);
+    }
+
+    public function test_reaching_the_run_cap_sends_one_failure_alert_and_no_budget_notice(): void
+    {
+        Bus::fake();
+
+        $execution = $this->makeExecution(100, 150);
+        $stale = $this->reload($execution);
+
+        $execution->markRunBudgetExceeded();
+        $stale->markRunBudgetExceeded();
+
+        $alerts = UserNotification::withoutGlobalScopes()->where('type', 'crew.execution.failed')->get();
+        $this->assertCount(1, $alerts);
+        $this->assertSame('run_budget_exceeded', data_get($alerts->firstOrFail()->data, 'reason'));
+        $this->assertSame(0, UserNotification::withoutGlobalScopes()->where('type', 'budget.exceeded')->count());
     }
 
     private function reload(CrewExecution $execution): CrewExecution
