@@ -15,10 +15,12 @@ use App\Domain\Project\Models\Project;
 use App\Domain\Project\Models\ProjectRun;
 use App\Domain\Project\Models\ProjectSchedule;
 use App\Domain\Shared\Models\Team;
+use App\Domain\Webhook\Actions\SendWebhookAction;
 use App\Domain\Workflow\Models\Workflow;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
+use Spatie\Activitylog\Models\Activity;
 use Tests\TestCase;
 
 class TriggerProjectRunCrewTest extends TestCase
@@ -122,6 +124,26 @@ class TriggerProjectRunCrewTest extends TestCase
         $this->assertSame(1, $project->fresh()->failed_runs);
         $this->assertTrue(ProjectSchedule::where('project_id', $project->id)->sole()->getAttribute('next_run_at')->isFuture());
         Bus::assertNotDispatched(ExecuteCrewJob::class);
+    }
+
+    public function test_start_failure_sends_the_failed_webhook_and_logs_the_activity(): void
+    {
+        Bus::fake();
+        $this->crew->update(['status' => CrewStatus::Draft]);
+        $project = $this->makeProject();
+        $sent = [];
+        $this->mock(SendWebhookAction::class)
+            ->shouldReceive('execute')
+            ->andReturnUsing(function (string $event, array $data) use (&$sent): int {
+                $sent[] = [$event, $data['id'], $data['status'], $data['crew_execution_id']];
+
+                return 1;
+            });
+
+        $run = app(TriggerProjectRunAction::class)->execute($project);
+
+        $this->assertSame([['project.run.failed', $run->id, 'failed', null]], $sent);
+        $this->assertSame(1, Activity::query()->where('description', 'project.run.failed')->count());
     }
 
     public function test_crew_of_another_team_is_not_run(): void

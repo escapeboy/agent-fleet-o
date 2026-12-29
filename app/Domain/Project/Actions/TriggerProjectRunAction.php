@@ -171,6 +171,7 @@ class TriggerProjectRunAction
         // Recorded rather than thrown, so that a scheduled trigger still advances its schedule.
         $run->setRelation('project', Project::withoutGlobalScopes()->findOrFail($run->project_id));
         $this->finalizeRun->fail($run, 0, $crewStartError);
+        app(SyncProjectRunWithCrewExecutionAction::class)->announce($run);
 
         return $run->fresh() ?? $run;
     }

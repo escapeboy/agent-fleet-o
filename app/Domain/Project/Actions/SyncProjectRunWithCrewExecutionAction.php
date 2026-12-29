@@ -115,7 +115,8 @@ class SyncProjectRunWithCrewExecutionAction
         ]);
     }
 
-    private function announce(ProjectRun $run): void
+    /** Tell the outside world that a crew run ended, or could not start. */
+    public function announce(ProjectRun $run): void
     {
         rescue(function () use ($run): void {
             activity()
