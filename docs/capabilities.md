@@ -275,6 +275,8 @@ Cytoscape.js force-directed visualization at `/team-graph`. Updates in real-time
 
 Coordinated execution of multiple agents on a shared goal.
 
+**Crew templates** (web, Crews page → "Start from template"): creates a ready-to-run crew (coordinator, two workers, QA) from `config/crew-templates.php` — research report, content with review, or code review. The agents use the team's default provider and model and have no tools attached. Viewers cannot use it. An edition may bind `plan.structural_gate` to a callable `(string $teamId, string $metric, int $adding): ?string` (metrics `agents`, `crews`); a returned string refuses the creation before anything is written. Without a binding there is no limit.
+
 **MCP tools**: `crew_list`, `crew_create`, `crew_execute`, `crew_execution_status`, `crew_execution_pause`, `crew_execution_resume`, `crew_execution_terminate`
 
 **REST run control** (`/api/v1`):

@@ -57,6 +57,15 @@ class TeamApprovalChatLinksSettingTest extends TestCase
             ->assertSet('approvalChatLinks', false);
     }
 
+    public function test_card_says_agent_action_proposals_are_included(): void
+    {
+        $this->loggedIn();
+
+        Livewire::test($this->pageClass())
+            ->assertSee('Agent action proposals are included')
+            ->assertSee('get only an inbox link');
+    }
+
     public function test_owner_can_enable_and_disable_chat_approval_links(): void
     {
         $this->loggedIn();

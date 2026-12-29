@@ -13,6 +13,13 @@
             @endforeach
         </x-form-select>
 
+        @if($canUseTemplates)
+            <button type="button" wire:click="$set('showTemplates', true)"
+                class="rounded-lg border border-primary-300 bg-primary-50 px-4 py-2 text-sm font-medium text-primary-700 hover:bg-primary-100">
+                Start from template
+            </button>
+        @endif
+
         @if($canCreate)
             <a href="{{ route('crews.create') }}"
                 class="rounded-lg bg-primary-600 px-4 py-2 text-sm font-medium text-white hover:bg-primary-700">
@@ -79,7 +86,21 @@
                 @empty
                     <x-empty-state :colspan="7" noun="crews"
                         :filtered="$search !== '' || $statusFilter !== ''"
-                        :create-url="$canCreate ? route('crews.create') : null" />
+                        :create-url="$canCreate ? route('crews.create') : null">
+                        <x-slot:action>
+                            @if($canUseTemplates)
+                                <button type="button" wire:click="$set('showTemplates', true)"
+                                    class="mr-3 text-sm font-medium text-primary-600 hover:underline">
+                                    Start from template
+                                </button>
+                            @endif
+                            @if($canCreate)
+                                <a href="{{ route('crews.create') }}" class="inline-block text-sm font-medium text-primary-600 hover:underline">
+                                    Create your first one
+                                </a>
+                            @endif
+                        </x-slot:action>
+                    </x-empty-state>
                 @endforelse
             </tbody>
         </table>
@@ -89,4 +110,32 @@
     <div class="mt-4">
         {{ $crews->links() }}
     </div>
+
+    {{-- Template picker --}}
+    @if($showTemplates && $canUseTemplates)
+        <x-modal id="crew-template-modal" title="Start from template" max-width="lg" on-close="$wire.set('showTemplates', false)">
+            <p class="mb-4 text-sm text-gray-500">Each template creates new agents and a crew that is ready to run, using your team's default provider and model.</p>
+
+            @error('template') <p class="mb-4 text-sm text-red-600" role="alert">{{ $message }}</p> @enderror
+
+            <div class="space-y-3">
+                @foreach($templates as $template)
+                    <div wire:key="crew-template-{{ $template['slug'] }}" class="rounded-lg border border-gray-200 p-4">
+                        <h3 class="text-sm font-semibold text-gray-900">{{ $template['name'] }}</h3>
+                        <p class="mt-1 text-sm text-gray-500">{{ $template['description'] }}</p>
+                        <ul class="mt-2 space-y-0.5 text-xs text-gray-500">
+                            @foreach([$template['coordinator'], ...$template['workers'], $template['qa']] as $agent)
+                                <li><span class="font-medium text-gray-700">{{ $agent['name'] }}</span> — {{ $agent['role'] }}</li>
+                            @endforeach
+                        </ul>
+                        <button type="button" wire:click="createFromTemplate('{{ $template['slug'] }}')"
+                            wire:loading.attr="disabled" wire:target="createFromTemplate"
+                            class="mt-3 rounded-lg bg-primary-600 px-4 py-2 text-sm font-medium text-white hover:bg-primary-700 disabled:opacity-50">
+                            Create crew
+                        </button>
+                    </div>
+                @endforeach
+            </div>
+        </x-modal>
+    @endif
 </div>

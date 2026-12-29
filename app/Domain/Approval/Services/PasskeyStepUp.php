@@ -3,6 +3,7 @@
 namespace App\Domain\Approval\Services;
 
 use App\Domain\Approval\Models\ActionProposal;
+use App\Domain\Shared\Models\Team;
 use App\Models\User;
 
 /**
@@ -23,8 +24,30 @@ class PasskeyStepUp
 
     public function requiresFor(User $user, ActionProposal $proposal): bool
     {
-        return in_array((string) $proposal->risk_level, ['high', 'critical'], true)
-            && $this->userHasPasskey($user);
+        return $this->isHighRisk($proposal) && $this->userHasPasskey($user);
+    }
+
+    /**
+     * Whether any member who could decide the proposal would need the step-up.
+     * For channels where the decider is not known in advance.
+     */
+    public function mayBeRequiredFor(ActionProposal $proposal): bool
+    {
+        if (! $this->isHighRisk($proposal)) {
+            return false;
+        }
+
+        $team = Team::withoutGlobalScopes()->find($proposal->team_id);
+
+        return $team !== null && $team->users()
+            ->wherePivot('role', '!=', 'viewer')
+            ->get()
+            ->contains(fn ($user) => $user instanceof User && $this->userHasPasskey($user));
+    }
+
+    private function isHighRisk(ActionProposal $proposal): bool
+    {
+        return in_array((string) $proposal->risk_level, ['high', 'critical'], true);
     }
 
     public function markConfirmed(User $user, ActionProposal $proposal): void
