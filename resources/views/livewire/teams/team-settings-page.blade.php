@@ -1164,6 +1164,7 @@
             <a href="{{ route('outbound.google_chat') }}" class="text-primary-600 hover:underline">Google Chat</a>,
             <a href="{{ route('outbound.whatsapp') }}" class="text-primary-600 hover:underline">WhatsApp</a>).
             The links expire with the approval, and each button opens a confirmation page that needs a signed-in team member who can edit (not a viewer).
+            Agent action proposals are included. Those that may need a passkey confirmation get only an inbox link.
         </p>
         <div class="flex items-center gap-4">
             <x-form-checkbox wire:model="approvalChatLinks" label="Send approvals to your chat connectors with Approve and Reject buttons" />
