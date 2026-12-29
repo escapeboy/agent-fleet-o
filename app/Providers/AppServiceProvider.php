@@ -144,6 +144,7 @@ use App\Domain\Tool\Services\McpHandleRegistry;
 use App\Domain\Webhook\Listeners\SendWebhookOnAgentSessionEnded;
 use App\Domain\Webhook\Listeners\SendWebhookOnAgentSessionNeedsInput;
 use App\Domain\Webhook\Listeners\SendWebhookOnAuditEntryCreated;
+use App\Domain\Webhook\Listeners\SendWebhookOnCrewExecutionEnded;
 use App\Domain\Webhook\Listeners\SendWebhookOnExperimentTransition;
 use App\Domain\Webhook\Listeners\SendWebhookOnProjectRunComplete;
 use App\Domain\Website\Drivers\VercelDeploymentDriver;
@@ -720,6 +721,9 @@ class AppServiceProvider extends ServiceProvider
         // MCP/admin cancel, or from any future path. The model event covers them all.
         AgentSession::updated(function (AgentSession $session): void {
             app(SendWebhookOnAgentSessionEnded::class)->handle($session);
+        });
+        CrewExecution::updated(function (CrewExecution $execution): void {
+            app(SendWebhookOnCrewExecutionEnded::class)->handle($execution);
         });
 
         // A project run carried by a crew follows the status of its execution.

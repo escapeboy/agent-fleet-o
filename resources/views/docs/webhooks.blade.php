@@ -33,10 +33,12 @@
             <p class="mt-1 text-sm text-gray-600">
                 Subscribe to specific transitions — e.g.
                 <code class="font-mono text-xs">experiment.completed</code>,
-                <code class="font-mono text-xs">experiment.killed</code>,
-                <code class="font-mono text-xs">project_run.completed</code>,
-                <code class="font-mono text-xs">approval.requested</code>.
+                <code class="font-mono text-xs">project.run.completed</code>,
+                <code class="font-mono text-xs">approval.pending</code>,
+                <code class="font-mono text-xs">crew.execution.completed</code>,
+                <code class="font-mono text-xs">crew.execution.failed</code>.
                 Only events matching your subscription fire the webhook.
+                A resumed or re-run crew run can send another event with the same id.
             </p>
         </div>
         <div class="rounded-xl border border-gray-200 p-4">

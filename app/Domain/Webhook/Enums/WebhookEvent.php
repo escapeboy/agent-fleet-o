@@ -16,6 +16,8 @@ enum WebhookEvent: string
     case AgentSessionCancelled = 'agent.session.cancelled';
     case AgentSessionNeedsInput = 'agent.session.needs_input';
     case AuditEntryCreated = 'audit.entry.created';
+    case CrewExecutionCompleted = 'crew.execution.completed';
+    case CrewExecutionFailed = 'crew.execution.failed';
 
     public function label(): string
     {
@@ -32,6 +34,8 @@ enum WebhookEvent: string
             self::AgentSessionCancelled => 'Agent Session Cancelled',
             self::AgentSessionNeedsInput => 'Agent Session Needs Input',
             self::AuditEntryCreated => 'Audit Entry Created (SIEM stream)',
+            self::CrewExecutionCompleted => 'Crew Execution Completed',
+            self::CrewExecutionFailed => 'Crew Execution Failed',
         };
     }
 

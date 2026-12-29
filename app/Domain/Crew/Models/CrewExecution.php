@@ -13,6 +13,7 @@ use App\Domain\Project\Models\Project;
 use App\Domain\Project\Models\ProjectRun;
 use App\Domain\Shared\Models\Team;
 use App\Domain\Shared\Traits\BelongsToTeam;
+use App\Domain\Webhook\Listeners\SendWebhookOnCrewExecutionEnded;
 use App\Models\Artifact;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
@@ -198,6 +199,8 @@ class CrewExecution extends Model
         app(SyncProjectRunWithCrewExecutionAction::class)->execute($this);
 
         app(NotifyCrewExecutionFailedAction::class)->execute($this);
+
+        app(SendWebhookOnCrewExecutionEnded::class)->send($this);
     }
 
     /**
