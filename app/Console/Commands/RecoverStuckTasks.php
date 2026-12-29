@@ -32,6 +32,7 @@ use App\Domain\Experiment\Pipeline\RunPlanningStage;
 use App\Domain\Experiment\Pipeline\RunScoringStage;
 use App\Domain\Experiment\Services\CheckpointManager;
 use App\Domain\Experiment\Services\StuckDetector;
+use App\Domain\Project\Actions\SyncProjectRunWithCrewExecutionAction;
 use App\Domain\Project\Enums\ProjectRunStatus;
 use App\Domain\Project\Models\ProjectRun;
 use App\Domain\Shared\Enums\TeamRole;
@@ -988,6 +989,35 @@ class RecoverStuckTasks extends Command
         }
     }
 
+    /** Active crew project runs whose crew execution has already ended. */
+    private function syncStaleCrewProjectRuns(): int
+    {
+        $executions = CrewExecution::withoutGlobalScopes()
+            ->whereIn('status', [
+                CrewExecutionStatus::Completed->value,
+                CrewExecutionStatus::Failed->value,
+                CrewExecutionStatus::Terminated->value,
+            ])
+            ->whereIn('id', ProjectRun::withoutGlobalScopes()
+                ->whereIn('status', [ProjectRunStatus::Running->value, ProjectRunStatus::Pending->value])
+                ->whereNotNull('crew_execution_id')
+                ->select('crew_execution_id'))
+            ->get();
+
+        $synced = 0;
+
+        foreach ($executions as $execution) {
+            if (app(SyncProjectRunWithCrewExecutionAction::class)->execute($execution)) {
+                Log::warning('RecoverStuckTasks: Synced stale project run with ended crew execution', [
+                    'crew_execution_id' => $execution->id,
+                ]);
+                $synced++;
+            }
+        }
+
+        return $synced;
+    }
+
     /**
      * Find project runs stuck in "running" whose linked experiment has reached a terminal state.
      * This handles cases where the experiment was killed/completed directly (bypassing the
@@ -1006,7 +1036,7 @@ class RecoverStuckTasks extends Command
             ->with(['experiment' => fn ($q) => $q->withoutGlobalScopes()])
             ->get();
 
-        $synced = 0;
+        $synced = $this->syncStaleCrewProjectRuns();
 
         foreach ($staleRuns as $run) {
             $expStatus = $run->experiment?->status;

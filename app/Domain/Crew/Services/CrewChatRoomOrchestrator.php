@@ -116,6 +116,8 @@ class CrewChatRoomOrchestrator
      */
     private function executeRound(CrewExecution $execution, Collection $members, int $round): void
     {
+        $project = $execution->resolveProject();
+
         foreach ($members as $member) {
             if ($execution->wasTerminated()) {
                 return;
@@ -145,6 +147,7 @@ class CrewChatRoomOrchestrator
                     ],
                     teamId: $execution->team_id,
                     userId: $execution->crew->user_id ?? $execution->team_id,
+                    project: $project,
                 );
 
                 $output = $result['output']['response'] ?? ($result['output']['text'] ?? json_encode($result['output']));

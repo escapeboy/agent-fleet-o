@@ -6,6 +6,7 @@ use App\Domain\Crew\Enums\CrewBudgetBlockReason;
 use App\Domain\Crew\Enums\CrewExecutionStatus;
 use App\Domain\Crew\Models\Crew;
 use App\Domain\Crew\Models\CrewExecution;
+use App\Domain\Project\Actions\SyncProjectRunWithCrewExecutionAction;
 use App\Domain\Shared\Enums\TeamRole;
 use App\Domain\Shared\Models\Team;
 use App\Domain\Shared\Services\NotificationService;
@@ -56,6 +57,8 @@ class FailCrewExecutionForBudgetAction
             ->performedOn($execution)
             ->withProperties(['error' => $reason->errorMessage()])
             ->log('crew.execution_failed');
+
+        app(SyncProjectRunWithCrewExecutionAction::class)->execute($execution);
 
         $this->notify($execution, $reason);
 

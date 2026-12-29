@@ -5,6 +5,7 @@ namespace App\Domain\Project\Listeners;
 use App\Domain\Assistant\Models\AssistantConversation;
 use App\Domain\Experiment\Enums\ExperimentStatus;
 use App\Domain\Experiment\Events\ExperimentTransitioned;
+use App\Domain\Project\Enums\ProjectRunStatus;
 use App\Domain\Project\Models\Project;
 use App\Domain\Project\Models\ProjectRun;
 use App\Domain\Shared\Models\Team;
@@ -37,6 +38,23 @@ class NotifyAssistantOnProjectComplete
             return;
         }
 
+        $this->notifyConversation($run, $event->toState->value, $event->toState === ExperimentStatus::Completed);
+    }
+
+    /** Notify about an ended run that has no experiment (a crew run). */
+    public function handleRun(ProjectRun $run): void
+    {
+        if (! $run->triggered_by_conversation_id) {
+            return;
+        }
+
+        $status = $run->getAttribute('status');
+
+        $this->notifyConversation($run, $status->value, $status === ProjectRunStatus::Completed);
+    }
+
+    private function notifyConversation(ProjectRun $run, string $status, bool $isCompleted): void
+    {
         /** @var AssistantConversation|null $conversation */
         $conversation = $run->triggeredByConversation;
         if (! $conversation) {
@@ -46,7 +64,6 @@ class NotifyAssistantOnProjectComplete
         /** @var Project|null $project */
         $project = $run->project;
         $teamId = $project->team_id ?? $conversation->team_id;
-        $isCompleted = $event->toState === ExperimentStatus::Completed;
 
         $title = $isCompleted
             ? "'{$project?->title}' agents finished"
@@ -54,7 +71,7 @@ class NotifyAssistantOnProjectComplete
 
         $body = $isCompleted
             ? "Your delegated project run completed successfully. {$run->output_summary}"
-            : "The run ended with status: {$event->toState->value}.";
+            : "The run ended with status: {$status}.";
 
         // Find the user to notify (conversation owner or first team member)
         $userId = $conversation->user_id ?? $this->resolveTeamOwnerId($teamId);
@@ -70,7 +87,7 @@ class NotifyAssistantOnProjectComplete
                 data: [
                     'run_id' => $run->id,
                     'conversation_id' => $conversation->id,
-                    'status' => $event->toState->value,
+                    'status' => $status,
                 ],
             );
         }

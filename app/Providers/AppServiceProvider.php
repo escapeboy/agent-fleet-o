@@ -37,6 +37,7 @@ use App\Domain\Chatbot\Listeners\ExtractChatMemoriesListener;
 use App\Domain\Chatbot\Services\ChatbotResponseService;
 use App\Domain\Chatbot\Services\DefaultChatbotFeedbackRecorder;
 use App\Domain\Credential\Observers\SecretScanObserver;
+use App\Domain\Crew\Models\CrewExecution;
 use App\Domain\Evaluation\Listeners\AppendRegressionCaseOnFailureListener;
 use App\Domain\Experiment\Events\ExperimentTransitioned;
 use App\Domain\Experiment\Events\StuckPatternDetected;
@@ -66,6 +67,7 @@ use App\Domain\Outbound\Connectors\NotificationConnector;
 use App\Domain\Outbound\Connectors\SmtpEmailConnector;
 use App\Domain\Outbound\Connectors\WebhookOutboundConnector;
 use App\Domain\Outbound\Managers\OutboundConnectorManager;
+use App\Domain\Project\Actions\SyncProjectRunWithCrewExecutionAction;
 use App\Domain\Project\Listeners\LogProjectActivity;
 use App\Domain\Project\Listeners\NotifyAssistantOnProjectComplete;
 use App\Domain\Project\Listeners\NotifyDependentsOnRunComplete;
@@ -716,6 +718,14 @@ class AppServiceProvider extends ServiceProvider
         // MCP/admin cancel, or from any future path. The model event covers them all.
         AgentSession::updated(function (AgentSession $session): void {
             app(SendWebhookOnAgentSessionEnded::class)->handle($session);
+        });
+
+        // A project run carried by a crew follows the status of its execution.
+        // Bulk status updates fire no model event and call the action themselves.
+        CrewExecution::updated(function (CrewExecution $execution): void {
+            if ($execution->wasChanged('status')) {
+                app(SyncProjectRunWithCrewExecutionAction::class)->execute($execution);
+            }
         });
 
         // SIEM stream: opt-in audit.entry.created with the OCSF record of each team entry.
