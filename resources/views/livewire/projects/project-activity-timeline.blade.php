@@ -37,11 +37,16 @@
                     @if($run->duration())
                         <span>Duration: {{ $run->durationForHumans() }}</span>
                     @endif
-                    @if($run->cost_credits)
-                        <span>Cost: {{ $run->cost_credits }} credits</span>
+                    @if($run->spend_credits)
+                        <span>Cost: {{ $run->spend_credits }} credits</span>
                     @endif
                     @if($run->experiment_id)
                         <a href="{{ route('experiments.show', $run->experiment_id) }}" class="text-primary-600 hover:underline">
+                            View run details
+                        </a>
+                    @endif
+                    @if($run->crew_execution_id)
+                        <a href="{{ route('crews.report', $run->crew_execution_id) }}" class="text-primary-600 hover:underline">
                             View run details
                         </a>
                     @endif

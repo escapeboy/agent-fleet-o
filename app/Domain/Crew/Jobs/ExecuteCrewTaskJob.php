@@ -207,6 +207,7 @@ class ExecuteCrewTaskJob implements ShouldQueue
                                 input: $input,
                                 teamId: $execution->team_id,
                                 userId: $execution->crew->user_id ?? $execution->team_id,
+                                project: $execution->resolveProject(),
                                 allowedToolIds: $allowlist,
                                 maxStepsOverride: $maxSteps,
                             ),

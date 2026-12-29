@@ -29,16 +29,19 @@
                         <td class="px-6 py-4 text-sm font-medium text-gray-900">#{{ $run->run_number }}</td>
                         <td class="px-6 py-4"><x-status-badge :status="$run->status->value" /></td>
                         <td class="px-6 py-4 text-sm text-gray-500">{{ $run->durationForHumans() ?? '--' }}</td>
-                        <td class="px-6 py-4 text-sm text-gray-500">{{ $run->cost_credits ? $run->cost_credits . ' credits' : '--' }}</td>
+                        <td class="px-6 py-4 text-sm text-gray-500">{{ $run->spend_credits ? $run->spend_credits . ' credits' : '--' }}</td>
                         <td class="px-6 py-4 text-sm">
                             <div class="flex items-center gap-2">
                                 @if($run->experiment_id)
                                     <a href="{{ route('experiments.show', $run->experiment_id) }}" class="text-primary-600 hover:underline">Pipeline</a>
                                 @endif
+                                @if($run->crew_execution_id)
+                                    <a href="{{ route('crews.report', $run->crew_execution_id) }}" class="text-primary-600 hover:underline">Report</a>
+                                @endif
                                 @if($run->output_summary || $run->artifacts_count > 0)
                                     <button @click="showOutput = !showOutput" class="text-primary-600 hover:underline" x-text="showOutput ? 'Hide output' : 'View output'"></button>
                                 @else
-                                    @if(!$run->experiment_id)
+                                    @if(!$run->experiment_id && !$run->crew_execution_id)
                                         <span class="text-gray-400">--</span>
                                     @endif
                                 @endif

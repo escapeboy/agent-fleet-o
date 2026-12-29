@@ -3,6 +3,7 @@
 namespace App\Mcp\Tools\Project;
 
 use App\Domain\Project\Actions\TriggerProjectRunAction;
+use App\Domain\Project\Enums\ProjectRunStatus;
 use App\Domain\Project\Models\Project;
 use App\Mcp\Concerns\HasStructuredErrors;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
@@ -18,7 +19,7 @@ class ProjectTriggerRunTool extends Tool
 
     protected string $name = 'project_trigger_run';
 
-    protected string $description = 'Trigger a new run for a project. Creates an experiment and starts the pipeline.';
+    protected string $description = 'Trigger a new run for a project. A project with a crew and no workflow runs that crew; otherwise an experiment is created and its pipeline started.';
 
     public function schema(JsonSchema $schema): array
     {
@@ -49,9 +50,11 @@ class ProjectTriggerRunTool extends Tool
             $run = app(TriggerProjectRunAction::class)->execute($project, 'mcp');
 
             return Response::text(json_encode([
-                'success' => true,
+                'success' => $run->getAttribute('status') !== ProjectRunStatus::Failed,
                 'run_id' => $run->id,
                 'status' => $run->status->value,
+                'crew_execution_id' => $run->crew_execution_id,
+                'error_message' => $run->error_message,
             ]));
         } catch (\Throwable $e) {
             throw $e;
