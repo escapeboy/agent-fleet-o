@@ -21,6 +21,15 @@
         @endif
 
         @if($canCreate)
+            @can('edit-content')
+                <button type="button" wire:click="$set('showImportModal', true)"
+                    class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
+                    Import
+                </button>
+            @endcan
+        @endif
+
+        @if($canCreate)
             <a href="{{ route('crews.create') }}"
                 class="rounded-lg bg-primary-600 px-4 py-2 text-sm font-medium text-white hover:bg-primary-700">
                 New Crew
@@ -31,6 +40,40 @@
             </span>
         @endif
     </form>
+
+    {{-- YAML import --}}
+    @if($showImportModal)
+        <x-modal id="crew-import-modal" title="Import crew from YAML" max-width="lg" on-close="$wire.closeImport()">
+            <div class="space-y-4">
+                <p class="text-sm text-gray-500">Agents are matched by slug, then by name, in the current team.</p>
+
+                <div>
+                    <label for="crew-import-file" class="mb-1 block text-sm font-medium text-gray-700">YAML file (max 64 KB)</label>
+                    <input id="crew-import-file" type="file" wire:model="importFile" accept=".yaml,.yml"
+                        class="block w-full text-sm text-gray-500 file:mr-4 file:rounded-lg file:border-0 file:bg-primary-50 file:px-4 file:py-2 file:text-sm file:font-medium file:text-primary-700 hover:file:bg-primary-100" />
+                    @error('importFile') <p class="mt-1 break-words text-xs text-red-600" role="alert">{{ $message }}</p> @enderror
+                </div>
+
+                <div>
+                    <x-form-textarea wire:model="yamlImport" label="Or paste YAML" :mono="true" rows="10"
+                        hint="A chosen file is used instead of pasted text." />
+                    @error('yamlImport') <p class="mt-1 break-words text-xs text-red-600" role="alert">{{ $message }}</p> @enderror
+                </div>
+
+                <div class="flex justify-end gap-2 border-t border-gray-200 pt-4">
+                    <button type="button" wire:click="closeImport"
+                        class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-600 hover:bg-gray-50">
+                        Cancel
+                    </button>
+                    <button type="button" wire:click="importYaml"
+                        wire:loading.attr="disabled" wire:target="importFile, importYaml"
+                        class="rounded-lg bg-primary-600 px-4 py-2 text-sm font-medium text-white hover:bg-primary-700 disabled:opacity-50">
+                        Import
+                    </button>
+                </div>
+            </div>
+        </x-modal>
+    @endif
 
     {{-- Table --}}
     <div class="overflow-hidden rounded-xl border border-gray-200 bg-white">
