@@ -63,8 +63,10 @@
             </div>
         </section>
 
+        <x-shared-page-signup-cta source="shared_release" class="mt-8" />
+
         <footer class="mt-10 text-center text-xs text-gray-400">
-            Powered by <span class="font-medium">{{ config('app.name') }}</span>
+            Powered by <a href="{{ route('home') }}" class="font-medium hover:underline">{{ config('app.name') }}</a>
         </footer>
     </div>
 </body>

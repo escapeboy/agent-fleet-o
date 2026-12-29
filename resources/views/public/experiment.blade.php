@@ -155,6 +155,8 @@
             </div>
         @endif
 
+        <x-shared-page-signup-cta source="shared_experiment" class="mb-4" />
+
         {{-- Footer CTA --}}
         <div class="rounded-lg border border-gray-100 bg-gray-50 p-4 text-center text-sm text-gray-500">
             This experiment was shared using
