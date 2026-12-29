@@ -5,6 +5,7 @@ namespace App\Domain\Crew\Actions;
 use App\Domain\Crew\Enums\CrewExecutionStatus;
 use App\Domain\Crew\Exceptions\InvalidCrewExecutionStateException;
 use App\Domain\Crew\Models\CrewExecution;
+use App\Domain\Project\Actions\SyncProjectRunWithCrewExecutionAction;
 use Carbon\CarbonInterface;
 
 class TerminateCrewExecutionAction
@@ -51,6 +52,8 @@ class TerminateCrewExecutionAction
         activity()
             ->performedOn($execution)
             ->log('crew.execution_terminated');
+
+        app(SyncProjectRunWithCrewExecutionAction::class)->execute($execution);
 
         return $execution->refresh();
     }

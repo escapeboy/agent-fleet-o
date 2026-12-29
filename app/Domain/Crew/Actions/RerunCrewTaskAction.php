@@ -15,6 +15,7 @@ use App\Domain\Crew\Models\CrewMember;
 use App\Domain\Crew\Models\CrewTaskExecution;
 use App\Domain\Crew\Services\DependencyGraph;
 use App\Domain\Crew\Services\TaskDependencyResolver;
+use App\Domain\Project\Actions\SyncProjectRunWithCrewExecutionAction;
 use App\Domain\Shared\Scopes\TeamScope;
 use App\Domain\Website\Models\Website;
 use Illuminate\Support\Collection;
@@ -76,6 +77,8 @@ class RerunCrewTaskAction
             $this->resetTasks($tasks, $target, $resetIds);
             $this->restartRun($current, $taskId, $resetIds);
         });
+
+        app(SyncProjectRunWithCrewExecutionAction::class)->execute($execution);
 
         ExecuteCrewJob::dispatch($execution->id, $execution->team_id, resume: true);
 

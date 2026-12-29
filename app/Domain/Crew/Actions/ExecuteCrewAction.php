@@ -20,8 +20,11 @@ class ExecuteCrewAction
     /**
      * @param  bool  $costConfirmed  Caller has acknowledged the projected fan-out
      *                               cost; bypasses the pre-flight cost gate.
+     * @param  int|null  $maxCreditsPerRun  Caller's cap for this run; the lower of this and
+     *                                      the crew's own cap applies.
      *
      * @throws CostGateExceededException
+     * @throws InvalidArgumentException when the crew cannot start
      */
     public function execute(
         Crew $crew,
@@ -29,6 +32,7 @@ class ExecuteCrewAction
         string $teamId,
         ?string $experimentId = null,
         bool $costConfirmed = false,
+        ?int $maxCreditsPerRun = null,
     ): CrewExecution {
         if ($crew->status !== CrewStatus::Active) {
             throw new InvalidArgumentException('Crew must be active to execute.');
@@ -58,6 +62,12 @@ class ExecuteCrewAction
         if (! $qa || $qa->status !== AgentStatus::Active) {
             throw new InvalidArgumentException('QA agent is not available.');
         }
+
+        $caps = array_filter(
+            [$maxCreditsPerRun, $crew->max_credits_per_run],
+            fn ($cap) => (int) $cap > 0,
+        );
+        $runCap = $caps === [] ? null : (int) min($caps);
 
         // Snapshot current crew configuration
         $configSnapshot = [
@@ -92,7 +102,7 @@ class ExecuteCrewAction
                 'skills' => $m->agent->skills->pluck('name')->toArray(),
             ])->toArray(),
             'settings' => $crew->settings ?? [],
-            'max_credits_per_run' => $crew->max_credits_per_run,
+            'max_credits_per_run' => $runCap,
         ];
 
         $execution = CrewExecution::create([
@@ -105,7 +115,7 @@ class ExecuteCrewAction
             'config_snapshot' => $configSnapshot,
             'coordinator_iterations' => 0,
             'total_cost_credits' => 0,
-            'max_credits_per_run' => $crew->max_credits_per_run,
+            'max_credits_per_run' => $runCap,
             'started_at' => now(),
         ]);
 
@@ -119,7 +129,8 @@ class ExecuteCrewAction
             ])
             ->log('crew.execution_started');
 
-        ExecuteCrewJob::dispatch($execution->id, $teamId);
+        // A caller may hold a transaction; a worker must not look for the run before it commits.
+        ExecuteCrewJob::dispatch($execution->id, $teamId)->afterCommit();
 
         return $execution;
     }
