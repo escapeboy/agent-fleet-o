@@ -14,7 +14,7 @@ use Throwable;
  * Sends crew.execution.completed / failed when a crew run reaches that status.
  *
  * Wired to the CrewExecution `updated` model event. Writers that bypass model
- * events (FailCrewExecutionForBudgetAction) call send() themselves.
+ * events (bulk updates, as in the budget and failure paths) call send() themselves.
  */
 class SendWebhookOnCrewExecutionEnded
 {
@@ -33,8 +33,7 @@ class SendWebhookOnCrewExecutionEnded
             return;
         }
 
-        // Completed to Failed is allowed: a step after completion can fail the run,
-        // and receivers need the final state.
+        // Completed to Failed is allowed: receivers need the final state.
         $previous = $execution->getOriginal('status');
         if ($previous === $status || $previous === CrewExecutionStatus::Terminated) {
             return;

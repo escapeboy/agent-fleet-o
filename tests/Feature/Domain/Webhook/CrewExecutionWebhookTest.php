@@ -10,6 +10,7 @@ use App\Domain\Crew\Actions\ValidateTaskOutputAction;
 use App\Domain\Crew\Enums\CrewBudgetBlockReason;
 use App\Domain\Crew\Enums\CrewExecutionStatus;
 use App\Domain\Crew\Events\CrewExecuted;
+use App\Domain\Crew\Jobs\CoordinatorDecisionJob;
 use App\Domain\Crew\Jobs\ExecuteCrewJob;
 use App\Domain\Crew\Models\Crew;
 use App\Domain\Crew\Models\CrewExecution;
@@ -19,6 +20,8 @@ use App\Domain\Shared\Models\Team;
 use App\Domain\Shared\Services\NotificationService;
 use App\Domain\Webhook\Actions\SendWebhookAction;
 use App\Domain\Webhook\Models\WebhookEndpoint;
+use App\Infrastructure\AI\Contracts\AiGatewayInterface;
+use App\Infrastructure\AI\Services\ProviderResolver;
 use App\Mcp\Tools\Webhook\WebhookCreateTool;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -200,6 +203,44 @@ class CrewExecutionWebhookTest extends TestCase
         $this->assertSame('crew.execution.failed', $sent[0]['event']);
         $this->assertSame('run_budget_exceeded', $sent[0]['data']['reason']);
         $this->assertSame(6, $sent[0]['data']['total_cost_credits']);
+    }
+
+    public function test_orchestrator_failure_sends_failed_once(): void
+    {
+        $this->endpoint(['*']);
+        $synth = Mockery::mock(SynthesizeResultAction::class);
+        $synth->shouldReceive('execute')->andThrow(new \RuntimeException('boom'));
+        $this->app->instance(SynthesizeResultAction::class, $synth);
+        $execution = $this->makeExecution();
+
+        app(CrewOrchestrator::class)->synthesizeAndComplete($execution);
+        app(CrewOrchestrator::class)->synthesizeAndComplete($execution);
+
+        $sent = $this->sent();
+        $this->assertCount(1, $sent);
+        $this->assertSame('crew.execution.failed', $sent[0]['event']);
+        $this->assertSame('Synthesis failed: boom', $sent[0]['data']['error_message']);
+    }
+
+    public function test_coordinator_decision_failure_sends_failed(): void
+    {
+        $this->endpoint(['*']);
+        $execution = $this->makeExecution(['config_snapshot' => [
+            'process_type' => 'hierarchical',
+            'coordinator' => ['id' => $this->crew->coordinator_agent_id],
+            'workers' => [],
+        ]]);
+        $this->mock(AiGatewayInterface::class)
+            ->shouldReceive('complete')
+            ->andThrow(new \RuntimeException('boom'));
+
+        (new CoordinatorDecisionJob($execution->id, $this->team->id))
+            ->handle(app(AiGatewayInterface::class), app(ProviderResolver::class));
+
+        $sent = $this->sent();
+        $this->assertCount(1, $sent);
+        $this->assertSame('crew.execution.failed', $sent[0]['event']);
+        $this->assertSame('Coordinator decision failed: boom', $sent[0]['data']['error_message']);
     }
 
     public function test_budget_block_sends_failed_once(): void
