@@ -358,7 +358,8 @@ return [
         'title' => 'Crews',
         'description' => 'Crews are multi-agent teams that collaborate on complex tasks. Agents in a crew work together using sequential or hierarchical processes.',
         'steps' => [
-            'Click "New Crew" to assemble a team of agents',
+            'Click "Start from template" to get a ready-to-run crew with its agents in one click',
+            'Or click "New Crew" to assemble a team of agents',
             'Add agents as crew members and assign roles',
             'Choose a process type: Sequential (one after another) or Hierarchical (manager delegates)',
             'Execute the crew with a goal to see agents collaborate',
@@ -369,7 +370,7 @@ return [
             'Each crew execution produces artifacts from each agent\'s work',
         ],
         'prerequisites' => [
-            ['label' => 'Create at least two agents for the crew', 'route' => 'agents.index'],
+            ['label' => 'To build a crew by hand, create at least two agents first', 'route' => 'agents.index'],
         ],
         'related' => [
             ['label' => 'Agents', 'route' => 'agents.index'],
