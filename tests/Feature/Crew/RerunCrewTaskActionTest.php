@@ -54,7 +54,7 @@ class RerunCrewTaskActionTest extends TestCase
             'total_cost_credits' => 40,
             'duration_ms' => 5000,
             'completed_at' => now(),
-            'error_metadata' => ['qa_error' => ['message' => 'x'], 'other' => 'kept'],
+            'error_metadata' => ['qa_error' => ['message' => 'x'], 'qa_retry' => ['token' => 't'], 'other' => 'kept'],
         ]);
         $a = $this->makeTask($execution, 'A', 0);
         $b = $this->makeTask($execution, 'B', 1, ['depends_on' => [$a->id]]);
@@ -77,6 +77,7 @@ class RerunCrewTaskActionTest extends TestCase
         $metadata = $result->getAttribute('error_metadata');
         $this->assertIsArray($metadata);
         $this->assertArrayNotHasKey('qa_error', $metadata);
+        $this->assertArrayNotHasKey('qa_retry', $metadata);
         $this->assertSame('kept', $metadata['other']);
         $this->assertSame($a->id, $metadata['task_rerun']['task_id']);
         $this->assertSame([$a->id, $b->id, $c->id], $metadata['task_rerun']['reset_task_ids']);

@@ -1063,9 +1063,12 @@ class CrewOrchestrator
     }
 
     /**
+     * Check the run's stored final output. It neither changes the run's status nor saves
+     * the score; the caller does that.
+     *
      * @return array{passed: bool, score: ?float, feedback: string, issues: array, qa_error?: array{message: string, exception: string, attempts: int, failed_at: string}}
      */
-    private function runFinalQa(CrewExecution $execution): array
+    public function runFinalQa(CrewExecution $execution): array
     {
         // Create a virtual "final result" task for QA
         $virtualTask = new CrewTaskExecution([
