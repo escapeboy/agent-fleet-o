@@ -163,7 +163,7 @@
     </div>
 
     <p class="mt-3 text-sm text-gray-600">
-        Emails for approval, budget, run-cap, risk and usage alerts are limited to
+        Emails for approval, budget, run-cap, risk, usage and stopped-project alerts are limited to
         {{ \App\Domain\Shared\Services\NotificationService::EMAIL_LIMIT }} per hour for each user and notification type.
         Alerts over the limit are not emailed; in-app and push delivery are not affected.
     </p>
