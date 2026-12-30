@@ -59,8 +59,9 @@
                     </tr>
                     @if($runErrors[$run->id]['expandable'] ?? false)
                         <tr x-show="showError" x-cloak>
-                            <td colspan="6" class="bg-gray-50 px-6 py-4">
-                                <div class="max-h-96 overflow-y-auto whitespace-pre-wrap break-words rounded border border-red-200 bg-red-50 p-3 text-sm text-red-700">{{ $runErrors[$run->id]['text'] }}</div>
+                            {{-- max-w-0 and overflow-wrap keep long text from widening the table. --}}
+                            <td colspan="6" class="max-w-0 bg-gray-50 px-6 py-4">
+                                <div class="max-h-96 overflow-y-auto whitespace-pre-wrap [overflow-wrap:anywhere] rounded border border-red-200 bg-red-50 p-3 text-sm text-red-700">{{ $runErrors[$run->id]['text'] }}</div>
                                 @if($runErrors[$run->id]['truncated'])
                                     <p class="mt-1 text-xs text-gray-500">Showing the first 5,000 characters.</p>
                                 @endif
