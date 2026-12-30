@@ -51,17 +51,26 @@ class PreviewTriggerRuleAction
                 default => null,
             };
 
-            $outcome = match (true) {
-                $reason !== null => 'skipped',
-                $this->conditionEvaluator->evaluate($conditions, $signal) => 'match',
-                default => 'no_match',
-            };
+            // Malformed values (e.g. a list given to "contains") pass validation on save but throw here.
+            // The live rule starts no run in that case, so report it instead of failing the page.
+            try {
+                $outcome = match (true) {
+                    $reason !== null => 'skipped',
+                    $this->conditionEvaluator->evaluate($conditions, $signal) => 'match',
+                    default => 'no_match',
+                };
+                $input = $outcome === 'match' ? $this->inputMapper->map($inputMapping, $signal) : null;
+            } catch (\Throwable) {
+                $outcome = 'skipped';
+                $reason = 'The rule has an invalid condition or input mapping';
+                $input = null;
+            }
 
             $rows[] = [
                 'signal' => $signal,
                 'outcome' => $outcome,
                 'reason' => $reason,
-                'input' => $outcome === 'match' ? $this->inputMapper->map($inputMapping, $signal) : null,
+                'input' => $input,
             ];
         }
 

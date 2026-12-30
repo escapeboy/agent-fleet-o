@@ -71,7 +71,7 @@
     <x-modal id="trigger-preview-modal" :title="'Preview: '.$previewRule->name" max-width="lg" on-close="$wire.closePreview()">
         <p class="text-sm text-gray-600">Recent signals checked against this rule. Nothing is run.</p>
 
-        @if(! $previewRule->status->isActive() || ! $previewRule->project_id)
+        @if(! $previewRule->status->isActive() || ! $previewRule->project)
             <p class="mt-3 rounded-lg bg-yellow-50 p-3 text-sm text-yellow-800">
                 This rule would not fire now: it is paused or has no linked project.
             </p>

@@ -150,6 +150,39 @@ class TriggerRulePreviewTest extends TestCase
         }
     }
 
+    public function test_preview_reports_malformed_rules_instead_of_failing(): void
+    {
+        $signal = $this->makeSignal(['title' => 'Disk full']);
+
+        $malformed = [
+            ['conditions' => ['title' => ['contains' => ['disk', 'cpu']]]],
+            ['input_mapping' => ['subject' => ['title']]],
+        ];
+
+        foreach ($malformed as $attributes) {
+            $component = $this->preview($this->makeRule($attributes))
+                ->assertSee('The rule has an invalid condition or input mapping');
+
+            $this->assertSame([$signal->id => 'skipped'], $this->outcomes($component));
+        }
+    }
+
+    public function test_preview_warns_when_the_linked_project_is_not_in_the_team(): void
+    {
+        $rule = $this->makeRule();
+        $this->preview($rule)->assertDontSee('This rule would not fire now');
+
+        $other = Team::create([
+            'name' => 'Other Team',
+            'slug' => 'other-team',
+            'owner_id' => $this->user->id,
+            'settings' => [],
+        ]);
+        Project::withoutGlobalScopes()->whereKey($rule->project_id)->update(['team_id' => $other->id]);
+
+        $this->preview($rule)->assertSee('This rule would not fire now');
+    }
+
     public function test_preview_is_limited_to_the_ten_most_recent_signals(): void
     {
         $rule = $this->makeRule();
