@@ -9,6 +9,7 @@ use App\Domain\Crew\Actions\EnableCrewRunShareAction;
 use App\Domain\Crew\Actions\ExportCrewYamlAction;
 use App\Domain\Crew\Actions\ReorderCrewMembersAction;
 use App\Domain\Crew\Actions\RerunCrewTaskAction;
+use App\Domain\Crew\Actions\RetryCrewFinalQaAction;
 use App\Domain\Crew\Actions\RevokeCrewRunShareAction;
 use App\Domain\Crew\Actions\UpdateCrewAction;
 use App\Domain\Crew\Enums\CrewExecutionStatus;
@@ -303,6 +304,23 @@ class CrewDetailPage extends Component
         }
     }
 
+    /**
+     * Run only the final quality check of a completed run again.
+     */
+    public function retryFinalQa(string $executionId, RetryCrewFinalQaAction $action): void
+    {
+        Gate::authorize('edit-content');
+
+        $this->resetErrorBag('rerun');
+        $execution = $this->findRun($executionId);
+
+        try {
+            $action->execute($execution);
+        } catch (InvalidCrewExecutionStateException $e) {
+            $this->addError('rerun', $e->getMessage());
+        }
+    }
+
     public function openShare(string $executionId): void
     {
         Gate::authorize('edit-content');
@@ -478,6 +496,21 @@ class CrewDetailPage extends Component
             }
         }
 
+        $retryableQaRuns = [];
+        $pendingQaRuns = [];
+        if ($this->activeTab === 'executions') {
+            $retryQa = app(RetryCrewFinalQaAction::class);
+            $canEdit = Gate::allows('edit-content');
+            /** @var CrewExecution $execution */
+            foreach ($executions as $execution) {
+                if ($retryQa->isPending($execution)) {
+                    $pendingQaRuns[] = $execution->id;
+                } elseif ($canEdit && $retryQa->canRetry($execution)) {
+                    $retryableQaRuns[] = $execution->id;
+                }
+            }
+        }
+
         $canShare = Gate::allows('edit-content')
             && EnableCrewRunShareAction::canManage(auth()->user(), (string) $this->crew->team_id);
 
@@ -490,6 +523,8 @@ class CrewDetailPage extends Component
             'members' => $members,
             'executions' => $executions,
             'rerunnableTasks' => $rerunnableTasks,
+            'retryableQaRuns' => $retryableQaRuns,
+            'pendingQaRuns' => $pendingQaRuns,
             'processTypes' => CrewProcessType::cases(),
             'activeAgentIds' => $activeAgentIds,
             'hasActiveExecution' => count($activeAgentIds) > 0,

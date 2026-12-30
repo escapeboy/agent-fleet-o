@@ -130,6 +130,23 @@ final class CrewRunReportMarkdown
             }
 
             $blocks = [...$blocks, ...$this->text('Error', $task['error_message'])];
+
+            if (is_array($task['workdir_changes'])) {
+                $changes = $task['workdir_changes'];
+                $blocks = [
+                    ...$blocks,
+                    ...$this->items('Files changed', array_map(
+                        static fn (array $file): string => $file['path'].' ('.$file['source'].')',
+                        $changes['changed_files'],
+                    )),
+                    ...$this->items('New commits', $changes['new_commits']),
+                ];
+
+                if ($changes['truncated']) {
+                    $blocks[] = '(list truncated)';
+                }
+            }
+
             $blocks[] = '**Output**';
             $blocks[] = $task['output'] === null ? 'No output recorded.' : $this->fence($task['output']);
         }

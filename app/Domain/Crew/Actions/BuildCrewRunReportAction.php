@@ -141,6 +141,44 @@ class BuildCrewRunReportAction
             'started_at' => $this->time($task->getAttribute('started_at')),
             'completed_at' => $this->time($task->getAttribute('completed_at')),
             'error_message' => $this->text($task->getAttribute('error_message')),
+            'workdir_changes' => $this->workdirChanges($task->getAttribute('workdir_changes')),
+        ];
+    }
+
+    /**
+     * @return array{changed_files: list<array{path: string, source: string}>, new_commits: list<string>, truncated: bool}|null
+     */
+    private function workdirChanges(mixed $value): ?array
+    {
+        if (! is_array($value)) {
+            return null;
+        }
+
+        $files = [];
+        foreach ((array) ($value['changed_files'] ?? []) as $file) {
+            $path = is_array($file) ? ($file['path'] ?? null) : null;
+            $source = is_array($file) ? ($file['source'] ?? null) : null;
+
+            if (is_string($path) && $path !== '' && in_array($source, ['commit', 'worktree'], true)) {
+                $files[] = ['path' => (string) $this->text($path), 'source' => $source];
+            }
+        }
+
+        $commits = [];
+        foreach ((array) ($value['new_commits'] ?? []) as $sha) {
+            if (is_string($sha) && ctype_xdigit($sha)) {
+                $commits[] = $sha;
+            }
+        }
+
+        if ($files === [] && $commits === []) {
+            return null;
+        }
+
+        return [
+            'changed_files' => $files,
+            'new_commits' => $commits,
+            'truncated' => ! empty($value['changed_files_truncated']) || ! empty($value['new_commits_truncated']),
         ];
     }
 

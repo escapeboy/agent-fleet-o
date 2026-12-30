@@ -357,7 +357,7 @@ class RerunCrewTaskAction
     {
         $metadata = $execution->getAttribute('error_metadata');
         $metadata = is_array($metadata) ? $metadata : [];
-        unset($metadata['qa_error']);
+        unset($metadata['qa_error'], $metadata['qa_retry']);
         $metadata['task_rerun'] = [
             'task_id' => $taskId,
             'reset_task_ids' => $resetIds,
