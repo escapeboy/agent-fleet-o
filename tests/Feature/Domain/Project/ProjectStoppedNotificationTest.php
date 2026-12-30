@@ -2,6 +2,8 @@
 
 namespace Tests\Feature\Domain\Project;
 
+use App\Domain\Credential\Services\SecretPatternLibrary;
+use App\Domain\Credential\Services\SecretRedactor;
 use App\Domain\Project\Actions\FinalizeProjectRunAction;
 use App\Domain\Project\Actions\StopProjectAfterFailuresAction;
 use App\Domain\Project\Enums\ProjectRunStatus;
@@ -227,6 +229,33 @@ class ProjectStoppedNotificationTest extends TestCase
         $this->assertSame(ProjectStatus::Active, $this->storedStatus($project));
         Queue::assertPushed(ExecuteProjectRunJob::class, 1);
         $this->assertSame(0, $this->notices()->count());
+    }
+
+    public function test_a_restart_after_the_failures_were_counted_keeps_the_project_running(): void
+    {
+        $project = $this->makeProject();
+        $stale = $this->reload($project);
+        $project->update(['started_at' => now()]);
+
+        app(StopProjectAfterFailuresAction::class)->execute($stale, 3);
+
+        $this->assertSame(ProjectStatus::Active, $this->storedStatus($project));
+        $this->assertSame(0, $this->notices()->count());
+    }
+
+    public function test_a_redaction_error_does_not_cost_the_notice(): void
+    {
+        $this->mock(SecretPatternLibrary::class, function (MockInterface $mock) {
+            $mock->shouldReceive('patterns')->andThrow(new RuntimeException('regex failed'));
+        });
+        $project = $this->makeProject();
+        $this->addFailedRuns($project, 2);
+
+        $this->failNewRun($project, 3, 'raw error text');
+
+        $body = $this->notices()->sole()->body;
+        $this->assertStringEndsWith(' Last error: '.SecretRedactor::FAILED, $body);
+        $this->assertStringNotContainsString('raw error text', $body);
     }
 
     /** @param  array<string, mixed>  $attributes */

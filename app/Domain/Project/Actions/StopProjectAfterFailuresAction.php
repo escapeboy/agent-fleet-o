@@ -30,7 +30,8 @@ class StopProjectAfterFailuresAction
         $previous = DB::transaction(function () use ($project): ?ProjectStatus {
             $stored = Project::withoutGlobalScopes()->lockForUpdate()->find($project->id);
 
-            if (! $stored) {
+            // The failures were counted before the lock: a restart since then has made them void.
+            if (! $stored || $this->restartedSince($project, $stored)) {
                 return null;
             }
 
@@ -62,6 +63,23 @@ class StopProjectAfterFailuresAction
         });
     }
 
+    private function restartedSince(Project $project, Project $stored): bool
+    {
+        return $stored->getAttribute('started_at')?->getTimestamp() !== $project->getAttribute('started_at')?->getTimestamp();
+    }
+
+    /** A redaction error must not cost the owner the notice. */
+    private function redact(string $error): string
+    {
+        try {
+            return $this->redactor->redactString($error)->text;
+        } catch (Throwable $e) {
+            report($e);
+
+            return SecretRedactor::FAILED;
+        }
+    }
+
     private function notifyOwner(Project $project, int $failures): void
     {
         $team = Team::find($project->team_id);
@@ -85,7 +103,7 @@ class StopProjectAfterFailuresAction
             ?->getAttribute('error_message');
 
         if ($error) {
-            $body .= ' Last error: '.mb_substr($this->redactor->redactString($error)->text, 0, self::ERROR_MAX_LENGTH);
+            $body .= ' Last error: '.mb_substr($this->redact($error), 0, self::ERROR_MAX_LENGTH);
         }
 
         $url = "/projects/{$project->id}";
