@@ -18,6 +18,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
+use Illuminate\Support\Testing\Fakes\QueueFake;
 use Spatie\WebhookServer\CallWebhookJob;
 use Tests\TestCase;
 
@@ -32,10 +33,13 @@ class AgentSessionWebhookTest extends TestCase
 
     private Team $team;
 
+    private QueueFake $queue;
+
     protected function setUp(): void
     {
         parent::setUp();
-        Queue::fake();
+        config(['services.ssrf.validate_host' => false]);
+        $this->queue = Queue::fake();
 
         $this->team = $this->makeTeam();
     }
@@ -94,7 +98,7 @@ class AgentSessionWebhookTest extends TestCase
      */
     private function sent(): array
     {
-        return Queue::pushed(CallWebhookJob::class)
+        return $this->queue->pushed(CallWebhookJob::class)
             ->map(fn (CallWebhookJob $job): array => ['url' => $job->webhookUrl, ...$job->payload])
             ->values()
             ->all();

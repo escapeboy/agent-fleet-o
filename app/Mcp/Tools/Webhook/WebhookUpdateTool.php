@@ -4,6 +4,7 @@ namespace App\Mcp\Tools\Webhook;
 
 use App\Domain\Webhook\Enums\WebhookEvent;
 use App\Domain\Webhook\Models\WebhookEndpoint;
+use App\Domain\Webhook\Rules\PublicWebhookUrl;
 use App\Mcp\Attributes\AssistantTool;
 use App\Mcp\Concerns\HasStructuredErrors;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
@@ -42,7 +43,10 @@ class WebhookUpdateTool extends Tool
 
     public function handle(Request $request): Response
     {
-        $validated = $request->validate(['webhook_id' => 'required|string']);
+        $validated = $request->validate([
+            'webhook_id' => 'required|string',
+            'url' => ['bail', 'nullable', 'url', 'max:2048', new PublicWebhookUrl],
+        ]);
 
         $teamId = (app()->bound('mcp.team_id') ? app('mcp.team_id') : null) ?? auth()->user()?->current_team_id;
         if (! $teamId) {

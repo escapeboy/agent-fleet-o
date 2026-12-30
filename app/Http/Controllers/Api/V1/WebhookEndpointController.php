@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Domain\Webhook\Enums\WebhookEvent;
 use App\Domain\Webhook\Models\WebhookEndpoint;
+use App\Domain\Webhook\Rules\PublicWebhookUrl;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\Api\V1\WebhookEndpointResource;
 use Illuminate\Http\JsonResponse;
@@ -37,7 +38,7 @@ class WebhookEndpointController extends Controller
     {
         $validated = $request->validate([
             'name' => 'required|string|max:255',
-            'url' => 'required|url|max:2048',
+            'url' => ['bail', 'required', 'url', 'max:2048', new PublicWebhookUrl],
             'events' => 'required|array|min:1',
             'events.*' => 'in:'.implode(',', array_column(WebhookEvent::cases(), 'value')).',*',
             'secret' => 'nullable|string|max:255',
@@ -65,7 +66,7 @@ class WebhookEndpointController extends Controller
     {
         $validated = $request->validate([
             'name' => 'sometimes|string|max:255',
-            'url' => 'sometimes|url|max:2048',
+            'url' => ['bail', 'sometimes', 'url', 'max:2048', new PublicWebhookUrl],
             'events' => 'sometimes|array|min:1',
             'events.*' => 'in:'.implode(',', array_column(WebhookEvent::cases(), 'value')).',*',
             'is_active' => 'sometimes|boolean',

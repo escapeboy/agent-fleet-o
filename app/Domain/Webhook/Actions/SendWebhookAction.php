@@ -2,6 +2,7 @@
 
 namespace App\Domain\Webhook\Actions;
 
+use App\Domain\Webhook\Jobs\GuardedCallWebhookJob;
 use App\Domain\Webhook\Models\WebhookEndpoint;
 use Illuminate\Support\Facades\Log;
 use Spatie\WebhookServer\WebhookCall;
@@ -44,7 +45,7 @@ class SendWebhookAction
             $retryConfig = $endpoint->retry_config;
             $secret = $endpoint->secret ?? '';
 
-            $call = WebhookCall::create()
+            $call = $this->newWebhookCall()
                 ->url($endpoint->url)
                 ->payload($payload)
                 ->maximumTries($retryConfig['max_retries'] ?? 3);
@@ -92,6 +93,27 @@ class SendWebhookAction
                 'event' => $event,
                 'error' => $e->getMessage(),
             ]);
+        }
+    }
+
+    /**
+     * With the SSRF guard on, use the job that re-checks the URL on every
+     * attempt. The job class is swapped only around create(), because
+     * useJob() afterwards would drop the defaults create() has set.
+     */
+    private function newWebhookCall(): WebhookCall
+    {
+        if (! config('services.ssrf.validate_host', false)) {
+            return WebhookCall::create();
+        }
+
+        $original = config('webhook-server.webhook_job');
+        config(['webhook-server.webhook_job' => GuardedCallWebhookJob::class]);
+
+        try {
+            return WebhookCall::create();
+        } finally {
+            config(['webhook-server.webhook_job' => $original]);
         }
     }
 

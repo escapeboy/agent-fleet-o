@@ -3,6 +3,7 @@
 namespace App\Mcp\Tools\Webhook;
 
 use App\Domain\Webhook\Models\WebhookEndpoint;
+use App\Domain\Webhook\Rules\PublicWebhookUrl;
 use App\Mcp\Attributes\AssistantTool;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Support\Str;
@@ -34,6 +35,8 @@ class WebhookCreateTool extends Tool
 
     public function handle(Request $request): Response
     {
+        $request->validate(['url' => ['bail', 'required', 'url', 'max:2048', new PublicWebhookUrl]]);
+
         $teamId = (app()->bound('mcp.team_id') ? app('mcp.team_id') : null);
 
         $endpoint = WebhookEndpoint::create([

@@ -49,6 +49,7 @@ class CrewExecutionWebhookTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        config(['services.ssrf.validate_host' => false]);
         $this->queue = Queue::fake();
 
         $user = User::factory()->create();
