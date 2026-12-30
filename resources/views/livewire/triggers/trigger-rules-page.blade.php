@@ -95,8 +95,8 @@
                     @endif
                     @if($row['input'] !== null)
                         <details class="mt-2">
-                            <summary class="cursor-pointer text-xs font-medium text-primary-600">Input sent to the project</summary>
-                            <pre class="mt-1 max-h-48 overflow-auto rounded-lg bg-gray-50 p-3 text-xs text-gray-700">{{ \Illuminate\Support\Str::limit(json_encode($row['input'], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), 4000) }}</pre>
+                            <summary class="cursor-pointer py-1 text-xs font-medium text-primary-600">Input sent to the project</summary>
+                            <pre tabindex="0" aria-label="Input sent to the project" role="region" class="mt-1 max-h-48 overflow-auto rounded-lg bg-gray-50 p-3 text-xs text-gray-700">{{ \Illuminate\Support\Str::limit(json_encode($row['input'], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), 4000) }}</pre>
                         </details>
                     @endif
                 </li>
@@ -166,12 +166,18 @@
                             <td class="px-6 py-4 text-right">
                                 <div class="flex justify-end gap-2">
                                     <button wire:click="openPreview('{{ $rule->id }}')"
+                                        wire:loading.attr="disabled"
+                                        wire:loading.class="opacity-50"
+                                        wire:target="openPreview('{{ $rule->id }}')"
                                         class="rounded px-2.5 py-1 text-xs font-medium text-gray-600 hover:bg-gray-100"
                                         title="See which recent signals would match, without running">
                                         Preview
                                     </button>
                                     <button wire:click="testTrigger('{{ $rule->id }}')"
                                         wire:confirm="Start a real project run with the latest signal from this source? Conditions are not checked and the run may spend credits."
+                                        wire:loading.attr="disabled"
+                                        wire:loading.class="opacity-50"
+                                        wire:target="testTrigger('{{ $rule->id }}')"
                                         class="whitespace-nowrap rounded px-2.5 py-1 text-xs font-medium text-primary-600 hover:bg-primary-50"
                                         title="Start a real run with the latest signal">
                                         Run now
