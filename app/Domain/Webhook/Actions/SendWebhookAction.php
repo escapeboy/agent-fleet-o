@@ -51,6 +51,7 @@ class SendWebhookAction
             $call = $this->newWebhookCall()
                 ->url($endpoint->url)
                 ->payload($payload)
+                ->meta(['webhook_endpoint_id' => $endpoint->id])
                 ->maximumTries($retryConfig['max_retries'] ?? 3);
 
             // Spatie's useSecret() throws if the secret is empty; only attach
@@ -81,9 +82,11 @@ class SendWebhookAction
                 $call->withHeaders($headers);
             }
 
-            $call->dispatch();
+            // Before dispatch(): the delivery result is recorded by
+            // RecordWebhookDeliveryResult, which a sync queue runs inline.
+            $endpoint->recordTriggered();
 
-            $endpoint->recordSuccess();
+            $call->dispatch();
 
             Log::info('Webhook dispatched', [
                 'endpoint_id' => $endpoint->id,
@@ -91,7 +94,8 @@ class SendWebhookAction
                 'url' => $endpoint->url,
             ]);
         } catch (\Throwable $e) {
-            $endpoint->recordFailure();
+            $endpoint->recordTriggered();
+            $endpoint->recordFailure('Could not queue the delivery');
 
             Log::error('Webhook dispatch failed', [
                 'endpoint_id' => $endpoint->id,
