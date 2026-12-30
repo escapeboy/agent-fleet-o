@@ -37,6 +37,55 @@ class LocalRunWorkdirChangesTest extends TestCase
         $this->assertNull($holder->pull('other'));
     }
 
+    public function test_merge_combines_stored_sets_and_handles_null(): void
+    {
+        $first = [
+            'changed_files' => [['path' => 'a.txt', 'source' => 'worktree'], ['path' => 'b.txt', 'source' => 'worktree']],
+            'new_commits' => ['sha1'],
+            'changed_files_truncated' => true,
+        ];
+        $second = [
+            'changed_files' => [['path' => 'c.txt', 'source' => 'worktree'], ['path' => 'a.txt', 'source' => 'commit']],
+            'new_commits' => ['sha2'],
+        ];
+
+        $merged = LocalRunWorkdirChanges::merge($first, $second);
+
+        $this->assertNotNull($merged);
+        $this->assertSame([
+            ['path' => 'a.txt', 'source' => 'commit'],
+            ['path' => 'b.txt', 'source' => 'worktree'],
+            ['path' => 'c.txt', 'source' => 'worktree'],
+        ], $merged['changed_files']);
+        $this->assertSame(['sha1', 'sha2'], $merged['new_commits']);
+        $this->assertTrue($merged['changed_files_truncated']);
+        $this->assertArrayNotHasKey('new_commits_truncated', $merged);
+        $this->assertSame($first, LocalRunWorkdirChanges::merge($first, null));
+        $this->assertSame($second, LocalRunWorkdirChanges::merge(null, $second));
+        $this->assertNull(LocalRunWorkdirChanges::merge(null, null));
+        $this->assertNull(LocalRunWorkdirChanges::merge([], []));
+    }
+
+    public function test_merge_keeps_the_caps(): void
+    {
+        $files = [];
+        for ($i = 0; $i < GitWorkdirSnapshot::MAX_FILES; $i++) {
+            $files[] = ['path' => "f{$i}", 'source' => 'worktree'];
+        }
+        $commits = array_map(fn (int $i): string => "c{$i}", range(1, GitWorkdirSnapshot::MAX_COMMITS));
+
+        $merged = LocalRunWorkdirChanges::merge(
+            ['changed_files' => $files, 'new_commits' => $commits],
+            ['changed_files' => [['path' => 'extra', 'source' => 'worktree']], 'new_commits' => ['extra']],
+        );
+
+        $this->assertNotNull($merged);
+        $this->assertCount(GitWorkdirSnapshot::MAX_FILES, $merged['changed_files']);
+        $this->assertCount(GitWorkdirSnapshot::MAX_COMMITS, $merged['new_commits']);
+        $this->assertTrue($merged['changed_files_truncated']);
+        $this->assertTrue($merged['new_commits_truncated']);
+    }
+
     public function test_lists_are_capped_and_flagged(): void
     {
         $holder = new LocalRunWorkdirChanges;

@@ -45,6 +45,7 @@ class CrewTaskExecution extends Model
         'stalled_at',
         'claude_session_id',
         'claude_session_hash',
+        'workdir_changes',
     ];
 
     /**
@@ -67,6 +68,7 @@ class CrewTaskExecution extends Model
             'depends_on' => 'array',
             'skip_condition' => 'array',
             'error_metadata' => 'array',
+            'workdir_changes' => 'array',
             'attempt_number' => 'integer',
             'max_attempts' => 'integer',
             'cost_credits' => 'integer',

@@ -165,6 +165,25 @@ class PublicCrewRunSharingTest extends TestCase
         }
     }
 
+    public function test_changed_files_and_commits_stay_private(): void
+    {
+        $run = $this->makeRun();
+        $sha = str_repeat('abcde12345', 4);
+        $task = $this->makeTask($run, [
+            'title' => 'Shared task',
+            'workdir_changes' => [
+                'changed_files' => [['path' => 'private/path-must-not-leak.php', 'source' => 'commit']],
+                'new_commits' => [$sha],
+            ],
+        ]);
+        $this->assertNotNull($task->fresh()?->getAttribute('workdir_changes'));
+
+        $this->open($run)->assertOk()
+            ->assertSee('Shared task')
+            ->assertDontSee('must-not-leak')
+            ->assertDontSee(substr($sha, 0, 7));
+    }
+
     public function test_ids_inside_structured_outputs_are_masked(): void
     {
         $reviewer = Agent::factory()->for($this->team)->create();

@@ -270,6 +270,9 @@ class ExecuteAgentAction
         ?array $allowedToolIds = null,
         ?int $maxStepsOverride = null,
     ): array {
+        // Drop stale git changes left by an earlier run of this agent.
+        app(LocalRunWorkdirChanges::class)->pull($agent->id);
+
         // Strip internal underscore-prefixed keys from external input (defense-in-depth).
         // Only trust these keys when injected by buildAgentAsTools (nested calls).
         $isNested = ! empty($input['_is_nested_call']);
@@ -684,6 +687,7 @@ class ExecuteAgentAction
                     'degraded' => $isPartial ? 'tool_recovery_exhausted' : null,
                 ]),
                 'workspace_contract' => $this->currentWorkspaceContract?->toArray(),
+                'workdir_changes' => app(LocalRunWorkdirChanges::class)->pull($agent->id),
                 'triggered_by_user_id' => $this->currentTriggeredByUserId,
             ]);
 
@@ -727,6 +731,7 @@ class ExecuteAgentAction
                 'cost_credits' => $costCredits,
                 'quality_details' => ['result_as_answer' => true],
                 'workspace_contract' => $this->currentWorkspaceContract?->toArray(),
+                'workdir_changes' => app(LocalRunWorkdirChanges::class)->pull($agent->id),
                 'triggered_by_user_id' => $this->currentTriggeredByUserId,
             ]);
 
@@ -856,9 +861,6 @@ class ExecuteAgentAction
                 workingDirectory: $agent->config['working_directory'] ?? null,
             );
 
-            // Drop stale git changes left by an earlier run of this agent.
-            app(LocalRunWorkdirChanges::class)->pull($agent->id);
-
             // Use streaming when we have a step ID (enables real-time output in UI)
             if ($stepId) {
                 $broadcaster = app(StepOutputBroadcaster::class);
@@ -927,8 +929,6 @@ class ExecuteAgentAction
                 }
             }
 
-            $workdirChanges = app(LocalRunWorkdirChanges::class)->pull($agent->id);
-
             $agent->recordBudgetSpend($costCredits);
 
             $qualityDetails = ['tier' => $tierConfig['tier']->value];
@@ -952,7 +952,7 @@ class ExecuteAgentAction
                 'cost_credits' => $costCredits,
                 'quality_details' => $qualityDetails,
                 'workspace_contract' => $this->currentWorkspaceContract?->toArray(),
-                'workdir_changes' => $workdirChanges,
+                'workdir_changes' => app(LocalRunWorkdirChanges::class)->pull($agent->id),
                 'triggered_by_user_id' => $this->currentTriggeredByUserId,
             ]);
 
@@ -1341,6 +1341,7 @@ class ExecuteAgentAction
                 'duration_ms' => $durationMs,
                 'cost_credits' => $totalCost,
                 'workspace_contract' => $this->currentWorkspaceContract?->toArray(),
+                'workdir_changes' => app(LocalRunWorkdirChanges::class)->pull($agent->id),
                 'triggered_by_user_id' => $this->currentTriggeredByUserId,
             ]);
 
@@ -1528,6 +1529,7 @@ class ExecuteAgentAction
             'cost_credits' => $costCredits,
             'error_message' => $errorMessage,
             'workspace_contract' => $this->currentWorkspaceContract?->toArray(),
+            'workdir_changes' => app(LocalRunWorkdirChanges::class)->pull($agent->id),
             'triggered_by_user_id' => $this->currentTriggeredByUserId,
         ]);
 
