@@ -59,6 +59,13 @@
                     <td class="py-2.5 pr-4 text-xs text-gray-600">In-app, Email</td>
                 </tr>
                 <tr>
+                    <td class="py-2.5 pl-4 pr-6 font-medium text-gray-900">Project stopped</td>
+                    <td class="py-2.5 pr-6 text-xs text-gray-600">
+                        When a continuous project reaches its limit of consecutive failed runs and its schedule stops
+                    </td>
+                    <td class="py-2.5 pr-4 text-xs text-gray-600">In-app, Email, Push</td>
+                </tr>
+                <tr>
                     <td class="py-2.5 pl-4 pr-6 font-medium text-gray-900">Milestone reached</td>
                     <td class="py-2.5 pr-6 text-xs text-gray-600">
                         When a project milestone is marked as completed
