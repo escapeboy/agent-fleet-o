@@ -1,6 +1,6 @@
 <x-layouts.docs
     title="Triggers"
-    description="FleetQ Trigger Rules automatically react to incoming signals. Learn how to define conditions, set actions, and test rules without waiting for live data."
+    description="FleetQ Trigger Rules automatically react to incoming signals. Learn how to define conditions, set actions, and preview rules against recent signals."
     page="triggers"
 >
     <h1 class="text-3xl font-bold tracking-tight text-gray-900">Triggers — Automatic Reactions to Signals</h1>
@@ -84,11 +84,16 @@
     </x-docs.callout>
 
     {{-- Testing --}}
-    <h2 class="mt-10 text-xl font-bold text-gray-900">Testing rules without live data</h2>
+    <h2 class="mt-10 text-xl font-bold text-gray-900">Checking rules against recent signals</h2>
     <p class="mt-2 text-sm text-gray-600">
-        From the Triggers page (<a href="/triggers" class="text-primary-600 hover:underline">/triggers</a>),
-        click <strong>Test Rule</strong> on any active rule and provide a sample signal payload.
-        FleetQ evaluates the conditions and shows which would fire — without actually executing the action.
+        On the Triggers page (<a href="/triggers" class="text-primary-600 hover:underline">/triggers</a>),
+        click <strong>Preview</strong> on a rule. It lists the 10 most recent signals of the rule's source type,
+        shows whether each would match, not match or be skipped, and shows the input a match would send
+        to the project. Nothing is run. Cooldown and concurrency limits are not checked.
+    </p>
+    <p class="mt-2 text-sm text-gray-600">
+        <strong>Run now</strong> starts a real project run with the latest signal from the rule's source.
+        It ignores the rule's conditions, and the run may spend credits.
     </p>
     <x-docs.callout type="info">
         Rule testing is also available via the MCP tool <code class="text-xs">trigger_rule_test</code> —

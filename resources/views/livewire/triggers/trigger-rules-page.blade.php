@@ -66,6 +66,49 @@
     </div>
     @endif
 
+    {{-- Preview Modal --}}
+    @if($previewRule)
+    <x-modal id="trigger-preview-modal" :title="'Preview: '.$previewRule->name" max-width="lg" on-close="$wire.closePreview()">
+        <p class="text-sm text-gray-600">Recent signals checked against this rule. Nothing is run.</p>
+
+        @if(! $previewRule->status->isActive() || ! $previewRule->project_id)
+            <p class="mt-3 rounded-lg bg-yellow-50 p-3 text-sm text-yellow-800">
+                This rule would not fire now: it is paused or has no linked project.
+            </p>
+        @endif
+
+        <ul class="mt-3 divide-y divide-gray-200">
+            @forelse($previewRows as $row)
+                <li class="py-3" wire:key="preview-{{ $row['signal']->id }}">
+                    <div class="flex items-center justify-between gap-3">
+                        <div class="min-w-0">
+                            <p class="truncate text-sm font-medium text-gray-900">{{ $row['signal']->source_type }}</p>
+                            <p class="text-xs text-gray-500">Received {{ ($row['signal']->received_at ?? $row['signal']->created_at)?->diffForHumans() }}</p>
+                        </div>
+                        <span class="shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium
+                            {{ ['match' => 'bg-green-100 text-green-800', 'no_match' => 'bg-gray-100 text-gray-600', 'skipped' => 'bg-yellow-100 text-yellow-800'][$row['outcome']] }}">
+                            {{ ['match' => 'Match', 'no_match' => 'No match', 'skipped' => 'Skipped'][$row['outcome']] }}
+                        </span>
+                    </div>
+                    @if($row['reason'])
+                        <p class="mt-1 text-xs text-gray-500">{{ $row['reason'] }}</p>
+                    @endif
+                    @if($row['input'] !== null)
+                        <details class="mt-2">
+                            <summary class="cursor-pointer text-xs font-medium text-primary-600">Input sent to the project</summary>
+                            <pre class="mt-1 max-h-48 overflow-auto rounded-lg bg-gray-50 p-3 text-xs text-gray-700">{{ \Illuminate\Support\Str::limit(json_encode($row['input'], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), 4000) }}</pre>
+                        </details>
+                    @endif
+                </li>
+            @empty
+                <li class="py-6 text-center text-sm text-gray-500">No recent signals from this source.</li>
+            @endforelse
+        </ul>
+
+        <p class="mt-3 text-xs text-gray-500">Cooldown and concurrency limits are not checked.</p>
+    </x-modal>
+    @endif
+
     {{-- Empty state --}}
     @if($rules->isEmpty())
         <div class="flex flex-col items-center justify-center rounded-xl border border-dashed border-gray-300 bg-white py-16">
@@ -122,11 +165,16 @@
                             </td>
                             <td class="px-6 py-4 text-right">
                                 <div class="flex justify-end gap-2">
+                                    <button wire:click="openPreview('{{ $rule->id }}')"
+                                        class="rounded px-2.5 py-1 text-xs font-medium text-gray-600 hover:bg-gray-100"
+                                        title="See which recent signals would match, without running">
+                                        Preview
+                                    </button>
                                     <button wire:click="testTrigger('{{ $rule->id }}')"
-                                        wire:confirm="Fire this trigger with the latest matching signal?"
-                                        class="rounded px-2.5 py-1 text-xs font-medium text-primary-600 hover:bg-primary-50"
-                                        title="Test with latest signal">
-                                        Test
+                                        wire:confirm="Start a real project run with the latest signal from this source? Conditions are not checked and the run may spend credits."
+                                        class="whitespace-nowrap rounded px-2.5 py-1 text-xs font-medium text-primary-600 hover:bg-primary-50"
+                                        title="Start a real run with the latest signal">
+                                        Run now
                                     </button>
                                     <button wire:click="startEdit('{{ $rule->id }}')"
                                         class="rounded px-2.5 py-1 text-xs font-medium text-gray-600 hover:bg-gray-100">

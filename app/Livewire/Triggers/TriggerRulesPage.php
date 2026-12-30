@@ -6,9 +6,11 @@ use App\Domain\Project\Models\Project;
 use App\Domain\Signal\Models\Signal;
 use App\Domain\Trigger\Actions\DeleteTriggerRuleAction;
 use App\Domain\Trigger\Actions\ExecuteTriggerRuleAction;
+use App\Domain\Trigger\Actions\PreviewTriggerRuleAction;
 use App\Domain\Trigger\Actions\UpdateTriggerRuleAction;
 use App\Domain\Trigger\Models\TriggerRule;
 use Illuminate\Support\Facades\Gate;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 use Livewire\WithPagination;
 
@@ -37,9 +39,24 @@ class TriggerRulesPage extends Component
         'jira', 'linear', 'sentry', 'datadog', 'pagerduty', 'telegram', 'webhook',
     ];
 
+    #[Locked]
+    public ?string $previewRuleId = null;
+
     public function updatedSearch(): void
     {
         $this->resetPage();
+    }
+
+    public function openPreview(string $ruleId): void
+    {
+        $this->previewRuleId = TriggerRule::where('team_id', auth()->user()->current_team_id)
+            ->findOrFail($ruleId)
+            ->id;
+    }
+
+    public function closePreview(): void
+    {
+        $this->previewRuleId = null;
     }
 
     public function startEdit(string $ruleId): void
@@ -148,7 +165,13 @@ class TriggerRulesPage extends Component
             $query->where('name', 'ilike', "%{$this->search}%");
         }
 
+        $previewRule = $this->previewRuleId
+            ? TriggerRule::where('team_id', auth()->user()->current_team_id)->where('id', $this->previewRuleId)->first()
+            : null;
+
         return view('livewire.triggers.trigger-rules-page', [
+            'previewRule' => $previewRule,
+            'previewRows' => $previewRule ? app(PreviewTriggerRuleAction::class)->execute($previewRule) : [],
             'rules' => $query->paginate(20),
             'projects' => Project::orderBy('title')->get(['id', 'title']),
         ])->layout('layouts.app', ['header' => 'Trigger Rules']);
