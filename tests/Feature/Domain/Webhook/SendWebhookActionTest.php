@@ -15,6 +15,12 @@ class SendWebhookActionTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['services.ssrf.validate_host' => false]);
+    }
+
     private function makeEndpoint(array $overrides = []): WebhookEndpoint
     {
         $user = User::factory()->create();
@@ -22,7 +28,8 @@ class SendWebhookActionTest extends TestCase
         $user->update(['current_team_id' => $team->id]);
         $this->actingAs($user);
 
-        return WebhookEndpoint::create(array_merge([
+        /** @var array<model-property<WebhookEndpoint>, mixed> $attributes */
+        $attributes = array_merge([
             'team_id' => $team->id,
             'name' => 'Partner',
             'url' => 'https://partner.test/webhook',
@@ -30,7 +37,9 @@ class SendWebhookActionTest extends TestCase
             'events' => ['*'],
             'is_active' => true,
             'retry_config' => ['max_retries' => 3],
-        ], $overrides));
+        ], $overrides);
+
+        return WebhookEndpoint::create($attributes);
     }
 
     public function test_attaches_default_fleetq_signature_header(): void

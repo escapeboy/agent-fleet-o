@@ -5,6 +5,7 @@ namespace App\Livewire\Settings;
 use App\Domain\Shared\Models\Team;
 use App\Domain\Webhook\Enums\WebhookEvent;
 use App\Domain\Webhook\Models\WebhookEndpoint;
+use App\Domain\Webhook\Rules\PublicWebhookUrl;
 use App\Models\User;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
@@ -32,7 +33,7 @@ class WebhookSettingsPanel extends Component
     {
         return [
             'name' => 'required|min:2|max:255',
-            'url' => 'required|url|max:2048',
+            'url' => ['bail', 'required', 'url', 'max:2048', new PublicWebhookUrl],
             'selectedEvents' => 'required|array|min:1',
         ];
     }

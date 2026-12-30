@@ -32,6 +32,7 @@ class AuditEntryWebhookTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        config(['services.ssrf.validate_host' => false]);
         // Only the Spatie deliveries are faked; the queued listener runs on the sync queue.
         $this->queue = Queue::fake([CallWebhookJob::class]);
 
