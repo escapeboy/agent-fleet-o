@@ -24,6 +24,7 @@ use App\Domain\Crew\Models\CrewExecution;
 use App\Domain\Crew\Models\CrewTaskExecution;
 use App\Domain\Shared\Services\NotificationService;
 use App\Domain\Skill\Jobs\ExtractSkillFromTrajectoryJob;
+use App\Domain\Webhook\Listeners\SendWebhookOnCrewExecutionEnded;
 use App\Domain\Workflow\Services\ConditionEvaluator;
 use App\Mcp\DeadlineContext;
 use Illuminate\Support\Collection;
@@ -1271,5 +1272,8 @@ class CrewOrchestrator
             ->log('crew.execution_failed');
 
         app(NotifyCrewExecutionFailedAction::class)->execute($execution);
+
+        // The bulk update above fires no model event.
+        app(SendWebhookOnCrewExecutionEnded::class)->send($execution);
     }
 }

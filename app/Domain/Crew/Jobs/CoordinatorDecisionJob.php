@@ -12,6 +12,7 @@ use App\Domain\Crew\Models\CrewTaskExecution;
 use App\Domain\Crew\Services\CrewOrchestrator;
 use App\Domain\Experiment\Actions\SpawnSubExperimentAction;
 use App\Domain\Experiment\Models\Experiment;
+use App\Domain\Webhook\Listeners\SendWebhookOnCrewExecutionEnded;
 use App\Infrastructure\AI\Contracts\AiGatewayInterface;
 use App\Infrastructure\AI\DTOs\AiRequestDTO;
 use App\Infrastructure\AI\Services\ProviderResolver;
@@ -211,6 +212,9 @@ class CoordinatorDecisionJob implements ShouldQueue
                 $execution->refresh();
 
                 app(NotifyCrewExecutionFailedAction::class)->execute($execution);
+
+                // The bulk update above fires no model event.
+                app(SendWebhookOnCrewExecutionEnded::class)->send($execution);
             }
         }
     }

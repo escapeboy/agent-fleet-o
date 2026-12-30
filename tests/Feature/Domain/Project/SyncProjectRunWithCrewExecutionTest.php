@@ -73,7 +73,10 @@ class SyncProjectRunWithCrewExecutionTest extends TestCase
 
         $sender = Mockery::mock(SendWebhookAction::class);
         $sender->shouldReceive('execute')->andReturnUsing(function (string $event, array $data): int {
-            $this->webhooks[] = ['event' => $event, 'data' => $data];
+            // The run's own crew.execution.* events are covered by CrewExecutionWebhookTest.
+            if (! str_starts_with($event, 'crew.execution.')) {
+                $this->webhooks[] = ['event' => $event, 'data' => $data];
+            }
 
             return 1;
         });
