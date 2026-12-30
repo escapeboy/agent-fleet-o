@@ -43,6 +43,7 @@ class AgentExecutionWorkdirChangesTest extends TestCase
         $this->user->update(['current_team_id' => $this->team->id]);
         $this->team->users()->attach($this->user, ['role' => 'owner']);
         $this->actingAs($this->user);
+        config(['agent.bash_sandbox_mode' => 'php']);
     }
 
     private function mockGateway(bool $record): void
