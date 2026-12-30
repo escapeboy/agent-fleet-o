@@ -3,6 +3,7 @@
 namespace App\Livewire\Settings;
 
 use App\Domain\Shared\Models\Team;
+use App\Domain\Webhook\Actions\SendTestWebhookAction;
 use App\Domain\Webhook\Enums\WebhookEvent;
 use App\Domain\Webhook\Models\WebhookEndpoint;
 use App\Domain\Webhook\Rules\PublicWebhookUrl;
@@ -28,6 +29,9 @@ class WebhookSettingsPanel extends Component
     public array $customHeaders = [];
 
     public int $maxRetries = 3;
+
+    /** @var array<string, mixed> Last test send: endpoint_id and the result. */
+    public array $testResult = [];
 
     protected function rules(): array
     {
@@ -112,6 +116,18 @@ class WebhookSettingsPanel extends Component
         Gate::authorize('manage-team');
 
         WebhookEndpoint::find($id)?->delete();
+    }
+
+    public function sendTest(string $id, SendTestWebhookAction $action): void
+    {
+        Gate::authorize('manage-team');
+
+        $endpoint = WebhookEndpoint::find($id);
+        if (! $endpoint) {
+            return;
+        }
+
+        $this->testResult = ['endpoint_id' => $endpoint->id] + $action->execute($endpoint)->toArray();
     }
 
     private function resetForm(): void

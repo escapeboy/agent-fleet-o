@@ -296,6 +296,10 @@ notification_manage action=update_preferences preferences='{"budget.exceeded":["
                     <td class="py-2.5 pl-4 pr-6 font-mono text-xs font-medium text-gray-900">webhook_delete</td>
                     <td class="py-2.5 pr-4 text-xs text-gray-600">Delete a webhook endpoint and stop all event delivery to that URL.</td>
                 </tr>
+                <tr>
+                    <td class="py-2.5 pl-4 pr-6 font-mono text-xs font-medium text-gray-900">webhook_test</td>
+                    <td class="py-2.5 pr-4 text-xs text-gray-600">Send a signed <code>webhook.test</code> event to one endpoint and return the HTTP status. Your receiver should accept this event.</td>
+                </tr>
             </tbody>
         </table>
     </div>
@@ -371,6 +375,10 @@ notification_manage action=update_preferences preferences='{"budget.exceeded":["
                 <tr>
                     <td class="py-2.5 pl-4 pr-6 font-mono text-xs text-gray-900">DELETE /api/v1/webhooks/{id}</td>
                     <td class="py-2.5 pr-4 text-xs text-gray-600">Delete a webhook endpoint.</td>
+                </tr>
+                <tr>
+                    <td class="py-2.5 pl-4 pr-6 font-mono text-xs text-gray-900">POST /api/v1/webhooks/{id}/test</td>
+                    <td class="py-2.5 pr-4 text-xs text-gray-600">Send a signed <code>webhook.test</code> event, which your receiver should accept. Limited to 10 per minute per team.</td>
                 </tr>
             </tbody>
         </table>

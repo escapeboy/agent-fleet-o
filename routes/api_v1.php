@@ -282,6 +282,7 @@ Route::middleware([ThrottleFailedTokenAuth::class, 'auth:sanctum', 'throttle:api
 
     // Webhooks
     Route::apiResource('webhooks', WebhookEndpointController::class)->parameters(['webhooks' => 'webhookEndpoint']);
+    Route::post('/webhooks/{webhookEndpoint}/test', [WebhookEndpointController::class, 'test']);
 
     // Outbound Connectors
     Route::apiResource('outbound-connectors', OutboundConnectorConfigController::class)

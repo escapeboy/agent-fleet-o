@@ -101,6 +101,10 @@ if (!hash_equals($expected, $signature)) {
                     <td class="py-2.5 pl-4 pr-6 font-mono text-xs font-medium text-gray-900">webhook_delete</td>
                     <td class="py-2.5 pr-4 text-xs text-gray-600">Delete a webhook endpoint and stop all future deliveries.</td>
                 </tr>
+                <tr>
+                    <td class="py-2.5 pl-4 pr-6 font-mono text-xs font-medium text-gray-900">webhook_test</td>
+                    <td class="py-2.5 pr-4 text-xs text-gray-600">Send a signed <code>webhook.test</code> event to one endpoint and return the HTTP status.</td>
+                </tr>
             </tbody>
         </table>
     </div>
@@ -108,9 +112,11 @@ if (!hash_equals($expected, $signature)) {
     {{-- REST API --}}
     <h2 class="mt-10 text-xl font-bold text-gray-900">REST API</h2>
     <p class="mt-2 text-sm text-gray-600">
-        Manage webhooks via the REST API at <code class="font-mono text-xs">/api/v1/webhook-endpoints</code>:
+        Manage webhooks via the REST API at <code class="font-mono text-xs">/api/v1/webhooks</code>:
         <code class="font-mono text-xs">GET</code>, <code class="font-mono text-xs">POST</code>,
         <code class="font-mono text-xs">PUT {id}</code>, <code class="font-mono text-xs">DELETE {id}</code>.
+        <code class="font-mono text-xs">POST /api/v1/webhooks/{id}/test</code> sends a signed
+        <code class="font-mono text-xs">webhook.test</code> event, which your receiver should accept.
         Full schema in the <a href="{{ route('docs.show', 'api-reference') }}" class="text-primary-600 hover:underline">API Reference</a>.
     </p>
 
