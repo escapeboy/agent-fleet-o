@@ -15,6 +15,8 @@ use Illuminate\Support\Facades\Log;
  */
 class FinalizeProjectRunAction
 {
+    public function __construct(private readonly StopProjectAfterFailuresAction $stopAfterFailures) {}
+
     public function complete(ProjectRun $run, int $spend, ?string $summary): void
     {
         $this->recordCompletion($run, $run->project, $spend, $summary);
@@ -95,8 +97,9 @@ class FinalizeProjectRunAction
         // Check consecutive failures for continuous projects
         if ($project->isContinuous()) {
             $maxFailures = $project->schedule->max_consecutive_failures ?? 3;
-            if ($project->consecutiveFailures() >= $maxFailures) {
-                $project->update(['status' => ProjectStatus::Failed]);
+            $failures = $project->consecutiveFailures();
+            if ($failures >= $maxFailures) {
+                $this->stopAfterFailures->execute($project, $failures);
                 Log::warning("Project {$project->id} failed after {$maxFailures} consecutive failures");
             }
         }

@@ -4,6 +4,7 @@ namespace App\Domain\Project\Services;
 
 use App\Domain\Project\Actions\PauseProjectAction;
 use App\Domain\Project\Actions\ResumeProjectAction;
+use App\Domain\Project\Actions\StopProjectAfterFailuresAction;
 use App\Domain\Project\Enums\OverlapPolicy;
 use App\Domain\Project\Enums\ProjectStatus;
 use App\Domain\Project\Enums\ProjectType;
@@ -16,6 +17,7 @@ class ProjectScheduler
     public function __construct(
         private PauseProjectAction $pauseAction,
         private ResumeProjectAction $resumeAction,
+        private StopProjectAfterFailuresAction $stopAfterFailures,
     ) {}
 
     public function evaluateDueProjects(): int
@@ -95,7 +97,7 @@ class ProjectScheduler
         $failures = $project->consecutiveFailures();
         if ($failures >= $schedule->max_consecutive_failures) {
             Log::warning("Project {$project->id} exceeded max consecutive failures ({$failures}/{$schedule->max_consecutive_failures})");
-            $project->update(['status' => ProjectStatus::Failed]);
+            $this->stopAfterFailures->execute($project, $failures);
 
             return false;
         }

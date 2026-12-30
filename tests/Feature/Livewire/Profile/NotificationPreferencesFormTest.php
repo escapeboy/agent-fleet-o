@@ -40,4 +40,17 @@ class NotificationPreferencesFormTest extends TestCase
         $this->assertFalse($this->user->refresh()->prefersChannel('crew.execution.failed', 'mail'));
         $this->assertTrue($this->user->prefersChannel('crew.execution.failed', 'in_app'));
     }
+
+    public function test_stopped_project_notice_is_labelled_and_mail_can_be_switched_off(): void
+    {
+        $component = Livewire::actingAs($this->user)->test(NotificationPreferencesForm::class)
+            ->assertSee('Project stopped after repeated failures')
+            ->assertSeeHtml('wire:model="preferences.project.schedule.stopped.mail"')
+            ->assertSet('preferences.project.schedule.stopped.mail', true);
+
+        $component->set('preferences.project.schedule.stopped.mail', false)->call('save')->assertHasNoErrors();
+
+        $this->assertFalse($this->user->refresh()->prefersChannel('project.schedule.stopped', 'mail'));
+        $this->assertTrue($this->user->prefersChannel('project.schedule.stopped', 'in_app'));
+    }
 }

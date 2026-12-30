@@ -96,6 +96,7 @@ class NotificationPreferencesPage extends Component
                 'experiment.completed' => 'Experiment completed',
                 'experiment.budget.warning' => 'Experiment budget warning',
                 'project.run.failed' => 'Project run failed',
+                'project.schedule.stopped' => 'Project stopped after repeated failures',
                 'project.run.completed' => 'Project run completed',
                 'project.budget.warning' => 'Project budget warning',
                 'project.milestone.reached' => 'Project milestone reached',
