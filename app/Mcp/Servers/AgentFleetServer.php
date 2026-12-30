@@ -648,6 +648,7 @@ use App\Mcp\Tools\Webhook\WebhookCreateTool;
 use App\Mcp\Tools\Webhook\WebhookDeleteTool;
 use App\Mcp\Tools\Webhook\WebhookGetTool;
 use App\Mcp\Tools\Webhook\WebhookListTool;
+use App\Mcp\Tools\Webhook\WebhookTestTool;
 use App\Mcp\Tools\Webhook\WebhookUpdateTool;
 use App\Mcp\Tools\Website\WebsiteAnalyticsTool;
 use App\Mcp\Tools\Website\WebsiteAssignCrewTool;
@@ -1370,12 +1371,13 @@ class AgentFleetServer extends Server
         BroadcastApproveTool::class,
         BroadcastCancelTool::class,
 
-        // Webhook (4)
+        // Webhook (6)
         WebhookListTool::class,
         WebhookGetTool::class,
         WebhookCreateTool::class,
         WebhookUpdateTool::class,
         WebhookDeleteTool::class,
+        WebhookTestTool::class,
 
         // Shared (19)
         ContactHealthScoreTool::class,

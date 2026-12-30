@@ -254,7 +254,7 @@ php artisan mcp:start agent-fleet</x-docs.code>
             ['knowledge_manage',   'Knowledge: list, get, create, update, delete, upload, sync_now, search'],
             ['artifact_manage',    'Artifacts: list, get, content, download_info'],
             ['outbound_manage',    'Outbound: connector_config list/save/test/delete, ntfy_send'],
-            ['webhook_manage',     'Webhooks: list, get, create, update, delete'],
+            ['webhook_manage',     'Webhooks: list, get, create, update, delete, test'],
             ['team_manage',        'Team: get, update, members, BYOK credentials, API tokens, custom endpoints, local_llm, notifications, push_subscriptions, plugins, mcp_tool_preferences'],
             ['integration_manage', 'Integrations: list, get, connect, disconnect, ping, capabilities, activepieces_sync'],
             ['integration_execute','Integration tool execution (separate from integration_manage for clarity)'],

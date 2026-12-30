@@ -180,7 +180,7 @@ command = ["php", "/path/to/fleetq/artisan", "mcp:start", "agent-fleet"]
 | **Marketplace** | `marketplace_browse`, `marketplace_publish`, `marketplace_install`, `marketplace_review`, `marketplace_categories`, `marketplace_analytics` |
 | **Memory** | `memory_search`, `memory_list_recent`, `memory_stats`, `memory_delete`, `memory_upload_knowledge` |
 | **Artifact** | `artifact_list`, `artifact_get`, `artifact_content`, `artifact_download_info` |
-| **Webhook** | `webhook_list`, `webhook_create`, `webhook_update`, `webhook_delete` |
+| **Webhook** | `webhook_list`, `webhook_create`, `webhook_update`, `webhook_delete`, `webhook_test` (sends a `webhook.test` event, which receivers should accept; REST: `POST /api/v1/webhooks/{id}/test`) |
 | **Trigger** | `trigger_rule_list`, `trigger_rule_create`, `trigger_rule_update`, `trigger_rule_delete`, `trigger_rule_test` |
 | **Integration** | `integration_list`, `integration_connect`, `integration_disconnect`, `integration_ping`, `integration_execute`, `integration_capabilities` |
 | **Assistant** | `assistant_conversation_list`, `assistant_conversation_get`, `assistant_send_message`, `assistant_conversation_clear` |

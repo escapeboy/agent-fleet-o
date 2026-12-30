@@ -12,7 +12,8 @@
     @else
         <div class="space-y-3">
             @foreach($endpoints as $endpoint)
-                <div class="flex items-center justify-between rounded-lg border border-(--color-theme-border) p-3">
+                <div wire:key="webhook-{{ $endpoint->id }}" class="rounded-lg border border-(--color-theme-border) p-3">
+                <div class="flex items-center justify-between">
                     <div class="min-w-0 flex-1">
                         <div class="flex items-center gap-2">
                             <span class="font-medium text-(--color-on-surface)">{{ $endpoint->name }}</span>
@@ -28,12 +29,25 @@
                         </div>
                     </div>
                     <div class="ml-4 flex items-center gap-2">
+                        <button wire:click="sendTest('{{ $endpoint->id }}')" wire:loading.attr="disabled" wire:target="sendTest('{{ $endpoint->id }}')" class="text-sm text-blue-600 hover:text-blue-700 disabled:opacity-50">
+                            <span wire:loading.remove wire:target="sendTest('{{ $endpoint->id }}')">Send test event</span>
+                            <span wire:loading wire:target="sendTest('{{ $endpoint->id }}')">Sending...</span>
+                        </button>
                         <button wire:click="toggleActive('{{ $endpoint->id }}')" class="text-sm text-(--color-on-surface-muted) hover:text-(--color-on-surface)">
                             {{ $endpoint->is_active ? 'Disable' : 'Enable' }}
                         </button>
                         <button wire:click="openForm('{{ $endpoint->id }}')" class="text-sm text-blue-600 hover:text-blue-700">Edit</button>
                         <button wire:click="delete('{{ $endpoint->id }}')" wire:confirm="Delete this webhook endpoint?" class="text-sm text-red-600 hover:text-red-700">Delete</button>
                     </div>
+                </div>
+                @if(($testResult['endpoint_id'] ?? null) === $endpoint->id)
+                    <p role="status" class="mt-2 text-sm {{ $testResult['ok'] ? 'text-green-600' : 'text-red-600' }}">
+                        {{ $testResult['message'] }}
+                        @if($testResult['http_status'] !== null)
+                            HTTP {{ $testResult['http_status'] }} ({{ $testResult['duration_ms'] }} ms)
+                        @endif
+                    </p>
+                @endif
                 </div>
             @endforeach
         </div>

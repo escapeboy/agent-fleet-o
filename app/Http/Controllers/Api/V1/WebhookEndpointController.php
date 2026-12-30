@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Domain\Webhook\Actions\SendTestWebhookAction;
 use App\Domain\Webhook\Enums\WebhookEvent;
 use App\Domain\Webhook\Models\WebhookEndpoint;
 use App\Domain\Webhook\Rules\PublicWebhookUrl;
@@ -10,6 +11,7 @@ use App\Http\Resources\Api\V1\WebhookEndpointResource;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use Spatie\QueryBuilder\QueryBuilder;
 
@@ -77,6 +79,25 @@ class WebhookEndpointController extends Controller
         $webhookEndpoint->update($validated);
 
         return new WebhookEndpointResource($webhookEndpoint->fresh());
+    }
+
+    /**
+     * Send a signed `webhook.test` event to the endpoint.
+     *
+     * Returns 200 when the receiver answered 2xx, 422 when the test failed and
+     * 429 when the team's test limit is reached.
+     */
+    public function test(WebhookEndpoint $webhookEndpoint, SendTestWebhookAction $action): JsonResponse
+    {
+        Gate::authorize('manage-team');
+
+        $result = $action->execute($webhookEndpoint);
+
+        if ($result->retryAfterSeconds !== null) {
+            return response()->json($result->toArray(), 429, ['Retry-After' => $result->retryAfterSeconds]);
+        }
+
+        return response()->json($result->toArray(), $result->ok ? 200 : 422);
     }
 
     /**
