@@ -213,6 +213,8 @@
                         @endif
                     </div>
 
+                    <x-workdir-changes :changes="$task->workdir_changes" class="ml-8 mt-1" />
+
                     {{-- Expandable detail --}}
                     <div x-show="showDetail" x-cloak class="mt-2 ml-8 rounded-lg bg-gray-50 p-3 text-xs">
                         @if($task->description)

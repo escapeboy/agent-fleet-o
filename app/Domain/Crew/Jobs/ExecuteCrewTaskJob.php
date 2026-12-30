@@ -13,6 +13,7 @@ use App\Domain\Crew\Services\CrewOrchestrator;
 use App\Infrastructure\AI\Services\AgentToolAllowlistContext;
 use App\Infrastructure\AI\Services\ClaudeSessionContext;
 use App\Infrastructure\AI\Services\ClaudeUsageLimitWait;
+use App\Infrastructure\AI\Services\LocalRunWorkdirChanges;
 use App\Jobs\Middleware\CheckBudgetAvailable;
 use App\Jobs\Middleware\CheckKillSwitch;
 use App\Jobs\Middleware\TenantRateLimit;
@@ -229,6 +230,8 @@ class ExecuteCrewTaskJob implements ShouldQueue
 
             $durationMs = (int) ((hrtime(true) - $startTime) / 1_000_000);
 
+            $this->storeWorkdirChanges($taskExecution, $result['execution']->workdir_changes ?? null);
+
             if ($result['output'] === null) {
                 // Claude Code hit its usage limit: wait for the reset instead of failing.
                 if ($rateLimit['limited'] && $this->limitWaits < self::MAX_LIMIT_WAITS) {
@@ -271,8 +274,25 @@ class ExecuteCrewTaskJob implements ShouldQueue
             );
         } catch (\Throwable $e) {
             $durationMs = (int) ((hrtime(true) - $startTime) / 1_000_000);
+            $this->storeWorkdirChanges($taskExecution, app(LocalRunWorkdirChanges::class)->pull($agent->id));
             $this->failTask($taskExecution, $execution, $e->getMessage(), $durationMs, 0, $session);
         }
+    }
+
+    /**
+     * Add the git changes of this attempt to those of earlier attempts.
+     *
+     * @param  array<string, mixed>|null  $changes
+     */
+    private function storeWorkdirChanges(CrewTaskExecution $task, ?array $changes): void
+    {
+        if ($changes === null || $changes === []) {
+            return;
+        }
+
+        $task->update([
+            'workdir_changes' => LocalRunWorkdirChanges::merge($task->getAttribute('workdir_changes'), $changes),
+        ]);
     }
 
     /**

@@ -28,18 +28,41 @@ class LocalRunWorkdirChanges
             return;
         }
 
-        $existing = $this->changes[$agentId] ?? [];
+        $merged = self::merge($this->changes[$agentId] ?? null, $diff);
+        if ($merged !== null) {
+            $this->changes[$agentId] = $merged;
+        }
+    }
+
+    /**
+     * Combine two change sets. A path in both keeps its first position and
+     * counts as committed when either set committed it.
+     *
+     * @param  array<string, mixed>|null  $existing
+     * @param  array<string, mixed>|null  $new
+     * @return array<string, mixed>|null
+     */
+    public static function merge(?array $existing, ?array $new): ?array
+    {
+        $existing ??= [];
+        $new ??= [];
+        if ($existing === [] && $new === []) {
+            return null;
+        }
 
         $files = [];
-        foreach ([$existing['changed_files'] ?? [], $diff['changed_files'] ?? []] as $list) {
+        foreach ([$existing['changed_files'] ?? [], $new['changed_files'] ?? []] as $list) {
             foreach ($list as $entry) {
-                $files[$entry['path']] ??= $entry;
+                $path = $entry['path'];
+                if (! isset($files[$path]) || ($entry['source'] ?? null) === 'commit') {
+                    $files[$path] = $entry;
+                }
             }
         }
-        $commits = array_values(array_unique(array_merge($existing['new_commits'] ?? [], $diff['new_commits'] ?? [])));
+        $commits = array_values(array_unique(array_merge($existing['new_commits'] ?? [], $new['new_commits'] ?? [])));
 
-        $filesTruncated = ! empty($existing['changed_files_truncated']) || ! empty($diff['changed_files_truncated']);
-        $commitsTruncated = ! empty($existing['new_commits_truncated']) || ! empty($diff['new_commits_truncated']);
+        $filesTruncated = ! empty($existing['changed_files_truncated']) || ! empty($new['changed_files_truncated']);
+        $commitsTruncated = ! empty($existing['new_commits_truncated']) || ! empty($new['new_commits_truncated']);
 
         $files = array_values($files);
         if (count($files) > GitWorkdirSnapshot::MAX_FILES) {
@@ -59,7 +82,7 @@ class LocalRunWorkdirChanges
             $merged['new_commits_truncated'] = true;
         }
 
-        $this->changes[$agentId] = $merged;
+        return $merged;
     }
 
     /**

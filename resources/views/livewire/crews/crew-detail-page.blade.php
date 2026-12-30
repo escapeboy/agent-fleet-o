@@ -335,6 +335,7 @@
                                             </button>
                                         @endif
                                     </div>
+                                    <x-workdir-changes :changes="$task->workdir_changes" class="ml-8 mb-2" />
                                     @if($task->output)
                                         <div x-show="showTaskOutput" x-cloak class="ml-8 mb-2 rounded bg-gray-50 p-2 prose-output max-h-60 overflow-y-auto">
                                             {!! \App\Domain\Experiment\Services\ArtifactContentResolver::renderAsHtml($task->output, 2000) !!}

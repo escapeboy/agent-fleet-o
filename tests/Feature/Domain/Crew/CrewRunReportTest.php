@@ -113,6 +113,52 @@ class CrewRunReportTest extends TestCase
         ], $report['cost']);
     }
 
+    public function test_failed_run_reports_the_files_each_task_changed(): void
+    {
+        $run = $this->makeRun(['status' => CrewExecutionStatus::Failed]);
+        $secret = 'ghp_'.str_repeat('a1', 20);
+        $sha = str_repeat('abc1234', 5).'abcde';
+        $this->makeTask($run, [
+            'title' => 'Changed things',
+            'status' => CrewTaskStatus::Failed,
+            'sort_order' => 1,
+            'workdir_changes' => [
+                'changed_files' => [
+                    ['path' => 'src/app.php', 'source' => 'commit'],
+                    ['path' => "keys/{$secret}.txt", 'source' => 'worktree'],
+                    ['path' => 'odd.txt', 'source' => 'something-else'],
+                    ['source' => 'worktree'],
+                    'not-an-entry',
+                ],
+                'new_commits' => [$sha, 'not-a-sha', 42],
+                'changed_files_truncated' => true,
+            ],
+        ]);
+        $this->makeTask($run, ['title' => 'Untouched', 'sort_order' => 2]);
+
+        $report = $this->downloadJson($run);
+        $changes = $report['tasks'][0]['workdir_changes'];
+
+        $this->assertSame(['path' => 'src/app.php', 'source' => 'commit'], $changes['changed_files'][0]);
+        $this->assertCount(2, $changes['changed_files']);
+        $this->assertStringContainsString('[REDACTED]', $changes['changed_files'][1]['path']);
+        $this->assertSame([$sha], $changes['new_commits']);
+        $this->assertTrue($changes['truncated']);
+        $this->assertNull($report['tasks'][1]['workdir_changes']);
+
+        $markdown = (string) $this->download($run, 'md')->assertOk()->getContent();
+        $this->assertStringContainsString('**Files changed**', $markdown);
+        $this->assertStringContainsString('- src/app.php (commit)', $markdown);
+        $this->assertStringContainsString('**New commits**', $markdown);
+        $this->assertStringContainsString('- '.$sha, $markdown);
+        $this->assertStringContainsString('(list truncated)', $markdown);
+        $this->assertSame(1, substr_count($markdown, '**Files changed**'));
+
+        foreach (['md', 'json'] as $format) {
+            $this->assertStringNotContainsString($secret, (string) $this->download($run, $format)->getContent());
+        }
+    }
+
     public function test_long_output_is_cut_after_redaction(): void
     {
         $run = $this->makeRun();
