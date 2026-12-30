@@ -231,7 +231,7 @@
                     class="rounded-lg bg-red-50 p-3 text-sm text-red-700">{{ $message }}</div>
             @enderror
             @forelse($executions as $execution)
-                <div class="rounded-xl border border-gray-200 bg-white p-6" x-data="{ expanded: false }">
+                <div wire:key="run-{{ $execution->id }}" class="rounded-xl border border-gray-200 bg-white p-6" x-data="{ expanded: false }">
                     <div class="flex items-center justify-between gap-3">
                         <div class="min-w-0 flex-1">
                             <div class="flex flex-wrap items-center gap-3">

@@ -50,6 +50,8 @@ class CrewDetailRetryQaTest extends TestCase
             ->call('retryFinalQa', $this->execution->id)
             ->assertHasNoErrors()
             ->assertSee('Checking quality')
+            // The row polls now; without a key a new run would take over its expanded state.
+            ->assertSeeHtml('wire:key="run-'.$this->execution->id.'"')
             ->assertDontSee('Retry quality check')
             ->assertDontSee('QA unavailable');
 

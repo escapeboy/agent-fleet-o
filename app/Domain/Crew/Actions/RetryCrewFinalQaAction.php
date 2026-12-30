@@ -23,7 +23,10 @@ use Illuminate\Support\Str;
  */
 class RetryCrewFinalQaAction
 {
-    /** After this time a claim is considered lost and a new retry is accepted. */
+    /**
+     * After this time a claim is considered lost and a new retry is accepted. Counted from
+     * the request, and again from the start of the check. Must exceed RetryCrewFinalQaJob::$timeout.
+     */
     private const CLAIM_MINUTES = 15;
 
     public function __construct(
@@ -52,11 +55,18 @@ class RetryCrewFinalQaAction
             }
 
             $metadata = $this->metadata($current);
-            $metadata['qa_retry'] = ['token' => $token, 'requested_at' => now()->toIso8601String()];
+            $metadata['qa_retry'] = $this->newClaim($token);
             $current->update(['error_metadata' => $metadata]);
         });
 
-        RetryCrewFinalQaJob::dispatch($execution->id, $token, $execution->team_id);
+        try {
+            RetryCrewFinalQaJob::dispatch($execution->id, $token, $execution->team_id);
+        } catch (\Throwable $e) {
+            // No job will ever run for this claim, so do not block the run until it expires.
+            $this->release($execution->id, $token);
+
+            throw $e;
+        }
 
         activity()
             ->performedOn($execution)
@@ -95,6 +105,15 @@ class RetryCrewFinalQaAction
             return;
         }
 
+        // Time spent in the queue must not let the claim expire while the check runs.
+        $renewed = $this->updateClaimed($executionId, $token, fn (array $metadata): array => [
+            'error_metadata' => [...$metadata, 'qa_retry' => $this->newClaim($token)],
+        ]);
+
+        if (! $renewed) {
+            return;
+        }
+
         // Outside any transaction: this calls the model.
         $result = $this->orchestrator->runFinalQa($execution);
         $qaError = $result['qa_error'] ?? null;
@@ -126,8 +145,15 @@ class RetryCrewFinalQaAction
         $this->updateClaimed($executionId, $token, fn (array $metadata): array => ['error_metadata' => $metadata]);
     }
 
+    /** @return array{token: string, requested_at: string} */
+    private function newClaim(string $token): array
+    {
+        return ['token' => $token, 'requested_at' => now()->toIso8601String()];
+    }
+
     /**
-     * Write to the run only while it still holds this claim, and remove the claim.
+     * Write to the run only while it still holds this claim. The claim is removed
+     * unless the written attributes contain it again.
      *
      * @param  \Closure(array<string, mixed>): array<string, mixed>  $attributes
      */

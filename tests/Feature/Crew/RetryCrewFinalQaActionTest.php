@@ -21,6 +21,7 @@ use App\Domain\Experiment\Models\Experiment;
 use App\Domain\Shared\Models\Team;
 use App\Models\User;
 use Closure;
+use Illuminate\Contracts\Bus\Dispatcher;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Sleep;
@@ -92,6 +93,44 @@ class RetryCrewFinalQaActionTest extends TestCase
 
         $this->assertNotSame($first, $this->metadata($execution)['qa_retry']['token']);
         Bus::assertDispatchedTimes(RetryCrewFinalQaJob::class, 2);
+    }
+
+    public function test_a_claim_does_not_expire_while_a_delayed_check_runs(): void
+    {
+        $execution = $this->makeExecution();
+        $job = $this->claim($execution);
+        $this->bindQa(function () use ($execution): array {
+            $this->travel(9)->minutes();
+            $this->assertTrue(app(RetryCrewFinalQaAction::class)->isPending($execution->refresh()));
+            $this->assertRefused($execution);
+
+            return $this->qaResult(0.8);
+        });
+
+        $this->travel(14)->minutes();
+        $this->work($job);
+
+        $this->assertSame(1, $this->qaCalls);
+        $this->assertSame(0.8, $execution->refresh()->quality_score);
+        $this->assertSame(['other' => 'kept'], $this->metadata($execution));
+    }
+
+    public function test_a_failed_dispatch_releases_the_claim(): void
+    {
+        $execution = $this->makeExecution();
+        $dispatcher = Mockery::mock(Dispatcher::class);
+        $dispatcher->shouldReceive('dispatch')->once()->andThrow(new \RuntimeException('queue down'));
+        $this->app->instance(Dispatcher::class, $dispatcher);
+
+        try {
+            app(RetryCrewFinalQaAction::class)->execute($execution);
+            $this->fail('Expected the dispatch error');
+        } catch (\RuntimeException $e) {
+            $this->assertSame('queue down', $e->getMessage());
+        }
+
+        $this->assertArrayNotHasKey('qa_retry', $this->metadata($execution));
+        $this->assertTrue(app(RetryCrewFinalQaAction::class)->canRetry($execution->refresh()));
     }
 
     public function test_successful_check_saves_the_score_and_nothing_else_changes(): void
