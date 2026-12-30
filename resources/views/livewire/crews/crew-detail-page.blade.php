@@ -246,8 +246,10 @@
                                     {{ $execution->status->label() }}
                                 </span>
                                 <span class="text-sm text-gray-500">{{ $execution->created_at->diffForHumans() }}</span>
+                                {{-- Always in the page: screen readers often miss a live region that arrives with its text. --}}
+                                <span role="status" class="sr-only">{{ in_array($execution->id, $pendingQaRuns, true) ? 'Checking quality...' : '' }}</span>
                                 @if(in_array($execution->id, $pendingQaRuns, true))
-                                    <span role="status" wire:poll.5s class="text-xs font-medium text-amber-700">Checking quality...</span>
+                                    <span wire:poll.5s aria-hidden="true" class="text-xs font-medium text-amber-700">Checking quality...</span>
                                 @elseif($execution->quality_score !== null)
                                     <span class="text-sm font-medium {{ $execution->quality_score >= 0.7 ? 'text-green-600' : 'text-yellow-600' }}">
                                         QA: {{ number_format($execution->quality_score * 100) }}%
@@ -265,6 +267,8 @@
                                             wire:target="retryFinalQa"
                                             aria-label="Retry quality check for run: {{ Str::limit($execution->goal, 60) }}"
                                             class="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 text-xs font-medium text-primary-600 hover:text-primary-800 disabled:opacity-50 sm:min-h-6">
+                                            <i wire:loading wire:target="retryFinalQa('{{ $execution->id }}')"
+                                                class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i>
                                             Retry quality check
                                         </button>
                                     @endif
