@@ -3,6 +3,7 @@
 namespace App\Livewire\Crews;
 
 use App\Domain\Crew\Actions\CreateCrewFromTemplateAction;
+use App\Domain\Crew\Actions\ImportCrewYamlAction;
 use App\Domain\Crew\Enums\CrewStatus;
 use App\Domain\Crew\Exceptions\CrewTemplateLimitException;
 use App\Domain\Crew\Models\Crew;
@@ -11,11 +12,13 @@ use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 use Livewire\Attributes\Url;
 use Livewire\Component;
+use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
+use Livewire\WithFileUploads;
 use Livewire\WithPagination;
 
 class CrewListPage extends Component
 {
-    use WithPagination;
+    use WithFileUploads, WithPagination;
 
     #[Url]
     public string $search = '';
@@ -28,6 +31,14 @@ class CrewListPage extends Component
     public string $sortDirection = 'desc';
 
     public bool $showTemplates = false;
+
+    public bool $showImportModal = false;
+
+    /** @var TemporaryUploadedFile|null */
+    public $importFile = null;
+
+    /** Pasted YAML; also the error key of ImportCrewYamlAction and CrewYamlSerializer. */
+    public string $yamlImport = '';
 
     public function sortBy(string $field): void
     {
@@ -74,6 +85,51 @@ class CrewListPage extends Component
 
         session()->flash('message', 'Crew created. Enter a goal to run it.');
         $this->redirect(route('crews.execute', $crew));
+    }
+
+    public function closeImport(): void
+    {
+        $this->reset(['showImportModal', 'importFile', 'yamlImport']);
+        $this->resetValidation();
+    }
+
+    public function importYaml(ImportCrewYamlAction $action): void
+    {
+        Gate::authorize('edit-content');
+
+        $teamId = auth()->user()?->current_team_id;
+        abort_if($teamId === null, 403);
+
+        $this->resetValidation();
+
+        $this->validate([
+            'importFile' => ['nullable', 'file', 'extensions:yaml,yml', 'max:64'],
+        ]);
+
+        $yaml = $this->importFile !== null ? (string) $this->importFile->get() : $this->yamlImport;
+
+        // Windows editors may save a UTF-8 byte order mark, which the parser reads as part of the first key.
+        if (str_starts_with($yaml, "\xEF\xBB\xBF")) {
+            $yaml = substr($yaml, 3);
+        }
+
+        if (trim($yaml) === '') {
+            $this->addError('yamlImport', 'Choose a YAML file or paste the YAML.');
+
+            return;
+        }
+
+        $result = $action->execute($yaml, (string) $teamId, (string) auth()->id());
+
+        if ($result['crew'] === null) {
+            $this->addError('yamlImport', 'These agents were not found in this team: '.implode(', ', $result['unresolved_agents']).'. Create them or change the names in the YAML, then import again.');
+
+            return;
+        }
+
+        $this->closeImport();
+        session()->flash('message', "Crew '{$result['crew']->name}' imported as a draft.");
+        $this->redirect(route('crews.show', $result['crew']));
     }
 
     public function render()
