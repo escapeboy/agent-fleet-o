@@ -234,7 +234,7 @@
                 <div class="rounded-xl border border-gray-200 bg-white p-6" x-data="{ expanded: false }">
                     <div class="flex items-center justify-between gap-3">
                         <div class="min-w-0 flex-1">
-                            <div class="flex items-center gap-3">
+                            <div class="flex flex-wrap items-center gap-3">
                                 <span class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium
                                     {{ match($execution->status->value) {
                                         'completed' => 'bg-green-100 text-green-700',
@@ -246,7 +246,9 @@
                                     {{ $execution->status->label() }}
                                 </span>
                                 <span class="text-sm text-gray-500">{{ $execution->created_at->diffForHumans() }}</span>
-                                @if($execution->quality_score)
+                                @if(in_array($execution->id, $pendingQaRuns, true))
+                                    <span role="status" wire:poll.5s class="text-xs font-medium text-amber-700">Checking quality...</span>
+                                @elseif($execution->quality_score !== null)
                                     <span class="text-sm font-medium {{ $execution->quality_score >= 0.7 ? 'text-green-600' : 'text-yellow-600' }}">
                                         QA: {{ number_format($execution->quality_score * 100) }}%
                                     </span>
@@ -255,6 +257,17 @@
                                           title="{{ data_get($execution->error_metadata, 'qa_error.message') }}">
                                         QA unavailable
                                     </span>
+                                    @if(in_array($execution->id, $retryableQaRuns, true))
+                                        <button type="button"
+                                            wire:click="retryFinalQa('{{ $execution->id }}')"
+                                            wire:confirm="Retry the quality check? Only the quality check runs; no task is repeated. This uses credits."
+                                            wire:loading.attr="disabled"
+                                            wire:target="retryFinalQa"
+                                            aria-label="Retry quality check for run: {{ Str::limit($execution->goal, 60) }}"
+                                            class="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 text-xs font-medium text-primary-600 hover:text-primary-800 disabled:opacity-50 sm:min-h-6">
+                                            Retry quality check
+                                        </button>
+                                    @endif
                                 @endif
                             </div>
                             <p class="mt-1 text-sm text-gray-700">{{ Str::limit($execution->goal, 120) }}</p>
