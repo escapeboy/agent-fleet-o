@@ -27,9 +27,14 @@ class GitHubIssueConnector implements OutboundConnectorInterface
         $repo = (string) ($target['repo'] ?? '');
         $issueNumber = (int) ($target['issue_number'] ?? 0);
 
-        // Keyed by run and issue so a retried or doubly dispatched job does not comment twice.
+        /** @var array<string, mixed> $content */
+        $content = $proposal->content;
+        $body = (string) ($content['body'] ?? $content['text'] ?? 'No content generated.');
+
+        // Keyed by run, issue and text: a retried or doubly dispatched job does not comment twice,
+        // but the new result of a run that was reopened and completed again is still posted.
         $source = $target['project_run_id'] ?? $proposal->id;
-        $idempotencyKey = hash('xxh128', "github_issue|{$source}|{$owner}/{$repo}#{$issueNumber}");
+        $idempotencyKey = hash('xxh128', "github_issue|{$source}|{$owner}/{$repo}#{$issueNumber}|{$body}");
 
         $existing = OutboundAction::withoutGlobalScopes()->where('idempotency_key', $idempotencyKey)->first();
         if ($existing) {
@@ -62,14 +67,11 @@ class GitHubIssueConnector implements OutboundConnectorInterface
                 throw new \RuntimeException('GitHub integration not configured: connect GitHub under Integrations.');
             }
 
-            /** @var array<string, mixed> $content */
-            $content = $proposal->content;
-
             $result = app(ExecuteIntegrationActionAction::class)->execute($integration, 'add_comment', [
                 'owner' => $owner,
                 'repo' => $repo,
                 'issue_number' => $issueNumber,
-                'body' => $content['body'] ?? $content['text'] ?? 'No content generated.',
+                'body' => $body,
             ]);
 
             // The driver returns GitHub's error reply instead of throwing; only a created comment has an id.

@@ -120,8 +120,15 @@ class DeliverWorkflowResultsJob implements ShouldQueue
                     'channel' => $channel,
                     'project_id' => $project->id,
                 ]);
+            } elseif ($action->getAttribute('status') === OutboundActionStatus::Queued) {
+                // Held for approval by the team's action policy: neither delivered nor failed yet.
+                Log::info('DeliverWorkflowResultsJob: Results are waiting for approval', [
+                    'run_id' => $run->id,
+                    'channel' => $channel,
+                    'project_id' => $project->id,
+                ]);
             } else {
-                $failure = ProjectRunDeliveryFailure::fromAction($action);
+                $failure =ProjectRunDeliveryFailure::fromAction($action);
                 $this->recordOutcome($run, $failure);
 
                 Log::warning('DeliverWorkflowResultsJob: Results not delivered', [
@@ -238,8 +245,11 @@ class DeliverWorkflowResultsJob implements ShouldQueue
     /** Issues can be public, so the project title and artifact links are left out. */
     private function buildGitHubIssueContent(string $summary, array $config): array
     {
+        // Markdown turns these entities into "@", so they could ping people too.
+        $decoded = (string) preg_replace('/&(?:#0*64|#x0*40|commat);/i', '@', $summary);
+
         // A zero-width space after "@" stops the output from pinging people. Email addresses are kept.
-        $safe = (string) preg_replace('/(?<![A-Za-z0-9])@(?=[A-Za-z0-9_-])/', "@\u{200B}", $summary);
+        $safe = (string) preg_replace('/(?<![A-Za-z0-9])@(?=[A-Za-z0-9_-])/', "@\u{200B}", $decoded);
 
         // GitHub limits the size of a comment.
         $limit = ($config['format'] ?? 'summary') === 'summary' ? 2000 : 60000;

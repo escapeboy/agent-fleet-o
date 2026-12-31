@@ -96,6 +96,20 @@ class ProjectFormGitHubIssueDeliveryTest extends TestCase
             ->assertHasErrors(['deliveryChannel']);
     }
 
+    public function test_edit_form_keeps_a_channel_that_was_set_through_the_api(): void
+    {
+        $project = $this->makeProject(['channel' => 'ntfy', 'target' => 'alerts']);
+
+        Livewire::test(EditProjectForm::class, ['project' => $project])
+            ->set('title', 'Renamed project')
+            ->call('save')
+            ->assertHasNoErrors();
+
+        $project->refresh();
+        $this->assertSame('Renamed project', $project->title);
+        $this->assertSame('ntfy', ((array) $project->getAttribute('delivery_config'))['channel']);
+    }
+
     private function assertGitHubIssueConfig(Project $project): void
     {
         $config = (array) $project->getAttribute('delivery_config');

@@ -79,6 +79,28 @@ class DeliverWorkflowResultsGitHubIssueTest extends TestCase
         $this->assertStringContainsString("@\u{200B}alice and (@\u{200B}acme/team), mail bob@example.com", $body);
     }
 
+    public function test_mentions_written_as_html_entities_are_broken(): void
+    {
+        $run = $this->makeRun('&#64;alice &#x40;bob &commat;carol dave&#64;example.com');
+        $this->expectSend();
+
+        $this->deliver($run);
+
+        $body = OutboundProposal::withoutGlobalScopes()->sole()->content['body'];
+        $this->assertStringContainsString("@\u{200B}alice @\u{200B}bob @\u{200B}carol dave@example.com", $body);
+    }
+
+    public function test_comment_waiting_for_approval_does_not_mark_the_run_failed(): void
+    {
+        $run = $this->makeRun('Done.');
+        $this->expectSend(OutboundActionStatus::Queued);
+
+        $this->deliver($run);
+
+        $this->assertNull($run->fresh()->getAttribute('delivery_status'));
+        $this->assertNull($run->fresh()->getAttribute('delivery_error'));
+    }
+
     public function test_body_length_depends_on_the_format(): void
     {
         foreach (['summary' => 2000, 'full' => 60000, 'json' => 60000] as $format => $limit) {

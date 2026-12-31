@@ -91,6 +91,21 @@ class GitHubIssueConnectorTest extends TestCase
         Http::assertSentCount(1);
     }
 
+    public function test_posts_the_new_result_of_a_run_that_completed_again(): void
+    {
+        Http::fake(['api.github.com/*' => Http::response(['id' => 1], 201)]);
+        $this->integration('token');
+
+        $this->send($this->proposal());
+        $rerun = $this->proposal();
+        $rerun->update(['content' => ['body' => 'Corrected']]);
+        $action = $this->send($rerun);
+
+        $this->assertSame($rerun->id, $action->outbound_proposal_id);
+        Http::assertSentCount(2);
+        Http::assertSent(fn ($request) => $request['body'] === 'Corrected');
+    }
+
     public function test_incomplete_target_is_failed_without_a_request(): void
     {
         Http::fake();
