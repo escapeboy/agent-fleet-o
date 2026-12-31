@@ -300,6 +300,11 @@
                                 <button type="button" wire:click="openShare('{{ $execution->id }}')"
                                     class="text-primary-600 hover:text-primary-800">Share</button>
                             @endif
+                            @if($canRunAgain && $execution->status->isTerminal())
+                                <a href="{{ route('crews.execute', ['crew' => $crew, 'from' => $execution->id]) }}"
+                                    aria-label="Run again: {{ Str::limit($execution->goal, 60) }}"
+                                    class="text-primary-600 hover:text-primary-800">Run again</a>
+                            @endif
                         </div>
                     </div>
 
