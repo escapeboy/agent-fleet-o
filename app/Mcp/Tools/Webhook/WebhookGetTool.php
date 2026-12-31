@@ -22,7 +22,7 @@ class WebhookGetTool extends Tool
 
     protected string $name = 'webhook_get';
 
-    protected string $description = 'Get one webhook endpoint including delivery config and failure counters. The signing secret is never returned.';
+    protected string $description = 'Get one webhook endpoint including delivery config, failure counters and the last delivery result (last_delivery_status, last_delivery_error, last_delivery_at). The signing secret is never returned.';
 
     public function schema(JsonSchema $schema): array
     {
@@ -51,6 +51,9 @@ class WebhookGetTool extends Tool
         /** @var Carbon|null $lastTriggeredAt */
         $lastTriggeredAt = $endpoint->last_triggered_at;
 
+        /** @var Carbon|null $lastDeliveryAt */
+        $lastDeliveryAt = $endpoint->last_delivery_at;
+
         // `secret` is a TeamEncryptedString and is deliberately omitted — an
         // LLM-visible response must never carry the HMAC signing key.
         return Response::text(json_encode([
@@ -66,6 +69,9 @@ class WebhookGetTool extends Tool
             'signature_algo' => $endpoint->signature_algo,
             'failure_count' => $endpoint->failure_count,
             'last_triggered_at' => $lastTriggeredAt?->toIso8601String(),
+            'last_delivery_status' => $endpoint->getAttribute('last_delivery_status'),
+            'last_delivery_error' => $endpoint->getAttribute('last_delivery_error'),
+            'last_delivery_at' => $lastDeliveryAt?->toIso8601String(),
             'created_at' => $endpoint->created_at?->toIso8601String(),
         ]));
     }

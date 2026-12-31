@@ -141,6 +141,7 @@ use App\Domain\Skill\Listeners\DispatchEvolutionAnalysisListener;
 use App\Domain\Skill\Models\Skill;
 use App\Domain\Skill\Models\SkillExecution;
 use App\Domain\Tool\Services\McpHandleRegistry;
+use App\Domain\Webhook\Listeners\RecordWebhookDeliveryResult;
 use App\Domain\Webhook\Listeners\SendWebhookOnAgentSessionEnded;
 use App\Domain\Webhook\Listeners\SendWebhookOnAgentSessionNeedsInput;
 use App\Domain\Webhook\Listeners\SendWebhookOnAuditEntryCreated;
@@ -224,6 +225,8 @@ use Laravel\Sentinel\Http\Middleware\SentinelMiddleware;
 use Livewire\Livewire;
 use SocialiteProviders\Apple\Provider;
 use SocialiteProviders\Manager\SocialiteWasCalled;
+use Spatie\WebhookServer\Events\FinalWebhookCallFailedEvent;
+use Spatie\WebhookServer\Events\WebhookCallSucceededEvent;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -716,6 +719,10 @@ class AppServiceProvider extends ServiceProvider
         Event::listen(ExperimentTransitioned::class, SendWebhookOnExperimentTransition::class);
         Event::listen(ExperimentTransitioned::class, SendWebhookOnProjectRunComplete::class);
         Event::listen(ExperimentTransitioned::class, SendWebhookOnAgentSessionNeedsInput::class);
+        // Endpoint health follows the queued delivery. A single failed attempt is
+        // not counted, only a delivery that failed after all retries.
+        Event::listen(WebhookCallSucceededEvent::class, [RecordWebhookDeliveryResult::class, 'handleSucceeded']);
+        Event::listen(FinalWebhookCallFailedEvent::class, [RecordWebhookDeliveryResult::class, 'handleFailed']);
 
         // A session reaches a terminal status from an experiment transition, from
         // MCP/admin cancel, or from any future path. The model event covers them all.

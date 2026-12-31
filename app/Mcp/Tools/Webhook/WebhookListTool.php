@@ -19,7 +19,7 @@ class WebhookListTool extends Tool
 {
     protected string $name = 'webhook_list';
 
-    protected string $description = 'List webhook endpoints. Returns id, name, url, events, is_active, failure_count.';
+    protected string $description = 'List webhook endpoints. Returns id, name, url, events, is_active, failure_count, last_delivery_status, last_delivery_error, last_delivery_at.';
 
     public function schema(JsonSchema $schema): array
     {
@@ -45,6 +45,8 @@ class WebhookListTool extends Tool
             'endpoints' => $endpoints->map(function (WebhookEndpoint $e): array {
                 /** @var Carbon|null $lastTriggeredAt */
                 $lastTriggeredAt = $e->last_triggered_at;
+                /** @var Carbon|null $lastDeliveryAt */
+                $lastDeliveryAt = $e->last_delivery_at;
 
                 return [
                     'id' => $e->id,
@@ -54,6 +56,9 @@ class WebhookListTool extends Tool
                     'is_active' => $e->is_active,
                     'failure_count' => $e->failure_count,
                     'last_triggered_at' => $lastTriggeredAt?->toIso8601String(),
+                    'last_delivery_status' => $e->getAttribute('last_delivery_status'),
+                    'last_delivery_error' => $e->getAttribute('last_delivery_error'),
+                    'last_delivery_at' => $lastDeliveryAt?->toIso8601String(),
                 ];
             })->toArray(),
         ]));
