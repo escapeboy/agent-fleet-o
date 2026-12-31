@@ -20,4 +20,16 @@ class NotificationsDocsPageTest extends TestCase
         $response->assertSee('action=list_unread');
         $response->assertDontSee('type=budget_alert');
     }
+
+    public function test_page_lists_the_stopped_project_notice(): void
+    {
+        $this->withoutVite();
+
+        $response = $this->get('/docs/notifications');
+
+        $response->assertOk();
+        $response->assertSeeText('Project stopped');
+        $response->assertSeeText('consecutive failed runs');
+        $response->assertSeeText('In-app, Email, Push');
+    }
 }

@@ -37,6 +37,7 @@ class NotificationEmailTest extends TestCase
         'member.budget.warning',
         'experiment.budget.warning',
         'crew.execution.failed',
+        'project.schedule.stopped',
     ];
 
     private User $user;

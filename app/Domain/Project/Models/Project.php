@@ -192,7 +192,9 @@ class Project extends Model
 
     public function consecutiveFailures(): int
     {
+        // A restart numbers runs from 1 again, so runs from before it must not count.
         return $this->runs()
+            ->when($this->started_at, fn ($query, $startedAt) => $query->where('created_at', '>=', $startedAt))
             ->orderByDesc('run_number')
             ->orderByDesc('created_at')
             ->get()

@@ -4,8 +4,11 @@ namespace App\Domain\Project\Jobs;
 
 use App\Domain\Experiment\Models\PlaybookStep;
 use App\Domain\Outbound\Actions\SendOutboundAction;
+use App\Domain\Outbound\Enums\OutboundActionStatus;
 use App\Domain\Outbound\Enums\OutboundProposalStatus;
 use App\Domain\Outbound\Models\OutboundProposal;
+use App\Domain\Project\Enums\ProjectRunDeliveryFailure;
+use App\Domain\Project\Enums\ProjectRunDeliveryStatus;
 use App\Domain\Project\Models\ProjectRun;
 use App\Models\Artifact;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -89,14 +92,30 @@ class DeliverWorkflowResultsJob implements ShouldQueue
                 'status' => OutboundProposalStatus::Approved,
             ]);
 
-            $sendAction->execute($proposal);
+            $action = $sendAction->execute($proposal);
 
-            Log::info('DeliverWorkflowResultsJob: Results delivered', [
-                'run_id' => $run->id,
-                'channel' => $channel,
-                'project_id' => $project->id,
-            ]);
+            // Connectors return most failures on the action instead of throwing.
+            if ($action->getAttribute('status') === OutboundActionStatus::Sent) {
+                $this->recordOutcome($run, null);
+
+                Log::info('DeliverWorkflowResultsJob: Results delivered', [
+                    'run_id' => $run->id,
+                    'channel' => $channel,
+                    'project_id' => $project->id,
+                ]);
+            } else {
+                $failure = ProjectRunDeliveryFailure::fromAction($action);
+                $this->recordOutcome($run, $failure);
+
+                Log::warning('DeliverWorkflowResultsJob: Results not delivered', [
+                    'run_id' => $run->id,
+                    'channel' => $channel,
+                    'reason' => $failure->value,
+                ]);
+            }
         } catch (\Throwable $e) {
+            $this->recordOutcome($run, ProjectRunDeliveryFailure::fromThrowable($e));
+
             Log::error('DeliverWorkflowResultsJob: Delivery failed', [
                 'run_id' => $run->id,
                 'channel' => $channel,
@@ -104,6 +123,29 @@ class DeliverWorkflowResultsJob implements ShouldQueue
                 'exception' => $e,
             ]);
         }
+    }
+
+    /** Covers errors outside the try block in handle() and timeouts. */
+    public function failed(\Throwable $exception): void
+    {
+        $run = ProjectRun::withoutGlobalScopes()->find($this->projectRunId);
+
+        if (! $run instanceof ProjectRun || $run->getAttribute('delivery_status') === ProjectRunDeliveryStatus::Delivered) {
+            return;
+        }
+
+        $this->recordOutcome($run, ProjectRunDeliveryFailure::fromThrowable($exception));
+    }
+
+    /** A null failure means delivered. */
+    private function recordOutcome(ProjectRun $run, ?ProjectRunDeliveryFailure $failure): void
+    {
+        // A database error here must not fail the job: a retry would send the report twice.
+        rescue(fn () => $run->update([
+            'delivery_status' => $failure ? ProjectRunDeliveryStatus::Failed : ProjectRunDeliveryStatus::Delivered,
+            'delivery_error' => $failure,
+            'delivery_attempted_at' => now(),
+        ]));
     }
 
     private function collectWorkflowOutput(string $experimentId): string

@@ -59,6 +59,13 @@
                     <td class="py-2.5 pr-4 text-xs text-gray-600">In-app, Email</td>
                 </tr>
                 <tr>
+                    <td class="py-2.5 pl-4 pr-6 font-medium text-gray-900">Project stopped</td>
+                    <td class="py-2.5 pr-6 text-xs text-gray-600">
+                        When a continuous project reaches its limit of consecutive failed runs and its schedule stops
+                    </td>
+                    <td class="py-2.5 pr-4 text-xs text-gray-600">In-app, Email, Push</td>
+                </tr>
+                <tr>
                     <td class="py-2.5 pl-4 pr-6 font-medium text-gray-900">Milestone reached</td>
                     <td class="py-2.5 pr-6 text-xs text-gray-600">
                         When a project milestone is marked as completed
@@ -156,7 +163,7 @@
     </div>
 
     <p class="mt-3 text-sm text-gray-600">
-        Emails for approval, budget, run-cap, risk and usage alerts are limited to
+        Emails for approval, budget, run-cap, risk, usage and stopped-project alerts are limited to
         {{ \App\Domain\Shared\Services\NotificationService::EMAIL_LIMIT }} per hour for each user and notification type.
         Alerts over the limit are not emailed; in-app and push delivery are not affected.
     </p>

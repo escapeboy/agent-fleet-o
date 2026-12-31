@@ -32,6 +32,7 @@ class NotificationService
         'member.budget.warning',
         'experiment.budget.warning',
         'crew.execution.failed',
+        'project.schedule.stopped',
     ];
 
     /** Alert emails allowed per user and type within the window. */

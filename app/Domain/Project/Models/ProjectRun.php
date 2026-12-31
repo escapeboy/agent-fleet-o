@@ -5,6 +5,8 @@ namespace App\Domain\Project\Models;
 use App\Domain\Assistant\Models\AssistantConversation;
 use App\Domain\Crew\Models\CrewExecution;
 use App\Domain\Experiment\Models\Experiment;
+use App\Domain\Project\Enums\ProjectRunDeliveryFailure;
+use App\Domain\Project\Enums\ProjectRunDeliveryStatus;
 use App\Domain\Project\Enums\ProjectRunStatus;
 use App\Domain\Signal\Models\Signal;
 use App\Domain\Trigger\Models\TriggerRule;
@@ -43,6 +45,9 @@ class ProjectRun extends Model
         'started_at',
         'completed_at',
         'delegation_depth',
+        'delivery_status',
+        'delivery_error',
+        'delivery_attempted_at',
     ];
 
     protected function casts(): array
@@ -56,6 +61,9 @@ class ProjectRun extends Model
             'started_at' => 'datetime',
             'completed_at' => 'datetime',
             'error_metadata' => 'array',
+            'delivery_status' => ProjectRunDeliveryStatus::class,
+            'delivery_error' => ProjectRunDeliveryFailure::class,
+            'delivery_attempted_at' => 'datetime',
         ];
     }
 
