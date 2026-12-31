@@ -20,6 +20,7 @@
                     <th class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Duration</th>
                     <th class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Cost</th>
                     <th class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Pipeline</th>
+                    <th class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Delivery</th>
                     <th class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Started</th>
                 </tr>
             </thead>
@@ -55,12 +56,22 @@
                                 @endif
                             </div>
                         </td>
+                        <td class="px-6 py-4 text-sm text-gray-500">
+                            @if($run->delivery_status)
+                                <span title="{{ $run->delivery_attempted_at?->toDayDateTimeString() }}" class="inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium {{ $run->delivery_status === \App\Domain\Project\Enums\ProjectRunDeliveryStatus::Delivered ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800' }}">{{ $run->delivery_status->label() }}</span>
+                                @if($run->delivery_error)
+                                    <p class="mt-1 max-w-xs text-xs text-gray-500">{{ $run->delivery_error->label() }}</p>
+                                @endif
+                            @else
+                                --
+                            @endif
+                        </td>
                         <td class="px-6 py-4 text-sm text-gray-500">{{ $run->created_at->diffForHumans() }}</td>
                     </tr>
                     @if($runErrors[$run->id]['expandable'] ?? false)
                         <tr x-show="showError" x-cloak id="project-run-error-{{ $run->id }}">
                             {{-- max-w-0 and overflow-wrap keep long text from widening the table. --}}
-                            <td colspan="6" class="max-w-0 bg-gray-50 px-6 py-4">
+                            <td colspan="7" class="max-w-0 bg-gray-50 px-6 py-4">
                                 <div tabindex="0" role="region" aria-label="Error of run #{{ $run->run_number }}" class="max-h-96 overflow-y-auto whitespace-pre-wrap [overflow-wrap:anywhere] rounded border border-red-200 bg-red-50 p-3 text-sm text-red-700">{{ $runErrors[$run->id]['text'] }}</div>
                                 @if($runErrors[$run->id]['truncated'])
                                     <p class="mt-1 text-xs text-gray-500">Showing the first 5,000 characters.</p>
@@ -70,7 +81,7 @@
                     @endif
                     @if($run->output_summary || $run->artifacts_count > 0)
                         <tr x-show="showOutput" x-cloak>
-                            <td colspan="6" class="bg-gray-50 px-6 py-4">
+                            <td colspan="7" class="bg-gray-50 px-6 py-4">
                                 @if($run->output_summary)
                                     <div class="mb-3">
                                         <h4 class="mb-1 text-xs font-semibold uppercase tracking-wider text-gray-500">Output Summary</h4>
@@ -91,7 +102,7 @@
             @empty
                 <tbody>
                     <tr>
-                        <td colspan="6" class="px-6 py-12 text-center text-sm text-gray-400">
+                        <td colspan="7" class="px-6 py-12 text-center text-sm text-gray-400">
                             No runs found.
                         </td>
                     </tr>
