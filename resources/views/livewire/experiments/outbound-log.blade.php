@@ -67,7 +67,7 @@
                         <td class="px-4 py-3">
                             <div class="flex items-center gap-2">
                                 <span class="text-gray-400">{!! $channelIcon !!}</span>
-                                <span class="text-sm font-medium text-gray-900">{{ ucfirst(str_replace('_', ' ', $proposal->channel->value)) }}</span>
+                                <span class="text-sm font-medium text-gray-900">{{ $proposal->channel->value === 'github_issue' ? 'GitHub issue' : ucfirst(str_replace('_', ' ', $proposal->channel->value)) }}</span>
                                 @if($proposal->batch_id)
                                     <span class="rounded bg-gray-100 px-1 py-0.5 text-[10px] text-gray-500">Batch {{ ($proposal->batch_index ?? 0) + 1 }}</span>
                                 @endif
