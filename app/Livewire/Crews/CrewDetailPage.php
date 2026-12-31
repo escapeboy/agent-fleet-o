@@ -516,6 +516,8 @@ class CrewDetailPage extends Component
 
         return view('livewire.crews.crew-detail-page', [
             'canShare' => $canShare,
+            // Larastan types the column as string, but the model casts it to the enum.
+            'canRunAgain' => Gate::allows('edit-content') && $this->crew->getAttribute('status') === CrewStatus::Active,
             'shareRun' => $canShare && $this->shareRunId !== null
                 ? $this->crew->executions()->whereKey($this->shareRunId)->first()
                 : null,

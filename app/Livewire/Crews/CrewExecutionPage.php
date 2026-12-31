@@ -10,6 +10,7 @@ use App\Domain\Orchestration\Services\OrchestrationCostEstimator;
 use App\Domain\Orchestration\Services\OrchestrationCostGate;
 use App\Domain\Orchestration\Services\OrchestrationTierRecommender;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Str;
 use Livewire\Component;
 
 class CrewExecutionPage extends Component
@@ -33,6 +34,15 @@ class CrewExecutionPage extends Component
     public function mount(Crew $crew): void
     {
         $this->crew = $crew;
+
+        // "Run again": pre-fill the goal of an earlier run of this crew.
+        // Check the format first, PostgreSQL rejects a non-UUID binding.
+        $from = request()->query('from');
+
+        if (is_string($from) && Str::isUuid($from)) {
+            // Through the relation, so runs of another crew or team are not found.
+            $this->goal = (string) $this->crew->executions()->whereKey($from)->value('goal');
+        }
     }
 
     public function recommendTier(OrchestrationTierRecommender $recommender): void
