@@ -64,7 +64,7 @@
                         {{ $activeTab === $tab ? 'border-primary-500 text-primary-600' : 'border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700' }}">
                     {{ $label }}
                     @if($tab === 'executions')
-                        <span class="ml-1 rounded-full bg-gray-100 px-2 py-0.5 text-xs">{{ $executions->count() }}</span>
+                        <span class="ml-1 rounded-full bg-gray-100 px-2 py-0.5 text-xs">{{ $executionCount }}</span>
                     @endif
                 </button>
             @endforeach
@@ -407,6 +407,12 @@
                     @endif
                 </div>
             @endforelse
+
+            @if($executions->hasPages())
+                <div class="mt-4">
+                    {{ $executions->links() }}
+                </div>
+            @endif
         </div>
     @endif
 
