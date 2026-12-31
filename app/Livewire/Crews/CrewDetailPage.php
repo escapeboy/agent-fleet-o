@@ -21,14 +21,18 @@ use App\Domain\Crew\Models\Crew;
 use App\Domain\Crew\Models\CrewExecution;
 use App\Domain\Crew\Models\CrewMember;
 use App\Domain\Crew\Models\CrewTaskExecution;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
+use Livewire\WithPagination;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class CrewDetailPage extends Component
 {
+    use WithPagination;
+
     public Crew $crew;
 
     public string $activeTab = 'overview';
@@ -478,14 +482,40 @@ class CrewDetailPage extends Component
         ];
     }
 
+    /**
+     * One page of the crew's runs, newest first. The id breaks ties between equal
+     * timestamps, so no run repeats or goes missing between pages.
+     */
+    private function paginatedRuns(): LengthAwarePaginator
+    {
+        return $this->crew->executions()
+            ->with(['taskExecutions', 'artifacts'])
+            ->orderByDesc('id')
+            ->paginate(20, ['*'], 'runsPage');
+    }
+
     public function render()
     {
         $agents = Agent::where('status', AgentStatus::Active)->orderBy('name')->get();
         $members = $this->crew->members()->with('agent')->orderBy('sort_order')->get();
-        $executions = $this->crew->executions()->with(['taskExecutions', 'artifacts'])->latest()->limit(20)->get();
+        // Only the Executions tab lists runs, so the polling Overview tab does not load them.
+        if ($this->activeTab === 'executions') {
+            $executions = $this->paginatedRuns();
+            if ($executions->currentPage() > $executions->lastPage()) {
+                $this->setPage($executions->lastPage(), 'runsPage');
+                $executions = $this->paginatedRuns();
+            }
+            $executionCount = $executions->total();
+        } else {
+            $executions = collect();
+            $executionCount = $this->crew->executions()->count();
+        }
+
         $activeAgentIds = $this->resolveActiveAgentIds();
-        // Crew::executions() carries no generic annotation, so narrow explicitly for static analysis.
-        $latestExecution = $executions->first();
+        // The org chart shows the latest run, whatever page of runs is open.
+        $latestExecution = $this->activeTab === 'overview'
+            ? $this->crew->executions()->with('taskExecutions')->orderByDesc('id')->first()
+            : null;
 
         $rerunnableTasks = [];
         if ($this->activeTab === 'executions' && Gate::allows('edit-content')) {
@@ -524,12 +554,14 @@ class CrewDetailPage extends Component
             'agents' => $agents,
             'members' => $members,
             'executions' => $executions,
+            'executionCount' => $executionCount,
             'rerunnableTasks' => $rerunnableTasks,
             'retryableQaRuns' => $retryableQaRuns,
             'pendingQaRuns' => $pendingQaRuns,
             'processTypes' => CrewProcessType::cases(),
             'activeAgentIds' => $activeAgentIds,
             'hasActiveExecution' => count($activeAgentIds) > 0,
+            // Crew::executions() carries no generic annotation, so narrow explicitly for static analysis.
             'orgChartSummary' => $this->resolveOrgChartSummary($latestExecution instanceof CrewExecution ? $latestExecution : null),
         ])->layout('layouts.app', ['header' => $this->crew->name]);
     }
