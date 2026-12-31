@@ -134,6 +134,8 @@ return [
             'client_id' => env('SLACK_CLIENT_ID'),
             'client_secret' => env('SLACK_CLIENT_SECRET'),
             'scopes' => ['channels:read', 'chat:write', 'reactions:read'],
+            // Compare the granted scopes with the list above and warn when one is missing
+            'verify_scopes' => true,
         ],
         'notion' => [
             'client_id' => env('NOTION_CLIENT_ID'),
@@ -162,6 +164,7 @@ return [
             ],
             // Required to receive refresh_token on every authorization (including re-auth)
             'extra_params' => ['access_type' => 'offline', 'prompt' => 'consent'],
+            'verify_scopes' => true,
         ],
         'linear' => [
             'client_id' => env('LINEAR_CLIENT_ID'),
@@ -196,6 +199,7 @@ return [
             'client_id' => env('GITHUB_OAUTH_CLIENT_ID'),
             'client_secret' => env('GITHUB_OAUTH_CLIENT_SECRET'),
             'scopes' => ['repo', 'read:org', 'read:user'],
+            'verify_scopes' => true,
         ],
 
         // Airtable requires PKCE (code_challenge_method=S256)
@@ -435,6 +439,7 @@ return [
     'health' => [
         'ping_interval_minutes' => 15,
         'error_threshold' => 5,
+        'expiring_soon_days' => 7,
     ],
 
     /*

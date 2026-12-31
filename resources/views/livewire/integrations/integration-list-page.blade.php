@@ -18,6 +18,8 @@
                     @php
                         $driverInfo = config("integrations.drivers.{$integration->driver}", []);
                         $status = $integration->status;
+                        $healthState = $health[$integration->id]->state;
+                        $needsAttention = $healthState !== \App\Domain\Integration\Enums\ConnectionHealthState::Ok;
                     @endphp
                     <div class="flex items-center justify-between px-6 py-4">
                         <div class="flex items-center gap-3">
@@ -26,6 +28,9 @@
                                 <div class="flex items-center gap-2">
                                     <span class="font-medium text-gray-900">{{ $integration->name }}</span>
                                     <span class="inline-flex rounded-full px-2 py-0.5 text-xs {{ $status->color() }}">{{ $status->label() }}</span>
+                                    @if($needsAttention && $status !== \App\Domain\Integration\Enums\IntegrationStatus::RequiresReauth)
+                                        <span class="inline-flex rounded-full px-2 py-0.5 text-xs {{ $healthState->color() }}">{{ $healthState->label() }}</span>
+                                    @endif
                                 </div>
                                 <span class="text-xs text-gray-500">{{ $driverInfo['label'] ?? ucfirst($integration->driver) }}
                                     @if($integration->last_pinged_at)
@@ -35,6 +40,12 @@
                             </div>
                         </div>
                         <div class="flex items-center gap-3">
+                            @if($needsAttention)
+                                @can('edit-content')
+                                    <a href="{{ route('integrations.show', $integration) }}" data-reconnect="{{ $integration->id }}"
+                                       class="rounded-lg border border-orange-200 px-3 py-1.5 text-xs font-medium text-orange-700 hover:bg-orange-50">Reconnect</a>
+                                @endcan
+                            @endif
                             <a href="{{ route('integrations.show', $integration) }}"
                                class="rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50">Details</a>
                             <button wire:click="ping('{{ $integration->id }}')"

@@ -35,6 +35,7 @@ class IntegrationController extends Controller
             )
             ->allowedSorts('created_at', 'name', 'status', 'driver')
             ->defaultSort('-created_at')
+            ->with('credential')
             ->cursorPaginate(min((int) $request->input('per_page', 15), 100));
 
         return IntegrationResource::collection($integrations);

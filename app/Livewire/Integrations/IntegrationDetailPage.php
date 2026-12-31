@@ -8,6 +8,7 @@ use App\Domain\Integration\Actions\OAuthConnectAction;
 use App\Domain\Integration\Actions\PingIntegrationAction;
 use App\Domain\Integration\Actions\SyncActivepiecesToolsAction;
 use App\Domain\Integration\Models\Integration;
+use App\Domain\Integration\Services\ConnectionHealthResolver;
 use App\Domain\Integration\Services\IntegrationManager;
 use App\Domain\Tool\Enums\ToolStatus;
 use App\Domain\Tool\Models\Tool;
@@ -55,6 +56,8 @@ class IntegrationDetailPage extends Component
 
     public function reconnect(OAuthConnectAction $action): mixed
     {
+        Gate::authorize('edit-content');
+
         $driver = (string) $this->integration->getAttribute('driver');
         $name = (string) $this->integration->getAttribute('name');
         $teamId = (string) $this->integration->getAttribute('team_id');
@@ -64,7 +67,13 @@ class IntegrationDetailPage extends Component
             ?? null;
 
         try {
-            $url = $action->execute(teamId: $teamId, driver: $driver, name: $name, subdomain: $subdomain);
+            $url = $action->execute(
+                teamId: $teamId,
+                driver: $driver,
+                name: $name,
+                subdomain: $subdomain,
+                integrationId: (string) $this->integration->getKey(),
+            );
 
             return redirect()->away($url);
         } catch (\Throwable $e) {
@@ -153,6 +162,7 @@ class IntegrationDetailPage extends Component
             'activepiecesLastSyncedAt' => $activepiecesLastSyncedAt,
             'auditEntries' => $auditEntries,
             'account' => $account,
+            'health' => app(ConnectionHealthResolver::class)->resolve($this->integration),
         ])->layout('layouts.app', ['header' => 'Integration: '.$this->integration->name]);
     }
 }

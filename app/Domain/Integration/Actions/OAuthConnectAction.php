@@ -19,8 +19,9 @@ class OAuthConnectAction
 {
     /**
      * @param  string|null  $subdomain  Required for subdomain-based providers (Zendesk, Freshdesk)
+     * @param  string|null  $integrationId  Set to reconnect an existing integration instead of creating one
      */
-    public function execute(string $teamId, string $driver, string $name, ?string $subdomain = null): string
+    public function execute(string $teamId, string $driver, string $name, ?string $subdomain = null, ?string $integrationId = null): string
     {
         $oauthConfig = config("integrations.oauth.{$driver}");
         $authorizeUrl = $this->resolveAuthorizeUrl($driver, $subdomain);
@@ -45,6 +46,7 @@ class OAuthConnectAction
                 'name' => $name,
                 'subdomain' => $subdomain,
                 'code_verifier' => $codeVerifier,
+                'integration_id' => $integrationId,
             ],
             now()->addMinutes(10),
         );
