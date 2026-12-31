@@ -277,7 +277,8 @@ class AgentDetailPage extends Component
         $runId = request()->query('run');
         if (is_string($runId) && Str::isUuid($runId)
             && AgentExecution::where('agent_id', $agent->id)->whereKey($runId)->exists()) {
-            $this->openRunId = $runId;
+            // PostgreSQL matches any case but returns lowercase ids; the view compares strings.
+            $this->openRunId = strtolower($runId);
             $this->activeTab = 'executions';
         }
     }
@@ -1421,6 +1422,18 @@ class AgentDetailPage extends Component
             ->orderByDesc('created_at')
             ->limit(20)
             ->get();
+
+        // A linked run can be older than the listed ones: add it so the link still opens it.
+        if ($this->openRunId !== null && ! $executions->contains('id', $this->openRunId)) {
+            $linkedRun = AgentExecution::where('agent_id', $this->agent->id)
+                ->with('triggeredBy:id,name')
+                ->whereKey($this->openRunId)
+                ->first();
+
+            if ($linkedRun !== null) {
+                $executions->push($linkedRun);
+            }
+        }
 
         $feedbackByExecution = AgentFeedback::where('agent_id', $this->agent->id)
             ->whereIn('agent_execution_id', $executions->pluck('id'))

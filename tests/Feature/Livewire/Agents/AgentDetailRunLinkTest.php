@@ -43,6 +43,27 @@ class AgentDetailRunLinkTest extends TestCase
             ->assertSeeHtml("openRun: '".$run->id."'");
     }
 
+    public function test_linked_run_older_than_the_listed_runs_is_still_shown_once(): void
+    {
+        $run = $this->makeRun($this->agent, $this->team->id);
+        $run->forceFill(['created_at' => now()->subDays(2)])->save();
+        for ($i = 0; $i < 20; $i++) {
+            $this->makeRun($this->agent, $this->team->id);
+        }
+
+        Livewire::test(AgentDetailPage::class, ['agent' => $this->agent])
+            ->set('activeTab', 'executions')
+            ->assertDontSeeHtml('id="run-'.$run->id.'"');
+
+        $html = Livewire::withQueryParams(['run' => $run->id])
+            ->test(AgentDetailPage::class, ['agent' => $this->agent])
+            ->assertSet('openRunId', $run->id)
+            ->html();
+
+        $this->assertSame(1, substr_count($html, ' id="run-'.$run->id.'"'));
+        $this->assertSame(1, substr_count($html, ' id="run-details-'.$run->id.'"'));
+    }
+
     /**
      * @return array<string, array{0: string}>
      */
