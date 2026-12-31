@@ -9,7 +9,9 @@ use App\Domain\Budget\Enums\LedgerType;
 use App\Domain\Budget\Models\CreditLedger;
 use App\Domain\Experiment\Enums\ExperimentStatus;
 use App\Domain\Experiment\Enums\ExperimentTrack;
+use App\Domain\Experiment\Jobs\StartExperimentExecutionJob;
 use App\Domain\Experiment\Models\Experiment;
+use App\Domain\Experiment\Models\PlaybookStep;
 use App\Domain\Experiment\Pipeline\ExecutePlaybookStepJob;
 use App\Domain\Shared\Models\Team;
 use App\Models\User;
@@ -131,7 +133,7 @@ class ClarificationInterruptTest extends TestCase
         // Approval should be marked as approved with form_response stored
         $approval->refresh();
         $this->assertEquals(ApprovalStatus::Approved, $approval->status);
-        $this->assertEquals('Software engineers with 5+ years experience', $approval->form_response['answer']);
+        $this->assertEquals('Software engineers with 5+ years experience', $approval->getAttribute('form_response')['answer']);
 
         // Should have dispatched ExecutePlaybookStepJob with clarification_answer in inputOverrides
         Queue::assertPushed(ExecutePlaybookStepJob::class, function (ExecutePlaybookStepJob $job) use ($stepId, $originalInput) {
@@ -141,6 +143,93 @@ class ClarificationInterruptTest extends TestCase
                 && $job->inputOverrides['clarification_answer'] === 'Software engineers with 5+ years experience'
                 && $job->inputOverrides['task'] === $originalInput['task'];
         });
+    }
+
+    public function test_answers_from_choice_fields_reach_the_step_as_labelled_lines(): void
+    {
+        $options = [['value' => 'dev', 'label' => 'Developers'], ['value' => 'ops', 'label' => 'Operators']];
+        $approval = $this->pendingClarification('missing-step', [
+            ['name' => 'audience', 'label' => 'Audience', 'type' => 'select', 'options' => $options],
+            ['name' => 'readers', 'label' => 'Readers', 'type' => 'multi_select', 'options' => $options],
+            ['name' => 'formal', 'label' => 'Formal tone', 'type' => 'boolean'],
+            ['name' => 'skipped', 'label' => 'Skipped', 'type' => 'text'],
+        ]);
+
+        app(CompleteHumanTaskAction::class)->execute(
+            approvalRequest: $approval,
+            formResponse: ['formal' => false, 'audience' => 'ops', 'readers' => ['dev', 'ops'], 'skipped' => ''],
+            reviewerId: $this->user->id,
+            notes: 'Keep it short',
+        );
+
+        $expected = "Audience: Operators\nReaders: Developers, Operators\nFormal tone: No\nNotes: Keep it short";
+        Queue::assertPushed(
+            ExecutePlaybookStepJob::class,
+            fn (ExecutePlaybookStepJob $job) => $job->inputOverrides['clarification_answer'] === $expected,
+        );
+    }
+
+    public function test_answer_text_fallbacks(): void
+    {
+        $approval = $this->pendingClarification('s', [['name' => 'answer', 'label' => 'Q', 'type' => 'textarea']]);
+
+        $approval->setAttribute('form_response', ['answer' => 'Raw text']);
+        $this->assertSame('Raw text', $approval->clarificationAnswer());
+
+        $approval->setAttribute('reviewer_notes', 'More');
+        $this->assertSame("Raw text\nNotes: More", $approval->clarificationAnswer());
+
+        $approval->setAttribute('reviewer_notes', null);
+        $approval->setAttribute('form_response', ['answer' => '']);
+        $this->assertSame('No specific answer was given.', $approval->clarificationAnswer());
+
+        $approval->setAttribute('form_schema', ['fields' => [['name' => 'other', 'label' => 'Other', 'type' => 'text']]]);
+        $approval->setAttribute('form_response', ['answer' => 'From the API']);
+        $this->assertSame('From the API', $approval->clarificationAnswer());
+    }
+
+    public function test_step_is_not_queued_twice_when_the_run_is_restarted(): void
+    {
+        $step = PlaybookStep::create([
+            'experiment_id' => $this->experiment->id,
+            'order' => 1,
+            'status' => 'pending',
+        ]);
+        $approval = $this->pendingClarification($step->id);
+
+        app(CompleteHumanTaskAction::class)->execute($approval, ['answer' => 'Yes'], $this->user->id);
+
+        Queue::assertPushed(StartExperimentExecutionJob::class, 1);
+        Queue::assertNotPushed(ExecutePlaybookStepJob::class);
+    }
+
+    public function test_step_is_queued_directly_when_the_transition_fails(): void
+    {
+        $step = PlaybookStep::create([
+            'experiment_id' => $this->experiment->id,
+            'order' => 1,
+            'status' => 'pending',
+        ]);
+        $approval = $this->pendingClarification($step->id);
+        $this->experiment->update(['status' => ExperimentStatus::Killed]);
+
+        app(CompleteHumanTaskAction::class)->execute($approval, ['answer' => 'Yes'], $this->user->id);
+
+        Queue::assertPushed(ExecutePlaybookStepJob::class, 1);
+    }
+
+    /**
+     * @param  list<array<string, mixed>>|null  $fields
+     */
+    private function pendingClarification(string $stepId, ?array $fields = null): ApprovalRequest
+    {
+        return ApprovalRequest::create([
+            'team_id' => $this->team->id,
+            'experiment_id' => $this->experiment->id,
+            'status' => ApprovalStatus::Pending,
+            'context' => ['type' => 'clarification', 'step_id' => $stepId],
+            'form_schema' => ['fields' => $fields ?? [['name' => 'answer', 'label' => 'Q', 'type' => 'textarea']]],
+        ]);
     }
 
     public function test_experiment_transitions_to_executing_after_clarification_completed(): void

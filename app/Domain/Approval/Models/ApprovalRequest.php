@@ -180,6 +180,69 @@ class ApprovalRequest extends Model
         return ($this->context['type'] ?? null) === 'clarification' && ! empty($this->form_schema);
     }
 
+    /**
+     * The person's answers to a clarification, as the text the agent reads.
+     */
+    public function clarificationAnswer(): string
+    {
+        $response = (array) $this->getAttribute('form_response');
+        $schema = (array) $this->getAttribute('form_schema');
+        $fields = array_values(array_filter(
+            (array) ($schema['fields'] ?? []),
+            fn ($field) => is_array($field) && ! empty($field['name']),
+        ));
+        $onlyAnswer = count($fields) === 1 && $fields[0]['name'] === 'answer';
+
+        $lines = [];
+        $matched = false;
+        foreach ($fields as $field) {
+            if (! array_key_exists($field['name'], $response)) {
+                continue;
+            }
+            $matched = true;
+
+            $text = $this->answerText($response[$field['name']], $onlyAnswer ? [] : (array) ($field['options'] ?? []));
+            if ($text !== '') {
+                $label = (string) ($field['label'] ?? '') ?: $field['name'];
+                $lines[] = $onlyAnswer ? $text : "{$label}: {$text}";
+            }
+        }
+
+        if (! $matched) {
+            $text = $this->answerText($response['answer'] ?? null);
+            if ($text !== '') {
+                $lines[] = $text;
+            }
+        }
+
+        $notes = trim((string) $this->reviewer_notes);
+        if ($notes !== '') {
+            $lines[] = "Notes: {$notes}";
+        }
+
+        return $lines === [] ? 'No specific answer was given.' : implode("\n", $lines);
+    }
+
+    /**
+     * @param  array<mixed>  $options
+     */
+    private function answerText(mixed $value, array $options = []): string
+    {
+        if (is_bool($value)) {
+            return $value ? 'Yes' : 'No';
+        }
+
+        $labels = array_column($options, 'label', 'value');
+        $parts = [];
+        foreach (is_array($value) ? $value : [$value] as $item) {
+            if (is_scalar($item) && (string) $item !== '') {
+                $parts[] = (string) ($labels[(string) $item] ?? $item);
+            }
+        }
+
+        return implode(', ', $parts);
+    }
+
     public function isHumanTask(): bool
     {
         return ($this->workflow_node_id !== null && ! empty($this->form_schema))

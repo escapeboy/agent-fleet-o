@@ -322,6 +322,13 @@
                         </div>
                         <x-form-checkbox name="editEnableScoutPhase" wire:model.live="editEnableScoutPhase" />
                     </div>
+                    <div class="flex items-center justify-between">
+                        <div>
+                            <p class="text-sm font-medium text-gray-900">Ask clarifying questions</p>
+                            <p class="text-xs text-gray-500 mt-0.5">Works only in playbook and workflow steps. Adds one cheap model call per step and pauses the run until someone answers. Does not apply to the Flash tier.</p>
+                        </div>
+                        <x-form-checkbox name="editAskQuestions" wire:model.live="editAskQuestions" />
+                    </div>
                     <x-form-select name="editToolJudge" wire:model="editToolJudge" label="Second-model tool check"
                         :error="$errors->first('editToolJudge') ?: null"
                         hint="A second model checks shell, file-write and SSH tools run by the platform, not Claude Code or other CLI runs. Each such call adds a model call, with its cost and delay. A call that is not explicitly allowed does not run: it is held or blocked. It is also held or blocked when the judge cannot be reached.">

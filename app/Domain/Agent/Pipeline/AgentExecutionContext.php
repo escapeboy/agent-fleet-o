@@ -37,5 +37,7 @@ final class AgentExecutionContext
         public bool $contextSummarized = false,
         /** Set by PreExecutionScout — targeted knowledge queries to improve memory/KG retrieval */
         public array $scoutQueries = [],
+        /** False when the run has no step to resume, so no question may be asked */
+        public bool $canPauseForQuestion = true,
     ) {}
 }

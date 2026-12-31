@@ -117,6 +117,15 @@
     The <code>HumanTaskForm</code> component renders each property as a form field using its JSON Schema type and title. String enums become dropdowns. Boolean fields become checkboxes.
   </x-docs.callout>
 
+  {{-- Agent Questions --}}
+  <h2 class="mt-12 text-2xl font-semibold tracking-tight text-gray-900" id="agent-questions">Agent Questions</h2>
+  <p class="mt-4 text-gray-600">An agent can ask before it starts a playbook or workflow step whose task is unclear. To turn this on, edit the agent and check <strong>Ask clarifying questions</strong>. It does not apply to the Flash tier.</p>
+  <ul class="mt-4 list-disc list-inside space-y-2 text-gray-600">
+    <li>One card holds up to 10 questions, often with ready-made options.</li>
+    <li>Answer it in the Approval Inbox at <code class="text-sm font-mono bg-gray-100 px-1.5 py-0.5 rounded">/approvals</code>. You can also add your own answer or details.</li>
+    <li>After you send the answers, the same step continues with them.</li>
+  </ul>
+
   {{-- SLA Enforcement --}}
   <h2 class="mt-12 text-2xl font-semibold tracking-tight text-gray-900" id="sla">SLA Enforcement</h2>
   <p class="mt-4 text-gray-600">Human Tasks can carry an SLA deadline. If the task is not completed by that deadline, the platform escalates or expires it automatically.</p>
