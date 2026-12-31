@@ -2,6 +2,8 @@
 
 namespace App\Domain\Experiment\Listeners;
 
+use App\Domain\Approval\Enums\ApprovalStatus;
+use App\Domain\Approval\Models\ApprovalRequest;
 use App\Domain\Experiment\Actions\TransitionExperimentAction;
 use App\Domain\Experiment\Enums\ExperimentStatus;
 use App\Domain\Experiment\Enums\ExperimentTrack;
@@ -40,6 +42,22 @@ class DispatchNextStageJob
         // A reopened approval: the proposals and the request already exist.
         if ($event->fromState === ExperimentStatus::Expired && $event->toState === ExperimentStatus::AwaitingApproval) {
             Log::info('DispatchNextStageJob: Expired approval reopened, nothing to dispatch', [
+                'experiment_id' => $experiment->id,
+            ]);
+
+            return;
+        }
+
+        // An agent paused to ask a question: there is nothing to propose yet.
+        if ($event->fromState === ExperimentStatus::Executing
+            && $event->toState === ExperimentStatus::AwaitingApproval
+            && ApprovalRequest::withoutGlobalScopes()
+                ->where('experiment_id', $experiment->id)
+                ->where('team_id', $experiment->team_id)
+                ->where('status', ApprovalStatus::Pending)
+                ->where('context->type', 'clarification')
+                ->exists()) {
+            Log::info('DispatchNextStageJob: Experiment awaiting a clarification, nothing to dispatch', [
                 'experiment_id' => $experiment->id,
             ]);
 

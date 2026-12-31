@@ -6,6 +6,7 @@ use App\Domain\Approval\Actions\CompleteHumanTaskAction;
 use App\Domain\Approval\Actions\RejectAction;
 use App\Domain\Approval\Models\ApprovalRequest;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\Rule;
 use Livewire\Component;
 
 class HumanTaskForm extends Component
@@ -184,7 +185,7 @@ class HumanTaskForm extends Component
                 $fieldRules = in_array($key, $required) ? ['required'] : ['nullable'];
 
                 if (isset($def['enum'])) {
-                    $fieldRules[] = 'in:'.implode(',', $def['enum']);
+                    $fieldRules[] = Rule::in($def['enum']);
                 } else {
                     match ($def['type'] ?? 'string') {
                         'integer', 'number' => $fieldRules[] = 'numeric',
@@ -220,7 +221,7 @@ class HumanTaskForm extends Component
                 'email' => $fieldRules[] = 'email',
                 'url' => $fieldRules[] = 'url',
                 'date' => $fieldRules[] = 'date',
-                'select', 'radio_cards' => $fieldRules[] = 'in:'.implode(',', array_column($field['options'] ?? [], 'value')),
+                'select', 'radio_cards' => $fieldRules[] = Rule::in(array_column($field['options'] ?? [], 'value')),
                 'multi_select' => $fieldRules[] = 'array',
                 'checkbox', 'boolean' => $fieldRules[] = 'boolean',
                 default => $fieldRules[] = 'string',
@@ -241,8 +242,8 @@ class HumanTaskForm extends Component
 
             // Per-item validation for multi_select: every value must be in the whitelist.
             if ($type === 'multi_select') {
-                $allowed = implode(',', array_column($field['options'] ?? [], 'value'));
-                $rules["formData.{$key}.*"] = $allowed ? ['string', "in:{$allowed}"] : ['string'];
+                $allowed = array_column($field['options'] ?? [], 'value');
+                $rules["formData.{$key}.*"] = $allowed ? ['string', Rule::in($allowed)] : ['string'];
             }
         }
 

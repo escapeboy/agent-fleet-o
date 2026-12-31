@@ -151,7 +151,51 @@ class DetectClarificationFormSchemaTest extends TestCase
         $this->assertSame('textarea', $ctx->clarificationFormSchema['fields'][0]['type']);
     }
 
-    public function test_field_count_capped_at_six(): void
+    public function test_duplicate_field_names_become_unique(): void
+    {
+        $long = str_repeat('a', 40);
+        $ctx = $this->runMiddleware([
+            'ambiguity_score' => 0.9,
+            'question' => 'x',
+            'form_schema' => ['fields' => [
+                ['name' => 'q', 'type' => 'text'],
+                ['name' => 'q', 'type' => 'text'],
+                ['name' => 'q_2', 'type' => 'text'],
+                ['name' => $long, 'type' => 'text'],
+                ['name' => $long, 'type' => 'text'],
+            ]],
+        ]);
+
+        $names = array_column($ctx->clarificationFormSchema['fields'], 'name');
+        $this->assertCount(5, array_unique($names));
+        $this->assertLessThanOrEqual(40, max(array_map('strlen', $names)));
+    }
+
+    public function test_long_cyrillic_text_is_cut_without_invalid_utf8(): void
+    {
+        $text = 'a'.str_repeat('ж', 300);
+        $ctx = $this->runMiddleware([
+            'ambiguity_score' => 0.9,
+            'question' => 'x',
+            'form_schema' => ['fields' => [[
+                'name' => 'pick',
+                'type' => 'select',
+                'label' => $text,
+                'help' => $text,
+                'placeholder' => $text,
+                'options' => [['value' => $text, 'label' => $text]],
+            ]]],
+        ]);
+
+        $field = $ctx->clarificationFormSchema['fields'][0];
+        foreach ([$field['label'], $field['help'], $field['placeholder'], $field['options'][0]['value'], $field['options'][0]['label']] as $value) {
+            $this->assertTrue(mb_check_encoding($value, 'UTF-8'));
+        }
+        $this->assertSame(200, mb_strlen($field['label']));
+        $this->assertSame(100, mb_strlen($field['options'][0]['label']));
+    }
+
+    public function test_field_count_capped_at_ten(): void
     {
         $fields = [];
         for ($i = 0; $i < 20; $i++) {
@@ -164,7 +208,7 @@ class DetectClarificationFormSchemaTest extends TestCase
             'form_schema' => ['fields' => $fields],
         ]);
 
-        $this->assertLessThanOrEqual(6, count($ctx->clarificationFormSchema['fields']));
+        $this->assertCount(10, $ctx->clarificationFormSchema['fields']);
     }
 
     public function test_option_count_capped_at_twenty(): void

@@ -362,6 +362,7 @@ class ExecuteAgentAction
             experimentId: $experimentId,
             project: $project,
             input: $input,
+            canPauseForQuestion: $stepId !== null,
         );
 
         /** @var AgentExecutionContext $ctx */
@@ -800,6 +801,10 @@ class ExecuteAgentAction
             }
             if (! empty($input['context'])) {
                 $userPromptParts[] = "## Context from Previous Steps\n".json_encode($input['context'], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+            }
+            $answer = $input['clarification_answer'] ?? null;
+            if (is_string($answer) && $answer !== '') {
+                $userPromptParts[] = "## Answers from a person\n".$answer;
             }
             // Retry feedback goes into the turn message, never the system prompt,
             // so the system prompt (and a resumed Claude Code session) stays stable.

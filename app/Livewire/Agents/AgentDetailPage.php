@@ -136,6 +136,8 @@ class AgentDetailPage extends Component
 
     public bool $editEnableScoutPhase = false;
 
+    public bool $editAskQuestions = false;
+
     /** Second-model tool check: '' (off), 'approval' or 'block'. */
     public string $editToolJudge = '';
 
@@ -369,6 +371,7 @@ class AgentDetailPage extends Component
         $this->editFederationGroupId = $this->agent->config['tool_federation_group_id'] ?? '';
         $this->editUseMemory = (bool) ($this->agent->config['use_memory'] ?? false);
         $this->editEnableScoutPhase = (bool) ($this->agent->config['enable_scout_phase'] ?? false);
+        $this->editAskQuestions = (bool) ($this->agent->config['clarification_detection_enabled'] ?? false);
         $this->editToolJudge = ToolJudgeMode::fromAgent($this->agent)->value ?? '';
         $this->editGitRepositoryIds = $this->agent->config['git_repository_ids'] ?? [];
         $this->editToolProfile = $this->agent->tool_profile ?? '';
@@ -543,6 +546,12 @@ class AgentDetailPage extends Component
             $config['enable_scout_phase'] = true;
         } else {
             unset($config['enable_scout_phase']);
+        }
+
+        if ($this->editAskQuestions) {
+            $config['clarification_detection_enabled'] = true;
+        } else {
+            unset($config['clarification_detection_enabled']);
         }
 
         if ($this->editToolJudge !== '') {

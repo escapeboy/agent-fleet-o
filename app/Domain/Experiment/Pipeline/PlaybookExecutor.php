@@ -210,7 +210,9 @@ class PlaybookExecutor
         try {
             $experiment = Experiment::withoutGlobalScopes()->find($experimentId);
 
-            if (! $experiment || $experiment->status->isTerminal()) {
+            // AwaitingApproval: the answer restarts the run, which skips completed steps.
+            if (! $experiment || $experiment->status->isTerminal()
+                || $experiment->status === ExperimentStatus::AwaitingApproval) {
                 return;
             }
 

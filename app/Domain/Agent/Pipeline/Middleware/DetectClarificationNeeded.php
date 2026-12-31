@@ -27,6 +27,8 @@ class DetectClarificationNeeded
 
     private const DEFAULT_THRESHOLD = 0.75;
 
+    private const MAX_FIELDS = 10;
+
     /**
      * Whitelist of form field types the renderer knows how to display.
      * Anything not in this set is silently dropped from LLM-generated schemas.
@@ -47,8 +49,9 @@ class DetectClarificationNeeded
     {
         $config = $ctx->agent->config ?? [];
 
-        // Skip if: nested agent-as-tool call, Flash tier, opt-out, or answer already provided
-        if (! empty($ctx->input['_is_nested_call'])
+        // Skip if: no step to resume, nested agent-as-tool call, Flash tier, opt-out, or answer already provided
+        if (! $ctx->canPauseForQuestion
+            || ! empty($ctx->input['_is_nested_call'])
             || ExecutionTier::fromConfig($config) === ExecutionTier::Flash
             || ! ($config[self::CONFIG_ENABLED_KEY] ?? false)
             || isset($ctx->input['clarification_answer'])
@@ -61,10 +64,12 @@ class DetectClarificationNeeded
             // Cheap internal call — BYOK-aware provider/model (see resolveInternal).
             $resolved = $this->providerResolver->resolveInternal($team, 'cheap');
 
+            $maxFields = self::MAX_FIELDS;
+
             $response = $this->gateway->complete(new AiRequestDTO(
                 provider: $resolved['provider'],
                 model: $resolved['model'],
-                systemPrompt: <<<'PROMPT'
+                systemPrompt: <<<PROMPT
                 Analyze the task input for ambiguity. Return ONLY valid JSON (no markdown, no prose).
 
                 Shape:
@@ -99,10 +104,11 @@ class DetectClarificationNeeded
                 - Use date for calendar-like answers.
                 - Fall back to textarea ONLY when the question is truly open-ended.
                 - Omit form_schema entirely if a plain textarea is best — the renderer will default to one.
-                - Never include more than 6 fields. Keep it minimal.
+                - Use one field per question, and prefer ready-made options the person can pick.
+                - Never include more than {$maxFields} fields. Keep it minimal.
                 PROMPT,
                 userPrompt: json_encode($ctx->input),
-                maxTokens: 512,
+                maxTokens: 2048,
                 userId: $ctx->userId,
                 teamId: $ctx->teamId,
                 agentId: $ctx->agent->id,
@@ -170,7 +176,8 @@ class DetectClarificationNeeded
         }
 
         $fields = [];
-        foreach (array_slice($raw['fields'], 0, 6) as $i => $field) {
+        $usedNames = [];
+        foreach (array_slice($raw['fields'], 0, self::MAX_FIELDS) as $i => $field) {
             if (! is_array($field)) {
                 continue;
             }
@@ -184,8 +191,14 @@ class DetectClarificationNeeded
             $name = preg_replace('/[^a-z0-9_]/i', '_', $name) ?? "field_{$i}";
             $name = substr($name, 0, 40) ?: "field_{$i}";
 
+            $base = $name;
+            for ($n = 2; isset($usedNames[$name]); $n++) {
+                $name = substr($base, 0, 40 - strlen("_{$n}"))."_{$n}";
+            }
+            $usedNames[$name] = true;
+
             $label = is_string($field['label'] ?? null) ? strip_tags($field['label']) : '';
-            $label = substr($label, 0, 200);
+            $label = mb_substr($label, 0, 200);
 
             $sanitized = [
                 'name' => $name,
@@ -195,11 +208,11 @@ class DetectClarificationNeeded
             ];
 
             if (isset($field['help']) && is_string($field['help'])) {
-                $sanitized['help'] = substr(strip_tags($field['help']), 0, 200);
+                $sanitized['help'] = mb_substr(strip_tags($field['help']), 0, 200);
             }
 
             if (isset($field['placeholder']) && is_string($field['placeholder'])) {
-                $sanitized['placeholder'] = substr(strip_tags($field['placeholder']), 0, 100);
+                $sanitized['placeholder'] = mb_substr(strip_tags($field['placeholder']), 0, 100);
             }
 
             if (in_array($type, ['select', 'multi_select', 'radio_cards'], true)) {
@@ -214,8 +227,8 @@ class DetectClarificationNeeded
                         continue;
                     }
                     $options[] = [
-                        'value' => substr($value, 0, 100),
-                        'label' => substr($optLabel ?? $value, 0, 100),
+                        'value' => mb_substr($value, 0, 100),
+                        'label' => mb_substr($optLabel ?? $value, 0, 100),
                     ];
                 }
 
