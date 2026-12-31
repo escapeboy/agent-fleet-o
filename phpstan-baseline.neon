@@ -15481,38 +15481,8 @@ parameters:
 			path: app/Mcp/Tools/Workflow/WorkflowDuplicateTool.php
 
 		-
-			message: '#^Missing parameter \$thesis \(string\) in call to method App\\Domain\\Experiment\\Actions\\CreateExperimentAction\:\:execute\(\)\.$#'
-			identifier: argument.missing
-			count: 1
-			path: app/Mcp/Tools/Workflow/WorkflowGatewayTool.php
-
-		-
-			message: '#^Missing parameter \$title \(string\) in call to method App\\Domain\\Experiment\\Actions\\CreateExperimentAction\:\:execute\(\)\.$#'
-			identifier: argument.missing
-			count: 1
-			path: app/Mcp/Tools/Workflow/WorkflowGatewayTool.php
-
-		-
-			message: '#^Missing parameter \$track \(string\) in call to method App\\Domain\\Experiment\\Actions\\CreateExperimentAction\:\:execute\(\)\.$#'
-			identifier: argument.missing
-			count: 1
-			path: app/Mcp/Tools/Workflow/WorkflowGatewayTool.php
-
-		-
 			message: '#^Offset ''input_schema'' on string on left side of \?\? does not exist\.$#'
 			identifier: nullCoalesce.offset
-			count: 1
-			path: app/Mcp/Tools/Workflow/WorkflowGatewayTool.php
-
-		-
-			message: '#^Unknown parameter \$input in call to method App\\Domain\\Experiment\\Actions\\CreateExperimentAction\:\:execute\(\)\.$#'
-			identifier: argument.unknown
-			count: 1
-			path: app/Mcp/Tools/Workflow/WorkflowGatewayTool.php
-
-		-
-			message: '#^Unknown parameter \$name in call to method App\\Domain\\Experiment\\Actions\\CreateExperimentAction\:\:execute\(\)\.$#'
-			identifier: argument.unknown
 			count: 1
 			path: app/Mcp/Tools/Workflow/WorkflowGatewayTool.php
 
