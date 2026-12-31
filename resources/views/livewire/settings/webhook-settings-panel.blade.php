@@ -20,8 +20,23 @@
                             <span class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium {{ $endpoint->is_active ? 'bg-green-100 text-green-700' : 'bg-(--color-surface-alt) text-(--color-on-surface-muted)' }}">
                                 {{ $endpoint->is_active ? 'Active' : 'Inactive' }}
                             </span>
+                            @if($endpoint->isFailing())
+                                <span class="inline-flex items-center rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700">Failing</span>
+                            @endif
                         </div>
                         <p class="mt-0.5 truncate text-sm text-(--color-on-surface-muted)">{{ $endpoint->url }}</p>
+                        <p class="mt-0.5 break-words text-sm {{ $endpoint->isFailing() ? 'text-red-600' : 'text-(--color-on-surface-muted)' }}">
+                            @if($endpoint->isFailing())
+                                Last delivery failed {{ $endpoint->last_delivery_at?->diffForHumans() }} - {{ $endpoint->failure_count }} consecutive {{ \Illuminate\Support\Str::plural('failure', $endpoint->failure_count) }}
+                                @if($endpoint->last_delivery_error)
+                                    : {{ $endpoint->last_delivery_error }}
+                                @endif
+                            @elseif($endpoint->last_delivery_status === 'succeeded')
+                                Last delivery succeeded {{ $endpoint->last_delivery_at?->diffForHumans() }}
+                            @else
+                                No deliveries yet
+                            @endif
+                        </p>
                         <div class="mt-1 flex flex-wrap gap-1">
                             @foreach($endpoint->events ?? [] as $event)
                                 <span class="inline-flex items-center rounded bg-blue-50 px-1.5 py-0.5 text-xs text-blue-700">{{ $event }}</span>
