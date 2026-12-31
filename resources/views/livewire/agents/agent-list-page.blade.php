@@ -36,6 +36,11 @@
             @endforeach
         </x-form-select>
 
+        <x-form-select wire:model.live="lastRunFilter" aria-label="Filter by last run" toolparamdescription="Filter by the newest run: failed">
+            <option value="">Any last run</option>
+            <option value="failed">Last run failed</option>
+        </x-form-select>
+
         <a href="{{ route('agents.templates') }}"
             class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
             Templates
@@ -117,7 +122,8 @@
                     <x-sortable-th field="name" :sort-field="$sortField" :sort-direction="$sortDirection" class="px-3 py-2 md:px-6 md:py-3">Name</x-sortable-th>
                     <th class="hidden md:table-cell px-3 py-2 md:px-6 md:py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Role</th>
                     <x-sortable-th field="status" :sort-field="$sortField" :sort-direction="$sortDirection" class="px-3 py-2 md:px-6 md:py-3">Status</x-sortable-th>
-                    <th class="hidden md:table-cell px-3 py-2 md:px-6 md:py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Provider</th>
+                    <th class="hidden md:table-cell px-3 py-2 md:px-6 md:py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Last run</th>
+                    <th class="hidden md:table-cell px-3 py-2 md:px-6 md:py-3 xl:w-48 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Provider</th>
                     <th class="hidden md:table-cell px-3 py-2 md:px-6 md:py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Owner</th>
                     <th class="hidden md:table-cell px-3 py-2 md:px-6 md:py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Skills</th>
                     <th class="hidden md:table-cell px-3 py-2 md:px-6 md:py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Risk</th>
@@ -152,6 +158,12 @@
                                 <x-agent-status-indicator :status="$agent->status->value" size="sm" />
                                 <x-status-badge :status="$agent->status->value" />
                             </div>
+                            <div class="mt-1 md:hidden">
+                                @include('livewire.agents.partials.last-run', ['agent' => $agent])
+                            </div>
+                        </td>
+                        <td class="hidden md:table-cell px-3 py-3 md:px-6 md:py-4">
+                            @include('livewire.agents.partials.last-run', ['agent' => $agent])
                         </td>
                         <td class="hidden md:table-cell px-3 py-3 md:px-6 md:py-4 text-sm text-gray-500">
                             <x-agent-vendor-badge :provider="$agent->provider" :model="$agent->model" />
@@ -195,8 +207,8 @@
                         <td class="hidden md:table-cell px-3 py-3 md:px-6 md:py-4 text-sm text-gray-500">{{ $agent->created_at->diffForHumans() }}</td>
                     </tr>
                 @empty
-                    <x-empty-state :colspan="9" noun="agents"
-                        :filtered="$search !== '' || $statusFilter !== '' || $scopeFilter !== 'all' || $ownerFilter !== ''"
+                    <x-empty-state :colspan="10" noun="agents"
+                        :filtered="$search !== '' || $statusFilter !== '' || $scopeFilter !== 'all' || $ownerFilter !== '' || $lastRunFilter !== ''"
                         :create-url="$canCreate ? route('agents.create') : null" />
                 @endforelse
             </tbody>

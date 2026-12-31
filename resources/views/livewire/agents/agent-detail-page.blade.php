@@ -1329,10 +1329,10 @@
                             <th class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Actions</th>
                         </tr>
                     </thead>
-                    <tbody class="divide-y divide-gray-200" x-data="{ openRun: null }">
+                    <tbody class="divide-y divide-gray-200" x-data="{ openRun: @js($openRunId) }">
                         @forelse($executions as $exec)
                             @php $existingFeedback = $feedbackByExecution[$exec->id] ?? null; @endphp
-                            <tr wire:key="run-{{ $exec->id }}">
+                            <tr wire:key="run-{{ $exec->id }}" id="run-{{ $exec->id }}">
                                 <td class="px-6 py-4"><x-status-badge :status="$exec->status" /></td>
                                 <td class="px-6 py-4 text-sm text-gray-500">
                                     @if($exec->tool_calls_count > 0)

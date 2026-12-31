@@ -66,6 +66,10 @@ class AgentDetailPage extends Component
 
     public string $activeTab = 'overview';
 
+    /** Run linked with ?run=, expanded on the Executions tab. */
+    #[Locked]
+    public ?string $openRunId = null;
+
     /** YAML document pasted into the Tools tab import panel (AgentToolApprovals). */
     public string $toolApprovalYamlImport = '';
 
@@ -268,6 +272,15 @@ class AgentDetailPage extends Component
         $this->editOutputSchemaMaxRetries = $this->agent->output_schema_max_retries;
 
         $this->restoreLatestRunTask();
+
+        // A non-UUID would raise a PostgreSQL 22P02 (500), so check before querying.
+        $runId = request()->query('run');
+        if (is_string($runId) && Str::isUuid($runId)
+            && AgentExecution::where('agent_id', $agent->id)->whereKey($runId)->exists()) {
+            // PostgreSQL matches any case but returns lowercase ids; the view compares strings.
+            $this->openRunId = strtolower($runId);
+            $this->activeTab = 'executions';
+        }
     }
 
     /**
@@ -1409,6 +1422,18 @@ class AgentDetailPage extends Component
             ->orderByDesc('created_at')
             ->limit(20)
             ->get();
+
+        // A linked run can be older than the listed ones: add it so the link still opens it.
+        if ($this->openRunId !== null && ! $executions->contains('id', $this->openRunId)) {
+            $linkedRun = AgentExecution::where('agent_id', $this->agent->id)
+                ->with('triggeredBy:id,name')
+                ->whereKey($this->openRunId)
+                ->first();
+
+            if ($linkedRun !== null) {
+                $executions->push($linkedRun);
+            }
+        }
 
         $feedbackByExecution = AgentFeedback::where('agent_id', $this->agent->id)
             ->whereIn('agent_execution_id', $executions->pluck('id'))
