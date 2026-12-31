@@ -42,7 +42,7 @@ class ListEmptyStateTest extends TestCase
     public static function listPages(): array
     {
         return [
-            'agents' => [AgentListPage::class, 'agents', 'agents.create', ['search' => '', 'statusFilter' => '', 'scopeFilter' => 'all', 'ownerFilter' => '']],
+            'agents' => [AgentListPage::class, 'agents', 'agents.create', ['search' => '', 'statusFilter' => '', 'scopeFilter' => 'all', 'ownerFilter' => '', 'lastRunFilter' => '']],
             'crews' => [CrewListPage::class, 'crews', 'crews.create', ['search' => '', 'statusFilter' => '']],
             'workflows' => [WorkflowListPage::class, 'workflows', 'workflows.create', ['search' => '', 'statusFilter' => '']],
             'experiments' => [ExperimentListPage::class, 'experiments', null, ['search' => '', 'statusFilter' => '', 'trackFilter' => '']],

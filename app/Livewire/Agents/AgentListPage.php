@@ -33,6 +33,10 @@ class AgentListPage extends Component
     #[Url]
     public string $ownerFilter = '';
 
+    /** '' = any last run, 'failed' = the newest run failed. */
+    #[Url]
+    public string $lastRunFilter = '';
+
     #[Url]
     public bool $showDeleted = false;
 
@@ -70,6 +74,11 @@ class AgentListPage extends Component
     }
 
     public function updatedOwnerFilter(): void
+    {
+        $this->resetPage();
+    }
+
+    public function updatedLastRunFilter(): void
     {
         $this->resetPage();
     }
@@ -112,7 +121,7 @@ class AgentListPage extends Component
 
     public function clearFilters(): void
     {
-        $this->reset(['search', 'statusFilter', 'scopeFilter', 'ownerFilter']);
+        $this->reset(['search', 'statusFilter', 'scopeFilter', 'ownerFilter', 'lastRunFilter']);
         $this->resetPage();
     }
 
@@ -144,7 +153,14 @@ class AgentListPage extends Component
         $query = Agent::query()->notChatbotAgent()
             ->with('owner:id,name')
             ->withCount('skills')
-            ->withCount(['evolutionProposals as pending_evolution_proposals_count' => fn ($q) => $q->where('status', EvolutionProposalStatus::Pending)]);
+            ->withCount(['evolutionProposals as pending_evolution_proposals_count' => fn ($q) => $q->where('status', EvolutionProposalStatus::Pending)])
+            ->withLatestExecution();
+
+        if ($this->lastRunFilter === 'failed') {
+            $query->whereLatestExecutionStatus('failed');
+        } elseif ($this->lastRunFilter !== '') {
+            $this->lastRunFilter = '';
+        }
 
         if ($this->search) {
             $query->where(function ($q) {

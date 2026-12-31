@@ -261,6 +261,55 @@ class Agent extends Model
         return $this->hasMany(AgentExecution::class)->orderByDesc('created_at');
     }
 
+    /**
+     * The newest run. Only populated through scopeWithLatestExecution(), which selects latest_execution_id.
+     *
+     * @return BelongsTo<AgentExecution, $this>
+     */
+    public function latestExecution(): BelongsTo
+    {
+        return $this->belongsTo(AgentExecution::class, 'latest_execution_id');
+    }
+
+    /**
+     * @param  Builder<Agent>  $query
+     * @return Builder<Agent>
+     */
+    public function scopeWithLatestExecution(Builder $query): Builder
+    {
+        return $query
+            ->addSelect(['latest_execution_id' => self::latestExecutionQuery()->select('agent_executions.id')])
+            ->with('latestExecution:id,agent_id,status,created_at');
+    }
+
+    /**
+     * @param  Builder<Agent>  $query
+     * @return Builder<Agent>
+     */
+    public function scopeWhereLatestExecutionStatus(Builder $query, string $status): Builder
+    {
+        // where(subquery, '=', $status) written raw: PHPStan rejects a builder as the column.
+        $latest = self::latestExecutionQuery()->select('agent_executions.status')->toBase();
+
+        return $query->whereRaw('('.$latest->toSql().') = ?', [...$latest->getBindings(), $status]);
+    }
+
+    /**
+     * Correlated subquery for an agent's newest run. TeamScope stays active, so
+     * only the current team's runs count, also for agents without a team.
+     * latestOfMany() is avoided: it needs max() on the UUID key.
+     *
+     * @return Builder<AgentExecution>
+     */
+    private static function latestExecutionQuery(): Builder
+    {
+        return AgentExecution::query()
+            ->whereColumn('agent_executions.agent_id', 'agents.id')
+            ->orderByDesc('agent_executions.created_at')
+            ->orderByDesc('agent_executions.id')
+            ->limit(1);
+    }
+
     public function evolutionProposals(): HasMany
     {
         return $this->hasMany(EvolutionProposal::class)->orderByDesc('created_at');

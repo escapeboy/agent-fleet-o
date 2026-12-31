@@ -66,6 +66,10 @@ class AgentDetailPage extends Component
 
     public string $activeTab = 'overview';
 
+    /** Run linked with ?run=, expanded on the Executions tab. */
+    #[Locked]
+    public ?string $openRunId = null;
+
     /** YAML document pasted into the Tools tab import panel (AgentToolApprovals). */
     public string $toolApprovalYamlImport = '';
 
@@ -268,6 +272,14 @@ class AgentDetailPage extends Component
         $this->editOutputSchemaMaxRetries = $this->agent->output_schema_max_retries;
 
         $this->restoreLatestRunTask();
+
+        // A non-UUID would raise a PostgreSQL 22P02 (500), so check before querying.
+        $runId = request()->query('run');
+        if (is_string($runId) && Str::isUuid($runId)
+            && AgentExecution::where('agent_id', $agent->id)->whereKey($runId)->exists()) {
+            $this->openRunId = $runId;
+            $this->activeTab = 'executions';
+        }
     }
 
     /**
