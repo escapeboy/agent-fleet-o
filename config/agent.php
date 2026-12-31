@@ -139,6 +139,10 @@ return [
     | Critical — throw ToolLoopCriticalException and fail the execution.
     | Global   — rolling 1-hour per-team step count that pauses all agents.
     |
+    | The identical-call (semantic_critical_threshold) and repeated-error
+    | (repeated_error_threshold) rules also act during the tool loop of an agent
+    | run: once one is reached no further tool runs and the execution fails.
+    |
     | Inspired by BroodMind's BROODMIND_TOOL_LOOP_* env vars.
     */
     'tool_loop' => [
@@ -148,6 +152,8 @@ return [
         // Semantic loop detection: fires when the exact same tool call set repeats
         'semantic_warn_threshold' => (int) env('AGENT_TOOL_LOOP_SEMANTIC_WARN', 3),
         'semantic_critical_threshold' => (int) env('AGENT_TOOL_LOOP_SEMANTIC_CRITICAL', 5),
+        // Consecutive identical errors from one tool, whatever the arguments. 0 disables it.
+        'repeated_error_threshold' => (int) env('AGENT_TOOL_LOOP_REPEATED_ERROR', 5),
     ],
 
     /*
