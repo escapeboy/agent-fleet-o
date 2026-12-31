@@ -125,10 +125,10 @@ class DeliverWorkflowResultsJob implements ShouldQueue
                 Log::info('DeliverWorkflowResultsJob: Results are waiting for approval', [
                     'run_id' => $run->id,
                     'channel' => $channel,
-                    'project_id' => $project->id,
+                    'project_id' => $project->getKey(),
                 ]);
             } else {
-                $failure =ProjectRunDeliveryFailure::fromAction($action);
+                $failure = ProjectRunDeliveryFailure::fromAction($action);
                 $this->recordOutcome($run, $failure);
 
                 Log::warning('DeliverWorkflowResultsJob: Results not delivered', [

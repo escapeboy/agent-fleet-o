@@ -179,7 +179,7 @@ class EditProjectForm extends Component
         // A channel set through the API may not be offered here; it must not block saving other fields.
         $rules['deliveryChannel'] = Rule::in([
             'none', 'email', 'slack', 'telegram', 'webhook', 'github_issue',
-            $this->project->delivery_config['channel'] ?? 'none',
+            ((array) $this->project->getAttribute('delivery_config'))['channel'] ?? 'none',
         ]);
 
         if (! in_array($this->deliveryChannel, ['none', 'github_issue'], true)) {
