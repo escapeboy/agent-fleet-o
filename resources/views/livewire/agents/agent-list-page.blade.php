@@ -123,7 +123,7 @@
                     <th class="hidden md:table-cell px-3 py-2 md:px-6 md:py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Role</th>
                     <x-sortable-th field="status" :sort-field="$sortField" :sort-direction="$sortDirection" class="px-3 py-2 md:px-6 md:py-3">Status</x-sortable-th>
                     <th class="hidden md:table-cell px-3 py-2 md:px-6 md:py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Last run</th>
-                    <th class="hidden md:table-cell px-3 py-2 md:px-6 md:py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Provider</th>
+                    <th class="hidden md:table-cell px-3 py-2 md:px-6 md:py-3 xl:w-48 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Provider</th>
                     <th class="hidden md:table-cell px-3 py-2 md:px-6 md:py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Owner</th>
                     <th class="hidden md:table-cell px-3 py-2 md:px-6 md:py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Skills</th>
                     <th class="hidden md:table-cell px-3 py-2 md:px-6 md:py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Risk</th>
