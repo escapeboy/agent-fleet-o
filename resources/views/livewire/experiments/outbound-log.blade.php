@@ -38,6 +38,7 @@
                             'google_chat'     => isset($target['webhook_url']) ? parse_url($target['webhook_url'], PHP_URL_HOST) : null,
                             'signal_protocol' => $target['recipient'] ?? null,
                             'matrix'          => $target['room_id'] ?? null,
+                            'github_issue'    => isset($target['owner'], $target['repo'], $target['issue_number']) ? "{$target['owner']}/{$target['repo']}#{$target['issue_number']}" : null,
                             default           => null,
                         };
 

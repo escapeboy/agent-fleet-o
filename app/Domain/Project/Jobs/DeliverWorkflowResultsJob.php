@@ -10,6 +10,7 @@ use App\Domain\Outbound\Models\OutboundProposal;
 use App\Domain\Project\Enums\ProjectRunDeliveryFailure;
 use App\Domain\Project\Enums\ProjectRunDeliveryStatus;
 use App\Domain\Project\Models\ProjectRun;
+use App\Domain\Project\Services\GitHubIssueTargetResolver;
 use App\Models\Artifact;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -71,11 +72,27 @@ class DeliverWorkflowResultsJob implements ShouldQueue
             }
         }
 
-        $target = $this->buildTarget($channel, $deliveryConfig);
+        if ($channel === 'github_issue') {
+            // The issue comes only from the signal that started the run, never from the delivery config.
+            $target = app(GitHubIssueTargetResolver::class)->resolve($run);
+
+            if ($target === null) {
+                Log::info('DeliverWorkflowResultsJob: Run was not started by a GitHub issue, skipping', [
+                    'run_id' => $this->projectRunId,
+                    'project_id' => $project->getKey(),
+                ]);
+
+                return;
+            }
+        } else {
+            $target = $this->buildTarget($channel, $deliveryConfig);
+        }
 
         // For signal-triggered email replies, use the reply draft as body (not the full output dump)
         $signalPayload = $experiment->meta['signal_payload'] ?? null;
-        if ($channel === 'email' && $signalPayload) {
+        if ($channel === 'github_issue') {
+            $content = $this->buildGitHubIssueContent($summary, $deliveryConfig);
+        } elseif ($channel === 'email' && $signalPayload) {
             $content = $this->buildEmailReplyContent($experiment, $signalPayload);
         } else {
             $content = $this->buildContent($project, $run, $summary, $deliveryConfig);
@@ -213,6 +230,23 @@ class DeliverWorkflowResultsJob implements ShouldQueue
 
         return [
             'subject' => $title,
+            'body' => $body,
+            'text' => $body,
+        ];
+    }
+
+    /** Issues can be public, so the project title and artifact links are left out. */
+    private function buildGitHubIssueContent(string $summary, array $config): array
+    {
+        // A zero-width space after "@" stops the output from pinging people. Email addresses are kept.
+        $safe = (string) preg_replace('/(?<![A-Za-z0-9])@(?=[A-Za-z0-9_-])/', "@\u{200B}", $summary);
+
+        // GitHub limits the size of a comment.
+        $limit = ($config['format'] ?? 'summary') === 'summary' ? 2000 : 60000;
+
+        $body = $this->truncateSummary($safe, $limit)."\n\n---\n\n_This is an automated reply._";
+
+        return [
             'body' => $body,
             'text' => $body,
         ];

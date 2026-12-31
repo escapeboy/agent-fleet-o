@@ -4,6 +4,7 @@ namespace Tests\Feature\Domain\Outbound;
 
 use App\Domain\Outbound\Connectors\DiscordConnector;
 use App\Domain\Outbound\Connectors\DummyConnector;
+use App\Domain\Outbound\Connectors\GitHubIssueConnector;
 use App\Domain\Outbound\Connectors\GoogleChatConnector;
 use App\Domain\Outbound\Connectors\MatrixConnector;
 use App\Domain\Outbound\Connectors\SignalProtocolConnector;
@@ -54,6 +55,8 @@ class CoreChannelDriversTest extends TestCase
             'matrix' => ['matrix', MatrixConnector::class],
             'signal_protocol' => ['signal_protocol', SignalProtocolConnector::class],
             'supabase_realtime' => ['supabase_realtime', SupabaseRealtimeConnector::class],
+            // Takes its credentials from the team's GitHub integration.
+            'github_issue' => ['github_issue', GitHubIssueConnector::class],
         ];
     }
 

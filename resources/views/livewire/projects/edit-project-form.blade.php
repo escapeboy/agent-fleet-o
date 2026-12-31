@@ -214,15 +214,23 @@
                 <h3 class="mb-3 text-sm font-semibold uppercase tracking-wider text-gray-500">Result Delivery (optional)</h3>
                 <div class="space-y-4 rounded-lg border border-gray-100 bg-gray-50/50 p-4">
                     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                        <x-form-select wire:model.live="deliveryChannel" label="Delivery Channel">
+                        <x-form-select wire:model.live="deliveryChannel" label="Delivery Channel"
+                            :error="$errors->first('deliveryChannel')">
                             <option value="none">No delivery</option>
                             <option value="email">Email</option>
                             <option value="slack">Slack</option>
                             <option value="telegram">Telegram</option>
                             <option value="webhook">Webhook</option>
+                            <option value="github_issue">GitHub issue comment</option>
                         </x-form-select>
 
-                        @if($deliveryChannel !== 'none')
+                        @if($deliveryChannel === 'github_issue')
+                            <p class="self-center text-xs text-gray-500">
+                                The result is posted on the issue that started the run. This needs a connected GitHub
+                                integration with permission to comment. Runs not started by an issue are skipped.
+                                Anyone who can see the issue can read the comment.
+                            </p>
+                        @elseif($deliveryChannel !== 'none')
                             <x-form-input wire:model="deliveryTarget" label="Target"
                                 type="text"
                                 placeholder="{{ match($deliveryChannel) {

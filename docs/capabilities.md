@@ -105,6 +105,7 @@ Send messages to external platforms. `app/Domain/Outbound/Connectors/`.
 | `matrix` | — | Matrix room |
 | `signal_protocol` | — | Signal encrypted |
 | `supabase_realtime` | — | Supabase Realtime broadcast |
+| `github_issue` | — | Comment on the GitHub issue that started a project run. Uses the GitHub integration; no settings page of its own |
 | `notification` | — | In-app only |
 | `dummy` | — | No-op (testing) |
 

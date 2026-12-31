@@ -30,7 +30,7 @@ class OutboundProposalListTool extends Tool
             'status' => $schema->string()
                 ->description('Filter by status: pending_approval, approved, rejected, expired, cancelled'),
             'channel' => $schema->string()
-                ->description('Filter by channel: email, webhook, notification, telegram, slack, whatsapp, discord, teams, google_chat, signal_protocol, matrix, supabase_realtime, ntfy'),
+                ->description('Filter by channel: email, webhook, notification, telegram, slack, whatsapp, discord, teams, google_chat, signal_protocol, matrix, supabase_realtime, ntfy, github_issue'),
             'limit' => $schema->integer()
                 ->description('Max proposals to return (1–100, default 25)')
                 ->default(25),

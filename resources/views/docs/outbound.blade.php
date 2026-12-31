@@ -119,6 +119,13 @@
                     </td>
                 </tr>
                 <tr>
+                    <td class="py-2.5 pl-4 pr-6 font-medium text-gray-900">GitHub issue comment</td>
+                    <td class="py-2.5 pr-4 text-xs text-gray-600">
+                        Post a project run's result as a comment on the GitHub issue that started it. Uses the
+                        connected GitHub integration and has no settings page of its own.
+                    </td>
+                </tr>
+                <tr>
                     <td class="py-2.5 pl-4 pr-6 font-medium text-gray-900">Custom</td>
                     <td class="py-2.5 pr-4 text-xs text-gray-600">
                         Implement the <code class="rounded bg-gray-100 px-1">OutboundConnectorInterface</code>
