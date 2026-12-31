@@ -5,6 +5,7 @@ namespace App\Domain\Outbound\Managers;
 use App\Domain\Outbound\Connectors\DiscordConnector;
 use App\Domain\Outbound\Connectors\DummyConnector;
 use App\Domain\Outbound\Connectors\EmailConnectorDispatcher;
+use App\Domain\Outbound\Connectors\GitHubIssueConnector;
 use App\Domain\Outbound\Connectors\GoogleChatConnector;
 use App\Domain\Outbound\Connectors\MatrixConnector;
 use App\Domain\Outbound\Connectors\NotificationConnector;
@@ -23,7 +24,8 @@ use Illuminate\Support\Manager;
  * Laravel Manager for outbound connector resolution.
  *
  * Core drivers: email, webhook, notification, whatsapp, ntfy, telegram, slack,
- * discord, teams, google_chat, matrix, signal_protocol, supabase_realtime, dummy.
+ * discord, teams, google_chat, matrix, signal_protocol, supabase_realtime,
+ * github_issue, dummy.
  * Plugins extend via: $manager->extend('custom', fn ($app) => new CustomConnector);
  *
  * Usage:
@@ -101,6 +103,11 @@ class OutboundConnectorManager extends Manager
     protected function createSupabaseRealtimeDriver(): OutboundConnectorInterface
     {
         return $this->container->make(SupabaseRealtimeConnector::class);
+    }
+
+    protected function createGithubIssueDriver(): OutboundConnectorInterface
+    {
+        return $this->container->make(GitHubIssueConnector::class);
     }
 
     protected function createDummyDriver(): OutboundConnectorInterface

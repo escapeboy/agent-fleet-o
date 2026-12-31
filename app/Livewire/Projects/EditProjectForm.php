@@ -15,6 +15,7 @@ use App\Domain\Tool\Models\Tool;
 use App\Domain\Workflow\Enums\WorkflowStatus;
 use App\Domain\Workflow\Models\Workflow;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\Rule;
 use Livewire\Component;
 
 class EditProjectForm extends Component
@@ -175,7 +176,13 @@ class EditProjectForm extends Component
             }
         }
 
-        if ($this->deliveryChannel !== 'none') {
+        // A channel set through the API may not be offered here; it must not block saving other fields.
+        $rules['deliveryChannel'] = Rule::in([
+            'none', 'email', 'slack', 'telegram', 'webhook', 'github_issue',
+            ((array) $this->project->getAttribute('delivery_config'))['channel'] ?? 'none',
+        ]);
+
+        if (! in_array($this->deliveryChannel, ['none', 'github_issue'], true)) {
             $rules['deliveryTarget'] = 'required|max:500';
         }
 
@@ -219,7 +226,7 @@ class EditProjectForm extends Component
         ];
         if ($this->deliveryChannel !== 'none') {
             $deliveryConfig['channel'] = $this->deliveryChannel;
-            $deliveryConfig['target'] = $this->deliveryTarget;
+            $deliveryConfig['target'] = $this->deliveryChannel === 'github_issue' ? '' : $this->deliveryTarget;
             $deliveryConfig['format'] = $this->deliveryFormat;
         }
 

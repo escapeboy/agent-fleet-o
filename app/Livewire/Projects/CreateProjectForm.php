@@ -81,7 +81,9 @@ class CreateProjectForm extends Component
             'workflowId' => "nullable|exists:workflows,id,team_id,{$teamId}",
         ];
 
-        if ($this->deliveryChannel !== 'none') {
+        $rules['deliveryChannel'] = 'in:none,email,slack,telegram,webhook,github_issue';
+
+        if (! in_array($this->deliveryChannel, ['none', 'github_issue'], true)) {
             $rules['deliveryTarget'] = 'required|max:500';
         }
 
@@ -175,7 +177,7 @@ class CreateProjectForm extends Component
         if ($this->deliveryChannel !== 'none') {
             $deliveryConfig = [
                 'channel' => $this->deliveryChannel,
-                'target' => $this->deliveryTarget,
+                'target' => $this->deliveryChannel === 'github_issue' ? '' : $this->deliveryTarget,
                 'format' => $this->deliveryFormat,
             ];
         }

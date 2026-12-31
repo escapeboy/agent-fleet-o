@@ -19,6 +19,7 @@ enum OutboundChannel: string
     case Matrix = 'matrix';
     case SupabaseRealtime = 'supabase_realtime';
     case Ntfy = 'ntfy';
+    case GitHubIssue = 'github_issue';
 
     /**
      * Whether this is a core channel with a built-in connector.
