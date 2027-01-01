@@ -1490,8 +1490,8 @@
 
                 @can('edit-content')
                     @if($restoreRows !== null)
-                        <div class="rounded-xl border border-amber-300 bg-white p-4" wire:key="restore-{{ $restoringRevisionId }}" x-data x-init="$el.scrollIntoView({ behavior: 'smooth', block: 'nearest' })">
-                            <h3 class="text-sm font-semibold text-gray-800">Restore version before this change</h3>
+                        <div class="rounded-xl border border-amber-300 bg-white p-4 focus:outline-none focus:ring-2 focus:ring-amber-500" wire:key="restore-{{ $restoringRevisionId }}" role="region" aria-labelledby="restore-revision-title" tabindex="-1" x-data x-init="$el.focus({ preventScroll: true }); $el.scrollIntoView({ behavior: 'smooth', block: 'nearest' })">
+                            <h3 id="restore-revision-title" class="text-sm font-semibold text-gray-800">Restore version before this change</h3>
                             @if($restoreRows === [])
                                 <p class="mt-2 text-sm text-gray-600">Nothing would change: the agent already has these values.</p>
                             @else
@@ -1535,7 +1535,7 @@
                             <div class="mt-3 flex gap-2">
                                 @if($restoreRows !== [])
                                     <button type="button" wire:click="restoreRevision" wire:loading.attr="disabled" wire:target="restoreRevision"
-                                        class="rounded-lg bg-amber-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-amber-700 disabled:opacity-50">
+                                        class="rounded-lg bg-amber-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-amber-800 disabled:opacity-50">
                                         <span wire:loading.remove wire:target="restoreRevision">Confirm</span>
                                         <span wire:loading wire:target="restoreRevision">Restoring…</span>
                                     </button>
