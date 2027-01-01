@@ -50,6 +50,7 @@ use App\Domain\Tool\Models\ToolSearchLog;
 use App\Domain\Tool\Services\ToolApprovalGate;
 use App\Infrastructure\AI\Enums\ReasoningEffort;
 use App\Infrastructure\AI\Exceptions\BridgeNotConnectedException;
+use App\Infrastructure\AI\Gateways\ClaudeCodeSettingsBuilder;
 use App\Infrastructure\AI\Services\ClaudeCodeCommandRuleHook;
 use App\Infrastructure\AI\Services\ProviderResolver;
 use App\Support\LlmDefaults;
@@ -173,7 +174,7 @@ class AgentDetailPage extends Component
     /** Command typed into the "Test a command" box. It is never run. */
     public string $commandToTest = '';
 
-    /** @var array{action: string, label: string, matched: list<array{rule: string, granted: bool}>, unverifiable: bool, enforced: bool}|null */
+    /** @var array{action: string, label: string, matched: list<array{rule: string, granted: bool}>, unverifiable: bool, approvable: bool, enforced: bool}|null */
     #[Locked]
     public ?array $commandTestResult = null;
 
@@ -450,7 +451,8 @@ class AgentDetailPage extends Component
 
         $this->commandTestResult = null;
         $this->resetValidation(['commandToTest', 'editCommandRules']);
-        $this->validate(['commandToTest' => 'required|string|max:2000']);
+        // Not validate(): it would clear the errors of a failed save on other fields.
+        $this->validateOnly('commandToTest', ['commandToTest' => 'required|string|max:2000']);
 
         $rules = $this->parseCommandRules();
         if ($rules === null) {
@@ -465,23 +467,36 @@ class AgentDetailPage extends Component
                 'label' => CommandRuleAction::Allow->label(),
                 'matched' => [],
                 'unverifiable' => false,
+                'approvable' => false,
                 'enforced' => false,
             ];
 
             return;
         }
 
+        $config = $this->agent->config ?? [];
         $result = (new CommandRuleMatcher)->explain(
             $this->commandToTest,
             $rules,
-            app(ClaudeCodeCommandRuleHook::class)->grantPrefixes($this->agent->config ?? []),
+            app(ClaudeCodeCommandRuleHook::class)->grantPrefixes($config),
         );
+
+        // Same limits as CreatePermissionDenialProposalsAction: no approval
+        // request for a sudo prefix, nor when the agent's shell is off.
+        $approvable = $result['action'] === CommandRuleAction::Ask
+            && ! $result['unverifiable']
+            && ($config['allow_shell'] ?? true) !== false
+            && array_all(
+                $result['rules'],
+                fn (string $prefix): bool => ClaudeCodeSettingsBuilder::isGrantableAllowRule("Bash({$prefix}:*)"),
+            );
 
         $this->commandTestResult = [
             'action' => $result['action']->value,
             'label' => $result['action']->label(),
             'matched' => $result['matched'],
             'unverifiable' => $result['unverifiable'],
+            'approvable' => $approvable,
             'enforced' => true,
         ];
     }

@@ -194,6 +194,50 @@ class AgentDetailCommandRulesTest extends TestCase
             ->assertSee('lifted by an existing approval');
     }
 
+    public function test_an_approval_is_only_promised_when_one_can_be_given(): void
+    {
+        $promise = 'In a run this command is refused now, and an approval applies';
+        $noApproval = 'no approval can lift it';
+
+        $this->editor()
+            ->set('editCommandRules', "ask: git push\nask: sudo")
+            ->set('commandToTest', 'git push')
+            ->call('testCommand')
+            ->assertSet('commandTestResult.approvable', true)
+            ->assertSee($promise)
+            ->assertDontSee($noApproval)
+            ->set('commandToTest', 'git push && sudo reboot')
+            ->call('testCommand')
+            ->assertSet('commandTestResult.action', 'ask')
+            ->assertSet('commandTestResult.approvable', false)
+            ->assertSee($noApproval)
+            ->assertDontSee($promise);
+
+        $this->agent->update(['config' => ['allow_shell' => false]]);
+
+        $this->editor()
+            ->set('commandToTest', 'git push')
+            ->call('testCommand')
+            ->assertSet('commandTestResult.action', 'ask')
+            ->assertSee($noApproval)
+            ->assertDontSee($promise);
+    }
+
+    public function test_testing_a_command_keeps_the_errors_of_a_failed_save(): void
+    {
+        $this->editor()
+            ->set('editName', '')
+            ->call('save')
+            ->assertHasErrors(['editName'])
+            ->call('testCommand')
+            ->assertHasErrors(['editName', 'commandToTest'])
+            ->set('commandToTest', 'ls')
+            ->call('testCommand')
+            ->assertHasErrors(['editName'])
+            ->assertHasNoErrors(['commandToTest'])
+            ->assertSet('commandTestResult.action', 'allow');
+    }
+
     public function test_invalid_rule_line_gives_an_error_and_no_result(): void
     {
         $this->editor()

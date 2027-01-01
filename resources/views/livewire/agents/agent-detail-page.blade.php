@@ -245,6 +245,8 @@
                                         In a run this command is refused, and an approval does not lift it.
                                     @elseif($commandTestResult['action'] === 'ask' && $commandTestResult['unverifiable'])
                                         In a run this command is refused without an approval request.
+                                    @elseif($commandTestResult['action'] === 'ask' && ! $commandTestResult['approvable'])
+                                        In a run this command is refused, and no approval can lift it: sudo commands are always denied, and so is every command when the agent's shell is off.
                                     @elseif($commandTestResult['action'] === 'ask')
                                         In a run this command is refused now, and an approval applies from the next run.
                                     @else
