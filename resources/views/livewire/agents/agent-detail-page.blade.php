@@ -239,7 +239,9 @@
                                 @endif
 
                                 <p class="text-xs text-gray-500">
-                                    @if($commandTestResult['action'] === 'block')
+                                    @if(! $commandTestResult['enforced'])
+                                        There are no shell command rules, so none are enforced. The agent's permission list can still refuse this command.
+                                    @elseif($commandTestResult['action'] === 'block')
                                         In a run this command is refused, and an approval does not lift it.
                                     @elseif($commandTestResult['action'] === 'ask' && $commandTestResult['unverifiable'])
                                         In a run this command is refused without an approval request.

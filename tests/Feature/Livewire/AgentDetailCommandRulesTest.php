@@ -162,6 +162,24 @@ class AgentDetailCommandRulesTest extends TestCase
             ->assertSee('could not be verified');
     }
 
+    public function test_without_rules_a_hidden_command_is_allowed_as_in_a_run(): void
+    {
+        foreach (['', " \n\n"] as $emptyRules) {
+            foreach (['sh -c "git push"', 'echo $(date)', "echo 'x"] as $command) {
+                $this->editor()
+                    ->set('editCommandRules', $emptyRules)
+                    ->set('commandToTest', $command)
+                    ->call('testCommand')
+                    ->assertHasNoErrors()
+                    ->assertSet('commandTestResult.action', 'allow')
+                    ->assertSet('commandTestResult.label', 'Allow')
+                    ->assertSee('There are no shell command rules, so none are enforced')
+                    ->assertDontSee('could not be verified')
+                    ->assertDontSee('In a run this command is refused');
+            }
+        }
+    }
+
     public function test_an_existing_approval_lifts_an_ask_rule(): void
     {
         $this->agent->update(['config' => [

@@ -14,6 +14,7 @@ use App\Domain\Agent\DTOs\CommandRule;
 use App\Domain\Agent\Enums\AgentEnvironment;
 use App\Domain\Agent\Enums\AgentScope;
 use App\Domain\Agent\Enums\AgentStatus;
+use App\Domain\Agent\Enums\CommandRuleAction;
 use App\Domain\Agent\Enums\FeedbackRating;
 use App\Domain\Agent\Enums\ToolJudgeMode;
 use App\Domain\Agent\Jobs\ExecuteAgentHeartbeatJob;
@@ -172,7 +173,7 @@ class AgentDetailPage extends Component
     /** Command typed into the "Test a command" box. It is never run. */
     public string $commandToTest = '';
 
-    /** @var array{action: string, label: string, matched: list<array{rule: string, granted: bool}>, unverifiable: bool}|null */
+    /** @var array{action: string, label: string, matched: list<array{rule: string, granted: bool}>, unverifiable: bool, enforced: bool}|null */
     #[Locked]
     public ?array $commandTestResult = null;
 
@@ -456,6 +457,20 @@ class AgentDetailPage extends Component
             return;
         }
 
+        if ($rules === []) {
+            // A run without rules installs no command check, so not even a
+            // hidden part is refused (ClaudeCodeSettingsBuilder).
+            $this->commandTestResult = [
+                'action' => CommandRuleAction::Allow->value,
+                'label' => CommandRuleAction::Allow->label(),
+                'matched' => [],
+                'unverifiable' => false,
+                'enforced' => false,
+            ];
+
+            return;
+        }
+
         $result = (new CommandRuleMatcher)->explain(
             $this->commandToTest,
             $rules,
@@ -467,6 +482,7 @@ class AgentDetailPage extends Component
             'label' => $result['action']->label(),
             'matched' => $result['matched'],
             'unverifiable' => $result['unverifiable'],
+            'enforced' => true,
         ];
     }
 
