@@ -57,6 +57,18 @@ class TeamApprovalChatLinksSettingTest extends TestCase
             ->assertSet('approvalChatLinks', false);
     }
 
+    public function test_standard_settings_page_includes_the_channel_panel(): void
+    {
+        if (class_exists(CloudTeamSettingsPage::class)) {
+            $this->markTestSkipped('The host application replaces the settings page.');
+        }
+        $this->loggedIn();
+
+        Livewire::test(TeamSettingsPage::class)
+            // The panel's own text: rendered only when the component is included.
+            ->assertSee('No channel will receive approvals');
+    }
+
     public function test_card_says_agent_action_proposals_are_included(): void
     {
         $this->loggedIn();
