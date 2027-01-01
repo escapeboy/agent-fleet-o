@@ -364,6 +364,60 @@ class CommandRuleMatcherTest extends TestCase
         $this->assertSame(CommandRuleAction::Allow, $this->matcher->decide('timeout 5 git push', $rules, ['git push']));
     }
 
+    public function test_explain_lists_the_matched_rules(): void
+    {
+        $result = $this->matcher->explain('git push && sudo ls && ls', CommandRule::defaults());
+
+        $this->assertSame([
+            ['rule' => 'ask: git push', 'granted' => false],
+            ['rule' => 'block: sudo', 'granted' => false],
+        ], $result['matched']);
+    }
+
+    public function test_explain_lists_allow_rules_and_only_the_longest_prefix(): void
+    {
+        $rules = self::rules(['git' => 'allow', 'git push' => 'ask']);
+
+        $this->assertSame(
+            [['rule' => 'allow: git', 'granted' => false]],
+            $this->matcher->explain('git status && git log', $rules)['matched'],
+        );
+        $this->assertSame(
+            [['rule' => 'ask: git push', 'granted' => false]],
+            $this->matcher->explain('git push', $rules)['matched'],
+        );
+    }
+
+    public function test_explain_marks_an_ask_rule_lifted_by_a_grant(): void
+    {
+        $result = $this->matcher->explain('git push origin', CommandRule::defaults(), ['git push']);
+
+        $this->assertSame(CommandRuleAction::Allow, $result['action']);
+        $this->assertSame([['rule' => 'ask: git push', 'granted' => true]], $result['matched']);
+        $this->assertSame([], $result['rules']);
+    }
+
+    public function test_explain_lists_rules_behind_launchers_and_wrappers(): void
+    {
+        $rules = self::rules(['npm publish' => 'block', 'env' => 'ask']);
+
+        $this->assertSame(
+            [['rule' => 'block: npm publish', 'granted' => false]],
+            $this->matcher->explain('timeout 5 npm publish', $rules)['matched'],
+        );
+        $this->assertSame(
+            [['rule' => 'ask: env', 'granted' => false]],
+            $this->matcher->explain('/usr/bin/env ls', $rules)['matched'],
+        );
+    }
+
+    public function test_explain_matches_nothing_for_unmatched_empty_and_unparsable_commands(): void
+    {
+        foreach (['ls -la', '  ', "echo 'x"] as $command) {
+            $this->assertSame([], $this->matcher->explain($command, CommandRule::defaults())['matched'], $command);
+        }
+    }
+
     public function test_overall_result_is_the_most_severe_part(): void
     {
         $rules = CommandRule::defaults();

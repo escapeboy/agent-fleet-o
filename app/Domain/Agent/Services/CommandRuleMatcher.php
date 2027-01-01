@@ -64,10 +64,12 @@ final class CommandRuleMatcher
     /**
      * Like decide(), with the prefixes of the Ask rules that matched and no
      * grant lifted, and whether part of the command could not be checked.
+     * `matched` lists every winning rule as a rule line, with `granted` set
+     * when a grant lifted its Ask.
      *
      * @param  list<CommandRule>  $rules
      * @param  list<string>  $grants
-     * @return array{action: CommandRuleAction, rules: list<string>, unverifiable: bool}
+     * @return array{action: CommandRuleAction, rules: list<string>, unverifiable: bool, matched: list<array{rule: string, granted: bool}>}
      */
     public function explain(
         string $command,
@@ -76,12 +78,12 @@ final class CommandRuleMatcher
         CommandRuleAction $default = CommandRuleAction::Allow,
     ): array {
         if (trim($command) === '') {
-            return ['action' => $default, 'rules' => [], 'unverifiable' => false];
+            return ['action' => $default, 'rules' => [], 'unverifiable' => false, 'matched' => []];
         }
 
         $scan = $this->scan($command);
         if ($scan === null) {
-            return ['action' => CommandRuleAction::Ask, 'rules' => [], 'unverifiable' => true];
+            return ['action' => CommandRuleAction::Ask, 'rules' => [], 'unverifiable' => true, 'matched' => []];
         }
 
         $grantWords = [];
@@ -95,6 +97,7 @@ final class CommandRuleMatcher
 
         $result = $scan['parts'] === [] ? $default : CommandRuleAction::Allow;
         $asked = [];
+        $matched = [];
         $unverifiable = $scan['hidden'];
 
         foreach ($scan['parts'] as $rawWords) {
@@ -136,6 +139,10 @@ final class CommandRuleMatcher
                 if ($check['ask'] !== null) {
                     $asked[] = $check['ask'];
                 }
+                if ($check['rule'] !== null) {
+                    // Keyed to drop duplicates.
+                    $matched[$check['rule'].'|'.(int) $check['granted']] = ['rule' => $check['rule'], 'granted' => $check['granted']];
+                }
             }
         }
 
@@ -143,7 +150,7 @@ final class CommandRuleMatcher
             $result = $result->atLeast(CommandRuleAction::Ask);
         }
 
-        return ['action' => $result, 'rules' => array_values(array_unique($asked)), 'unverifiable' => $unverifiable];
+        return ['action' => $result, 'rules' => array_values(array_unique($asked)), 'unverifiable' => $unverifiable, 'matched' => array_values($matched)];
     }
 
     /**
@@ -447,7 +454,7 @@ final class CommandRuleMatcher
      * @param  list<string>  $words
      * @param  list<CommandRule>  $rules
      * @param  list<list<string>>  $grantWords
-     * @return array{action: CommandRuleAction, ask: string|null, matched: bool}
+     * @return array{action: CommandRuleAction, ask: string|null, matched: bool, rule: string|null, granted: bool}
      */
     private function evaluate(array $words, array $rules, array $grantWords, CommandRuleAction $default): array
     {
@@ -465,11 +472,16 @@ final class CommandRuleMatcher
             }
         }
 
+        // The winning rule as written, before a grant can lift it.
+        $rule = $best === [] ? null : (new CommandRule($best, $decision))->toLine();
+        $granted = false;
+
         if ($decision === CommandRuleAction::Ask) {
             foreach ($grantWords as $grant) {
                 // A grant narrower than the rule is required: "git" does not lift "git push".
                 if (count($grant) >= count($best) && self::isPrefix($grant, $words)) {
                     $decision = CommandRuleAction::Allow;
+                    $granted = $best !== [];
                     break;
                 }
             }
@@ -481,6 +493,8 @@ final class CommandRuleMatcher
                 ? (new CommandRule($best, CommandRuleAction::Ask))->prefix()
                 : null,
             'matched' => $best !== [],
+            'rule' => $rule,
+            'granted' => $granted,
         ];
     }
 

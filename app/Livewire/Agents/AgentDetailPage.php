@@ -14,6 +14,7 @@ use App\Domain\Agent\DTOs\CommandRule;
 use App\Domain\Agent\Enums\AgentEnvironment;
 use App\Domain\Agent\Enums\AgentScope;
 use App\Domain\Agent\Enums\AgentStatus;
+use App\Domain\Agent\Enums\CommandRuleAction;
 use App\Domain\Agent\Enums\FeedbackRating;
 use App\Domain\Agent\Enums\ToolJudgeMode;
 use App\Domain\Agent\Jobs\ExecuteAgentHeartbeatJob;
@@ -24,6 +25,7 @@ use App\Domain\Agent\Models\AgentExecution;
 use App\Domain\Agent\Models\AgentFeedback;
 use App\Domain\Agent\Models\AgentHook;
 use App\Domain\Agent\Models\AgentRuntimeState;
+use App\Domain\Agent\Services\CommandRuleMatcher;
 use App\Domain\Agent\Support\AgentConfigDiffPresenter;
 use App\Domain\Agent\Support\AgentToolApprovalYamlSerializer;
 use App\Domain\AgentChatProtocol\Actions\PublishAgentManifestAction;
@@ -48,6 +50,8 @@ use App\Domain\Tool\Models\ToolSearchLog;
 use App\Domain\Tool\Services\ToolApprovalGate;
 use App\Infrastructure\AI\Enums\ReasoningEffort;
 use App\Infrastructure\AI\Exceptions\BridgeNotConnectedException;
+use App\Infrastructure\AI\Gateways\ClaudeCodeSettingsBuilder;
+use App\Infrastructure\AI\Services\ClaudeCodeCommandRuleHook;
 use App\Infrastructure\AI\Services\ProviderResolver;
 use App\Support\LlmDefaults;
 use Cron\CronExpression;
@@ -166,6 +170,13 @@ class AgentDetailPage extends Component
 
     /** Shell command rules, one "allow|ask|block: prefix" per line. */
     public string $editCommandRules = '';
+
+    /** Command typed into the "Test a command" box. It is never run. */
+    public string $commandToTest = '';
+
+    /** @var array{action: string, label: string, matched: list<array{rule: string, granted: bool}>, unverifiable: bool, approvable: bool, enforced: bool}|null */
+    #[Locked]
+    public ?array $commandTestResult = null;
 
     /** @var array<string> */
     public array $editKnowledgeBaseIds = [];
@@ -406,6 +417,7 @@ class AgentDetailPage extends Component
             fn (CommandRule $rule): string => $rule->toLine(),
             CommandRule::listFromConfig($this->agent->config),
         ));
+        $this->reset('commandToTest', 'commandTestResult');
         $this->editKnowledgeBaseIds = $this->agent->knowledgeBases()->pluck('knowledge_bases.id')->map(fn ($id) => (string) $id)->toArray();
         $this->editEvaluationEnabled = (bool) $this->agent->evaluation_enabled;
         $this->editEvaluationSampleRate = $this->agent->evaluation_sample_rate;
@@ -415,7 +427,110 @@ class AgentDetailPage extends Component
     public function cancelEdit(): void
     {
         $this->editing = false;
+        $this->reset('commandToTest', 'commandTestResult');
         $this->resetValidation();
+    }
+
+    public function updatedEditCommandRules(): void
+    {
+        $this->commandTestResult = null;
+    }
+
+    public function updatedCommandToTest(): void
+    {
+        $this->commandTestResult = null;
+    }
+
+    /**
+     * Show what the editor's (unsaved) rules and the agent's approvals decide
+     * for a command. Nothing is run, stored or logged.
+     */
+    public function testCommand(): void
+    {
+        $this->authorize('edit-content');
+
+        $this->commandTestResult = null;
+        $this->resetValidation(['commandToTest', 'editCommandRules']);
+        // Not validate(): it would clear the errors of a failed save on other fields.
+        $this->validateOnly('commandToTest', ['commandToTest' => 'required|string|max:2000']);
+
+        $rules = $this->parseCommandRules();
+        if ($rules === null) {
+            return;
+        }
+
+        if ($rules === []) {
+            // A run without rules installs no command check, so not even a
+            // hidden part is refused (ClaudeCodeSettingsBuilder).
+            $this->commandTestResult = [
+                'action' => CommandRuleAction::Allow->value,
+                'label' => CommandRuleAction::Allow->label(),
+                'matched' => [],
+                'unverifiable' => false,
+                'approvable' => false,
+                'enforced' => false,
+            ];
+
+            return;
+        }
+
+        $config = $this->agent->config ?? [];
+        $result = (new CommandRuleMatcher)->explain(
+            $this->commandToTest,
+            $rules,
+            app(ClaudeCodeCommandRuleHook::class)->grantPrefixes($config),
+        );
+
+        // Same limits as CreatePermissionDenialProposalsAction: no approval
+        // request for a sudo prefix, nor when the agent's shell is off.
+        $approvable = $result['action'] === CommandRuleAction::Ask
+            && ! $result['unverifiable']
+            && ($config['allow_shell'] ?? true) !== false
+            && array_all(
+                $result['rules'],
+                fn (string $prefix): bool => ClaudeCodeSettingsBuilder::isGrantableAllowRule("Bash({$prefix}:*)"),
+            );
+
+        $this->commandTestResult = [
+            'action' => $result['action']->value,
+            'label' => $result['action']->label(),
+            'matched' => $result['matched'],
+            'unverifiable' => $result['unverifiable'],
+            'approvable' => $approvable,
+            'enforced' => true,
+        ];
+    }
+
+    /**
+     * The rules typed in the editor, or null after adding the error.
+     *
+     * @return list<CommandRule>|null
+     */
+    private function parseCommandRules(): ?array
+    {
+        $commandRules = [];
+        $lineNumber = 0;
+        foreach (preg_split('/\r\n|\r|\n/', $this->editCommandRules) ?: [] as $line) {
+            $lineNumber++;
+            $line = trim($line);
+            if ($line === '') {
+                continue;
+            }
+            try {
+                $commandRules[] = CommandRule::fromLine($line);
+            } catch (\InvalidArgumentException $e) {
+                $this->addError('editCommandRules', "Line {$lineNumber}: ".$e->getMessage());
+
+                return null;
+            }
+        }
+        if (count($commandRules) > 100) {
+            $this->addError('editCommandRules', 'At most 100 command rules are allowed.');
+
+            return null;
+        }
+
+        return $commandRules;
     }
 
     public function addFallback(): void
@@ -503,25 +618,8 @@ class AgentDetailPage extends Component
             return;
         }
 
-        $commandRules = [];
-        $lineNumber = 0;
-        foreach (preg_split('/\r\n|\r|\n/', $this->editCommandRules) ?: [] as $line) {
-            $lineNumber++;
-            $line = trim($line);
-            if ($line === '') {
-                continue;
-            }
-            try {
-                $commandRules[] = CommandRule::fromLine($line);
-            } catch (\InvalidArgumentException $e) {
-                $this->addError('editCommandRules', "Line {$lineNumber}: ".$e->getMessage());
-
-                return;
-            }
-        }
-        if (count($commandRules) > 100) {
-            $this->addError('editCommandRules', 'At most 100 command rules are allowed.');
-
+        $commandRules = $this->parseCommandRules();
+        if ($commandRules === null) {
             return;
         }
 
