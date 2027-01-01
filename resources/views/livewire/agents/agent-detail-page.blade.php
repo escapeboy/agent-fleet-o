@@ -1488,12 +1488,71 @@
                     @endif
                 @endif
 
+                @can('edit-content')
+                    @if($restoreRows !== null)
+                        <div class="rounded-xl border border-amber-300 bg-white p-4" wire:key="restore-{{ $restoringRevisionId }}" x-data x-init="$el.scrollIntoView({ behavior: 'smooth', block: 'nearest' })">
+                            <h3 class="text-sm font-semibold text-gray-800">Restore version before this change</h3>
+                            @if($restoreRows === [])
+                                <p class="mt-2 text-sm text-gray-600">Nothing would change: the agent already has these values.</p>
+                            @else
+                                <p class="mt-1 text-sm text-gray-600">These fields will change:</p>
+                                <div class="mt-2 overflow-x-auto">
+                                    <table class="w-full table-fixed divide-y divide-gray-200">
+                                        <thead>
+                                            <tr>
+                                                <th class="w-1/5 py-2 pr-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Field</th>
+                                                <th class="w-2/5 py-2 pr-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Current</th>
+                                                <th class="w-2/5 py-2 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Restored</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody class="divide-y divide-gray-100 [overflow-wrap:anywhere]">
+                                            @foreach($restoreRows as $row)
+                                                <tr>
+                                                    <td class="py-2 pr-3 align-top text-sm font-medium text-gray-700">
+                                                        {{ $row['label'] }}
+                                                        @if($row['secretChanged'])
+                                                            <span class="block text-xs font-normal text-amber-700">The secret value changed.</span>
+                                                        @endif
+                                                    </td>
+                                                    @foreach(['after', 'before'] as $side)
+                                                        <td class="py-2 pr-3 align-top">
+                                                            <div tabindex="0" class="max-h-48 overflow-y-auto whitespace-pre-wrap break-words text-sm text-gray-900">{{ $row[$side] }}</div>
+                                                            @if($row[$side.'Truncated'])
+                                                                <p class="mt-1 text-xs text-gray-500">Showing the first 5,000 characters.</p>
+                                                            @endif
+                                                        </td>
+                                                    @endforeach
+                                                </tr>
+                                            @endforeach
+                                        </tbody>
+                                    </table>
+                                </div>
+                            @endif
+                            <p class="mt-3 max-w-3xl text-xs text-gray-500">Tools, skills, knowledge bases, tool profile, environment, the identity template and the evaluation sample rate are not restored. The restore is itself recorded in the history and can be undone.</p>
+                            @error('restoreRevision')
+                                <p class="mt-2 text-sm text-red-600" role="alert">{{ $message }}</p>
+                            @enderror
+                            <div class="mt-3 flex gap-2">
+                                @if($restoreRows !== [])
+                                    <button type="button" wire:click="restoreRevision" wire:loading.attr="disabled" wire:target="restoreRevision"
+                                        class="rounded-lg bg-amber-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-amber-700 disabled:opacity-50">
+                                        <span wire:loading.remove wire:target="restoreRevision">Confirm</span>
+                                        <span wire:loading wire:target="restoreRevision">Restoring…</span>
+                                    </button>
+                                @endif
+                                <button type="button" wire:click="cancelRestoreRevision" wire:loading.attr="disabled" wire:target="restoreRevision, cancelRestoreRevision"
+                                    class="rounded-lg border border-gray-300 px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50">Cancel</button>
+                            </div>
+                        </div>
+                    @endif
+                @endcan
+
                 <div class="overflow-hidden rounded-xl border border-gray-200 bg-white">
                     <div class="border-b border-gray-200 px-6 py-4">
                         <h3 class="text-sm font-semibold text-gray-700">Configuration History</h3>
                         <p class="mt-0.5 text-xs text-gray-400">{{ $revisions->count() }} revisions (last 20)</p>
                     </div>
-                    <div class="overflow-x-auto">
+                    <div class="overflow-x-auto [container-type:inline-size]">
                         <table class="min-w-full divide-y divide-gray-200">
                             <thead class="bg-gray-50">
                                 <tr>
@@ -1501,11 +1560,12 @@
                                     <th class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Source</th>
                                     <th class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Changed Fields</th>
                                     <th class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Notes</th>
+                                    <th class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Actions</th>
                                 </tr>
                             </thead>
-                            <tbody class="divide-y divide-gray-200">
+                            <tbody class="divide-y divide-gray-200" x-data="{ openRevision: null }">
                                 @forelse($revisions as $revision)
-                                    <tr class="{{ $revision->source === 'rollback' ? 'bg-amber-50' : '' }}">
+                                    <tr wire:key="revision-{{ $revision->id }}" class="{{ $revision->source === 'rollback' ? 'bg-amber-50' : '' }}">
                                         <td class="px-6 py-4 text-sm text-gray-500 whitespace-nowrap">{{ $revision->created_at->diffForHumans() }}</td>
                                         <td class="px-6 py-4">
                                             <span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium
@@ -1517,10 +1577,58 @@
                                             {{ implode(', ', $revision->changed_keys ?? []) ?: '—' }}
                                         </td>
                                         <td class="px-6 py-4 text-sm text-gray-500">{{ $revision->notes ?? '—' }}</td>
+                                        <td class="px-6 py-4">
+                                            <button
+                                                type="button"
+                                                @click="openRevision = openRevision === '{{ $revision->id }}' ? null : '{{ $revision->id }}'"
+                                                :aria-expanded="openRevision === '{{ $revision->id }}' ? 'true' : 'false'"
+                                                aria-controls="revision-changes-{{ $revision->id }}"
+                                                class="whitespace-nowrap rounded-lg border border-gray-300 px-2.5 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50"
+                                            >
+                                                <span x-show="openRevision !== '{{ $revision->id }}'">View changes</span>
+                                                <span x-show="openRevision === '{{ $revision->id }}'" x-cloak>Hide changes</span>
+                                            </button>
+                                            @can('edit-content')
+                                                <button
+                                                    type="button"
+                                                    wire:click="confirmRestoreRevision('{{ $revision->id }}')"
+                                                    wire:loading.attr="disabled"
+                                                    wire:target="confirmRestoreRevision('{{ $revision->id }}')"
+                                                    class="mt-1 block whitespace-nowrap rounded-lg border border-gray-300 px-2.5 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                                                >Restore version before this change</button>
+                                            @endcan
+                                        </td>
+                                    </tr>
+                                    <tr wire:key="revision-changes-{{ $revision->id }}" id="revision-changes-{{ $revision->id }}" x-show="openRevision === '{{ $revision->id }}'" x-cloak>
+                                        <td colspan="5" class="max-w-0 bg-gray-50 px-6 py-4 [overflow-wrap:anywhere]">
+                                            <dl class="sticky left-6 max-w-[calc(100cqw-3rem)] space-y-3">
+                                                @forelse($revisionDiffs[$revision->id] as $row)
+                                                    <div>
+                                                        <dt class="text-xs font-medium uppercase tracking-wider text-gray-500">{{ $row['label'] }}</dt>
+                                                        @if($row['secretChanged'])
+                                                            <dd class="mt-1 text-xs text-amber-700">The secret value changed.</dd>
+                                                        @endif
+                                                        <div class="mt-1 grid grid-cols-1 gap-3 md:grid-cols-2">
+                                                            @foreach(['before' => 'Before', 'after' => 'After'] as $side => $sideLabel)
+                                                                <dd>
+                                                                    <span class="text-xs text-gray-400">{{ $sideLabel }}</span>
+                                                                    <div tabindex="0" class="max-h-64 overflow-y-auto whitespace-pre-wrap break-words text-sm text-gray-900">{{ $row[$side] }}</div>
+                                                                    @if($row[$side.'Truncated'])
+                                                                        <p class="mt-1 text-xs text-gray-500">Showing the first 5,000 characters.</p>
+                                                                    @endif
+                                                                </dd>
+                                                            @endforeach
+                                                        </div>
+                                                    </div>
+                                                @empty
+                                                    <div><dd class="text-sm text-gray-400">No visible differences</dd></div>
+                                                @endforelse
+                                            </dl>
+                                        </td>
                                     </tr>
                                 @empty
                                     <tr>
-                                        <td colspan="4" class="px-6 py-8 text-center text-sm text-gray-400">No configuration changes recorded yet</td>
+                                        <td colspan="5" class="px-6 py-8 text-center text-sm text-gray-400">No configuration changes recorded yet</td>
                                     </tr>
                                 @endforelse
                             </tbody>

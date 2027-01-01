@@ -8,6 +8,7 @@ use App\Domain\Agent\Actions\DryRunAgentAction;
 use App\Domain\Agent\Actions\ExecuteAgentAction;
 use App\Domain\Agent\Actions\ExportAgentWorkspaceAction;
 use App\Domain\Agent\Actions\RecordAgentConfigRevisionAction;
+use App\Domain\Agent\Actions\RollbackAgentConfigAction;
 use App\Domain\Agent\DTOs\AgentHeartbeatTask;
 use App\Domain\Agent\DTOs\CommandRule;
 use App\Domain\Agent\Enums\AgentEnvironment;
@@ -23,6 +24,7 @@ use App\Domain\Agent\Models\AgentExecution;
 use App\Domain\Agent\Models\AgentFeedback;
 use App\Domain\Agent\Models\AgentHook;
 use App\Domain\Agent\Models\AgentRuntimeState;
+use App\Domain\Agent\Support\AgentConfigDiffPresenter;
 use App\Domain\Agent\Support\AgentToolApprovalYamlSerializer;
 use App\Domain\AgentChatProtocol\Actions\PublishAgentManifestAction;
 use App\Domain\AgentChatProtocol\Actions\RevokeAgentManifestAction;
@@ -245,6 +247,14 @@ class AgentDetailPage extends Component
      */
     #[Locked]
     public ?array $runTaskResult = null;
+
+    /** Revision whose restore confirmation is open (Config History tab). */
+    #[Locked]
+    public ?string $restoringRevisionId = null;
+
+    /** Hash of the current values the open confirmation compared against. */
+    #[Locked]
+    public ?string $restoreComparedHash = null;
 
     /** How long a run is polled, and how long its lock lives. */
     private const RUN_TASK_WAIT_SECONDS = 900;
@@ -1400,6 +1410,120 @@ class AgentDetailPage extends Component
         $this->dispatch('notify', message: 'Tool approval settings imported', type: 'success');
     }
 
+    // ── Config history ──
+
+    public function confirmRestoreRevision(string $revisionId): void
+    {
+        $this->authorize('edit-content');
+        abort_unless($this->agent->team_id === auth()->user()->current_team_id, 403);
+
+        $revision = $this->findRevision($revisionId);
+
+        $this->agent->refresh();
+        $this->resetValidation('restoreRevision');
+        $this->restoringRevisionId = $revision->id;
+        $this->restoreComparedHash = app(AgentConfigDiffPresenter::class)->hash($this->currentConfigValues($revision));
+    }
+
+    public function cancelRestoreRevision(): void
+    {
+        $this->restoringRevisionId = null;
+        $this->restoreComparedHash = null;
+        $this->resetValidation('restoreRevision');
+    }
+
+    /**
+     * Put back the configuration from before the revision shown in the confirmation.
+     */
+    public function restoreRevision(): void
+    {
+        $this->authorize('edit-content');
+        abort_unless($this->agent->team_id === auth()->user()->current_team_id, 403);
+
+        if ($this->restoringRevisionId === null) {
+            return;
+        }
+
+        $revision = $this->findRevision($this->restoringRevisionId);
+        $this->agent->refresh();
+        $this->resetValidation('restoreRevision');
+
+        $presenter = app(AgentConfigDiffPresenter::class);
+        $current = $this->currentConfigValues($revision);
+        $changes = $presenter->diff($this->snapshotBefore($revision), $current);
+
+        if ($changes === []) {
+            $this->cancelRestoreRevision();
+            session()->flash('message', 'Nothing to restore: the agent already has these values.');
+
+            return;
+        }
+
+        $hash = $presenter->hash($current);
+        if ($hash !== $this->restoreComparedHash) {
+            $this->restoreComparedHash = $hash;
+            $this->addError('restoreRevision', 'The agent changed since you opened this. Review the updated values and confirm again.');
+
+            return;
+        }
+
+        $limitChanges = array_intersect(
+            array_column($changes, 'label'),
+            ['budget_cap_credits', 'budget_period', 'run_cap', 'run_cap_window_hours'],
+        );
+        if ($limitChanges !== [] && ! BudgetCapPermission::canChange(auth()->user(), $this->agent->team_id)) {
+            $this->addError('restoreRevision', BudgetCapPermission::DENIED_MESSAGE);
+
+            return;
+        }
+
+        app(RollbackAgentConfigAction::class)->execute($this->agent, $revision, auth()->id());
+
+        $this->agent->refresh();
+        // A stale edit form must not overwrite the restored values.
+        $this->editing = false;
+        $this->cancelRestoreRevision();
+        session()->flash('message', 'Configuration restored.');
+    }
+
+    private function findRevision(string $revisionId): AgentConfigRevision
+    {
+        // A non-UUID would raise a PostgreSQL 22P02 (500), so check before querying.
+        $revision = Str::isUuid($revisionId)
+            ? AgentConfigRevision::withoutGlobalScopes()
+                ->where('agent_id', $this->agent->id)
+                ->where('team_id', $this->agent->team_id)
+                ->find($revisionId)
+            : null;
+
+        abort_unless($revision instanceof AgentConfigRevision, 404);
+
+        return $revision;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function snapshotBefore(AgentConfigRevision $revision): array
+    {
+        return (array) $revision->getAttribute('before_config');
+    }
+
+    /**
+     * The agent's current values for the fields stored in a revision.
+     *
+     * @return array<string, mixed>
+     */
+    private function currentConfigValues(AgentConfigRevision $revision): array
+    {
+        $values = [];
+        foreach (array_keys($this->snapshotBefore($revision)) as $key) {
+            $values[$key] = $this->agent->getAttribute($key);
+        }
+
+        return $values;
+    }
+
     // ── Export ──
 
     public function exportWorkspace(): StreamedResponse
@@ -1479,9 +1603,30 @@ class AgentDetailPage extends Component
 
         $revisions = AgentConfigRevision::withoutGlobalScopes()
             ->where('agent_id', $this->agent->id)
+            ->where('team_id', $this->agent->team_id)
             ->orderByDesc('created_at')
             ->limit(20)
             ->get();
+
+        $revisionDiffs = [];
+        $restoreRows = null;
+        if ($this->activeTab === 'history') {
+            $presenter = app(AgentConfigDiffPresenter::class);
+
+            foreach ($revisions as $revision) {
+                $revisionDiffs[$revision->id] = $presenter->diff(
+                    $this->snapshotBefore($revision),
+                    (array) $revision->getAttribute('after_config'),
+                    array_values((array) $revision->getAttribute('changed_keys')),
+                );
+            }
+
+            // The open revision may have dropped out of the listed 20, so look it up on its own.
+            if ($this->restoringRevisionId !== null) {
+                $restoring = $this->findRevision($this->restoringRevisionId);
+                $restoreRows = $presenter->diff($this->snapshotBefore($restoring), $this->currentConfigValues($restoring));
+            }
+        }
 
         $runtimeState = AgentRuntimeState::withoutGlobalScopes()
             ->where('agent_id', $this->agent->id)
@@ -1562,6 +1707,8 @@ class AgentDetailPage extends Component
             'availableSkills' => $availableSkills,
             'availableTools' => $availableTools,
             'revisions' => $revisions,
+            'revisionDiffs' => $revisionDiffs,
+            'restoreRows' => $restoreRows,
             'runtimeState' => $runtimeState,
             'resolvedProvider' => $resolvedProvider,
             'avgSteps' => (float) $avgSteps,
