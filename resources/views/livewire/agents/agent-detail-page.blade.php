@@ -193,6 +193,67 @@
                     :error="$errors->first('editCommandRules') ?: null"
                     hint="One rule per line as 'allow|ask|block: command prefix'. The longest matching prefix wins; chained commands are checked part by part; Block beats Ask beats Allow. Words match exactly, so 'rm -rf' does not cover 'rm -fr'. Enforced only for Claude Code started directly on the FleetQ host, including the hosted VPS runner, not for bridge or Codex runs. Defaults: git push and rm -rf ask, sudo is blocked. Ask refuses the command now and an approval applies from the next run. Commands hidden in substitutions or sh -c are refused without an approval request." />
 
+                <div class="rounded-lg border border-gray-200 bg-gray-50 p-3">
+                    <x-form-textarea wire:model="commandToTest" label="Test a command" rows="2" mono
+                        placeholder="git push origin main"
+                        :error="$errors->first('commandToTest') ?: null"
+                        hint="The command is not run. The unsaved rules above and the agent's existing approvals are used." />
+
+                    <button type="button" wire:click="testCommand" wire:loading.attr="disabled" wire:target="testCommand"
+                        class="mt-2 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-100">
+                        <span wire:loading.remove wire:target="testCommand">Test command</span>
+                        <span wire:loading wire:target="testCommand">Testing…</span>
+                    </button>
+
+                    <div aria-live="polite">
+                        @if($commandTestResult)
+                            <div wire:dirty.remove wire:target="commandToTest, editCommandRules" class="mt-3 space-y-2 text-sm text-gray-700">
+                                <p>
+                                    Decision:
+                                    <span @class([
+                                        'rounded px-2 py-0.5 font-semibold',
+                                        'bg-green-100 text-green-800' => $commandTestResult['action'] === 'allow',
+                                        'bg-yellow-100 text-yellow-800' => $commandTestResult['action'] === 'ask',
+                                        'bg-red-100 text-red-800' => $commandTestResult['action'] === 'block',
+                                    ])>{{ $commandTestResult['label'] }}</span>
+                                </p>
+
+                                @if($commandTestResult['unverifiable'])
+                                    <p class="font-medium text-yellow-800">Part of this command could not be verified: the rules cannot read what it runs.</p>
+                                @endif
+
+                                @if($commandTestResult['matched'])
+                                    <p class="font-medium">Matching rules</p>
+                                    <ul class="space-y-1">
+                                        @foreach($commandTestResult['matched'] as $match)
+                                            <li>
+                                                <code class="rounded bg-gray-200 px-1 font-mono text-xs">{{ $match['rule'] }}</code>
+                                                @if($match['granted'])
+                                                    <span class="text-xs text-gray-500">lifted by an existing approval</span>
+                                                @endif
+                                            </li>
+                                        @endforeach
+                                    </ul>
+                                @else
+                                    <p>No rule matched.</p>
+                                @endif
+
+                                <p class="text-xs text-gray-500">
+                                    @if($commandTestResult['action'] === 'block')
+                                        In a run this command is refused, and an approval does not lift it.
+                                    @elseif($commandTestResult['action'] === 'ask' && $commandTestResult['unverifiable'])
+                                        In a run this command is refused without an approval request.
+                                    @elseif($commandTestResult['action'] === 'ask')
+                                        In a run this command is refused now, and an approval applies from the next run.
+                                    @else
+                                        This command passes these rules, but the agent's permission list can still refuse it.
+                                    @endif
+                                </p>
+                            </div>
+                        @endif
+                    </div>
+                </div>
+
                 @if(!empty($providers[$editProvider]['local']))
                     <div class="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-800">
                         Local agent — executes on the host machine using its own CLI process. No per-request API costs.

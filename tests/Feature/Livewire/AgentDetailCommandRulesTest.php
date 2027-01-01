@@ -4,9 +4,11 @@ namespace Tests\Feature\Livewire;
 
 use App\Domain\Agent\Models\Agent;
 use App\Domain\Shared\Models\Team;
+use App\Infrastructure\AI\Gateways\ClaudeCodeSettingsBuilder;
 use App\Livewire\Agents\AgentDetailPage;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -112,5 +114,119 @@ class AgentDetailCommandRulesTest extends TestCase
         $fresh = $this->agent->fresh();
         $this->assertSame($originalName, $fresh->name);
         $this->assertSame(['reasoning_effort' => 'high'], $fresh->config);
+    }
+
+    public function test_command_is_tested_against_the_unsaved_rules(): void
+    {
+        $this->editor()
+            ->set('editCommandRules', 'block: npm publish')
+            ->set('commandToTest', 'npm publish')
+            ->call('testCommand')
+            ->assertHasNoErrors()
+            ->assertSet('commandTestResult.action', 'block')
+            ->assertSet('commandTestResult.matched', [['rule' => 'block: npm publish', 'granted' => false]])
+            ->assertSee('Matching rules')
+            ->assertSee('block: npm publish');
+
+        $this->assertSame(['reasoning_effort' => 'high'], $this->agent->fresh()->config);
+    }
+
+    public function test_compound_command_shows_every_matching_rule(): void
+    {
+        $this->editor()
+            ->set('commandToTest', 'ls && git push && sudo reboot')
+            ->call('testCommand')
+            ->assertSet('commandTestResult.action', 'block')
+            ->assertSet('commandTestResult.label', 'Block')
+            ->assertSee('ask: git push')
+            ->assertSee('block: sudo')
+            ->assertDontSee('No rule matched')
+            ->set('commandToTest', 'ls')
+            ->call('testCommand')
+            ->assertSet('commandTestResult.action', 'allow')
+            ->assertSee('No rule matched');
+    }
+
+    public function test_hidden_parts_are_reported(): void
+    {
+        $this->editor()
+            ->set('commandToTest', 'sh -c "git push"')
+            ->call('testCommand')
+            ->assertSet('commandTestResult.action', 'ask')
+            ->assertSet('commandTestResult.unverifiable', true)
+            ->assertSee('could not be verified')
+            ->set('commandToTest', 'echo $(ls) && sudo reboot')
+            ->call('testCommand')
+            ->assertSet('commandTestResult.action', 'block')
+            ->assertSet('commandTestResult.unverifiable', true)
+            ->assertSee('could not be verified');
+    }
+
+    public function test_an_existing_approval_lifts_an_ask_rule(): void
+    {
+        $this->agent->update(['config' => [
+            ClaudeCodeSettingsBuilder::GRANTS_CONFIG_KEY => ['allow' => ['Bash(git push:*)']],
+        ]]);
+
+        $this->editor()
+            ->set('commandToTest', 'git push')
+            ->call('testCommand')
+            ->assertSet('commandTestResult.action', 'allow')
+            ->assertSee('ask: git push')
+            ->assertSee('lifted by an existing approval');
+    }
+
+    public function test_invalid_rule_line_gives_an_error_and_no_result(): void
+    {
+        $this->editor()
+            ->set('commandToTest', 'ls')
+            ->call('testCommand')
+            ->assertNotSet('commandTestResult', null)
+            ->set('editCommandRules', "ask: git push\nmaybe: ls")
+            ->call('testCommand')
+            ->assertHasErrors(['editCommandRules'])
+            ->assertSee('Line 2:')
+            ->assertSet('commandTestResult', null);
+    }
+
+    public function test_empty_or_too_long_command_gives_an_error(): void
+    {
+        $this->editor()
+            ->call('testCommand')
+            ->assertHasErrors(['commandToTest' => 'required'])
+            ->set('commandToTest', str_repeat('a', 2001))
+            ->call('testCommand')
+            ->assertHasErrors(['commandToTest' => 'max'])
+            ->assertSet('commandTestResult', null);
+    }
+
+    public function test_the_result_is_cleared_when_it_goes_stale(): void
+    {
+        $page = $this->editor()->set('commandToTest', 'ls');
+
+        $page->call('testCommand')
+            ->set('editCommandRules', 'block: ls')
+            ->assertSet('commandTestResult', null);
+
+        $page->call('testCommand')
+            ->set('commandToTest', 'ls -la')
+            ->assertSet('commandTestResult', null);
+
+        $page->call('testCommand')
+            ->call('cancelEdit')
+            ->assertSet('commandTestResult', null)
+            ->assertSet('commandToTest', '');
+
+        $page->call('startEdit')
+            ->set('commandToTest', 'ls')
+            ->call('testCommand')
+            ->call('startEdit')
+            ->assertSet('commandTestResult', null)
+            ->assertSet('commandToTest', '');
+    }
+
+    private function editor(): Testable
+    {
+        return Livewire::test(AgentDetailPage::class, ['agent' => $this->agent->fresh()])->call('startEdit');
     }
 }
