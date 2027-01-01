@@ -200,12 +200,17 @@
                         hint="The command is not run. The unsaved rules above and the agent's existing approvals are used." />
 
                     <button type="button" wire:click="testCommand" wire:loading.attr="disabled" wire:target="testCommand"
-                        class="mt-2 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-100">
+                        class="mt-2 min-h-11 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 sm:min-h-0">
                         <span wire:loading.remove wire:target="testCommand">Test command</span>
                         <span wire:loading wire:target="testCommand">Testing…</span>
                     </button>
 
                     <div aria-live="polite">
+                        {{-- The visible errors sit on the fields; this announces them after a click on the button. --}}
+                        @if($errors->hasAny(['commandToTest', 'editCommandRules']))
+                            <p class="sr-only">{{ $errors->first('commandToTest') ?: $errors->first('editCommandRules') }}</p>
+                        @endif
+
                         @if($commandTestResult)
                             <div wire:dirty.remove wire:target="commandToTest, editCommandRules" class="mt-3 space-y-2 text-sm text-gray-700">
                                 <p>
@@ -219,7 +224,7 @@
                                 </p>
 
                                 @if($commandTestResult['unverifiable'])
-                                    <p class="font-medium text-yellow-800">Part of this command could not be verified: the rules cannot read what it runs.</p>
+                                    <p class="rounded bg-yellow-100 px-2 py-1 font-medium text-yellow-800">Part of this command could not be verified: the rules cannot read what it runs.</p>
                                 @endif
 
                                 @if($commandTestResult['matched'])
@@ -227,7 +232,7 @@
                                     <ul class="space-y-1">
                                         @foreach($commandTestResult['matched'] as $match)
                                             <li>
-                                                <code class="rounded bg-gray-200 px-1 font-mono text-xs">{{ $match['rule'] }}</code>
+                                                <code class="break-all rounded border border-gray-200 bg-white px-1 font-mono text-xs">{{ $match['rule'] }}</code>
                                                 @if($match['granted'])
                                                     <span class="text-xs text-gray-500">lifted by an existing approval</span>
                                                 @endif
