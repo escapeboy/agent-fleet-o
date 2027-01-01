@@ -2,9 +2,12 @@
 
 namespace App\Domain\Memory\Actions;
 
+use App\Domain\Agent\Models\Agent;
 use App\Domain\Experiment\Models\Experiment;
 use App\Domain\Memory\Enums\MemoryCategory;
 use App\Domain\Memory\Enums\MemoryTier;
+use App\Domain\Memory\Services\MemoryHelperModelResolver;
+use App\Domain\Shared\Models\Team;
 use App\Infrastructure\AI\Contracts\AiGatewayInterface;
 use App\Infrastructure\AI\DTOs\AiRequestDTO;
 use Illuminate\Support\Facades\Log;
@@ -76,6 +79,17 @@ PROMPT;
             [$provider, $model] = str_contains($configured, '/')
                 ? explode('/', $configured, 2)
                 : [config('llm_pricing.default_provider', 'anthropic'), $configured];
+
+            $agent = Agent::withoutGlobalScopes()->where('team_id', $teamId)->find($agentId);
+            $team = Team::withoutGlobalScopes()->find($teamId);
+            if (app(MemoryHelperModelResolver::class)->shouldSkipPaidExtraction($provider, $agent, $team)) {
+                Log::debug('ExtractSuccessPatternAction: agent is not on a paid provider, skipping paid extraction', [
+                    'experiment_id' => $experimentId,
+                    'agent_id' => $agentId,
+                ]);
+
+                return;
+            }
 
             $response = $this->gateway->complete(new AiRequestDTO(
                 provider: $provider,
