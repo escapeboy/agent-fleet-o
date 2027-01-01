@@ -1467,11 +1467,14 @@ class AgentDetailPage extends Component
             return;
         }
 
-        $limitChanges = array_intersect(
-            array_column($changes, 'label'),
-            ['budget_cap_credits', 'budget_period', 'run_cap', 'run_cap_window_hours'],
-        );
-        if ($limitChanges !== [] && ! BudgetCapPermission::canChange(auth()->user(), $this->agent->team_id)) {
+        $changedFields = array_column($changes, 'label');
+        $limitChanged = array_intersect($changedFields, ['budget_cap_credits', 'budget_period', 'run_cap']) !== [];
+        if (in_array('run_cap_window_hours', $changedFields, true)) {
+            // An unset window means the default one, so null and 24 are the same limit, as in save().
+            $restoredWindow = new Agent(['run_cap_window_hours' => $this->snapshotBefore($revision)['run_cap_window_hours']]);
+            $limitChanged = $limitChanged || $restoredWindow->runCapWindowHours() !== $this->agent->runCapWindowHours();
+        }
+        if ($limitChanged && ! BudgetCapPermission::canChange(auth()->user(), $this->agent->team_id)) {
             $this->addError('restoreRevision', BudgetCapPermission::DENIED_MESSAGE);
 
             return;

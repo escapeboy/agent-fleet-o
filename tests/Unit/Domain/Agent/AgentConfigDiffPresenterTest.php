@@ -75,6 +75,28 @@ class AgentConfigDiffPresenterTest extends TestCase
         $this->assertFalse($byLabel['goal']['secretChanged']);
     }
 
+    public function test_an_empty_list_is_shown_differently_from_an_unset_value(): void
+    {
+        $rows = $this->rows(['config' => []], ['config' => ['egress_allowlist' => []]]);
+
+        $this->assertSame('Not set', $rows[0]['before']);
+        $this->assertSame('Empty list', $rows[0]['after']);
+    }
+
+    public function test_every_secret_key_name_known_to_the_redactor_is_hidden(): void
+    {
+        foreach (['passwd', 'db_pwd', 'passphrase', 'signing_key', 'X-Auth-Key', 'auth', 'basic_auth'] as $key) {
+            $rows = $this->rows(['config' => [$key => 'plain-old-value']], ['config' => [$key => 'plain-new-value']]);
+
+            $this->assertSame(SecretRedactor::PLACEHOLDER, $rows[0]['before'], $key);
+            $this->assertSame(SecretRedactor::PLACEHOLDER, $rows[0]['after'], $key);
+            $this->assertTrue($rows[0]['secretChanged'], $key);
+        }
+
+        $rows = $this->rows(['config' => ['author' => 'Ann']], ['config' => ['author' => 'Bob']]);
+        $this->assertSame('Ann', $rows[0]['before']);
+    }
+
     public function test_max_tokens_is_not_redacted(): void
     {
         $rows = $this->rows(['config' => ['max_tokens' => 100]], ['config' => ['max_tokens' => 200]]);

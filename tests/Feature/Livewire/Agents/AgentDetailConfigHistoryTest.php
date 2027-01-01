@@ -143,6 +143,26 @@ class AgentDetailConfigHistoryTest extends TestCase
         $this->assertSame('Original goal text', $this->agent->fresh()->goal);
     }
 
+    public function test_member_can_restore_when_the_run_window_only_changes_from_default_to_unset(): void
+    {
+        $revision = $this->changeAgent($this->agent, ['goal' => 'Second goal']);
+        $this->agent->update(['run_cap_window_hours' => 24]);
+        $this->actingAs($this->makeUser('member'));
+
+        $this->page()
+            ->call('confirmRestoreRevision', $revision->id)
+            ->call('restoreRevision')
+            ->assertHasNoErrors();
+        $this->assertSame('Original goal text', $this->agent->fresh()->goal);
+
+        $this->agent->refresh()->update(['run_cap_window_hours' => 72]);
+        $this->page()
+            ->call('confirmRestoreRevision', $revision->id)
+            ->call('restoreRevision')
+            ->assertHasErrors(['restoreRevision' => BudgetCapPermission::DENIED_MESSAGE]);
+        $this->assertSame(72, $this->agent->fresh()->run_cap_window_hours);
+    }
+
     public function test_agent_changed_after_opening_the_confirmation_needs_a_second_confirm(): void
     {
         $revision = $this->changeAgent($this->agent, ['goal' => 'Second goal']);

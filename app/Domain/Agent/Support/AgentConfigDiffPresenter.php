@@ -11,8 +11,11 @@ class AgentConfigDiffPresenter
 {
     private const VALUE_LIMIT = 5000;
 
-    /** "token" but not "tokens", so limits such as max_tokens stay visible. */
-    private const SECRET_KEY = '/password|secret|token(?!s)|api[_-]?key|private[_-]?key|access[_-]?key|credential|authorization/i';
+    /**
+     * Covers the names SecretRedactor treats as secret in .env and JSON text.
+     * "token" but not "tokens", so limits such as max_tokens stay visible.
+     */
+    private const SECRET_KEY = '/passw(?:or)?d|passphrase|secret|token(?!s)|api[_-]?key|private[_-]?key|access[_-]?key|[_-]key$|credential|authorization|(?:^|[_-])(?:auth|pwd)(?:$|[_-])/i';
 
     /**
      * Rows for the values that differ. Keys absent from $before are skipped: a
@@ -124,7 +127,9 @@ class AgentConfigDiffPresenter
         }
 
         $text = match (true) {
-            $clean === null, $clean === '', $clean === [] => 'Not set',
+            $clean === null, $clean === '' => 'Not set',
+            // Not the same as unset: an empty egress_allowlist denies all hosts, an unset one allows all.
+            $clean === [] => 'Empty list',
             is_bool($clean) => $clean ? 'Yes' : 'No',
             is_array($clean) => (string) json_encode($clean, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE),
             default => (string) $clean,
