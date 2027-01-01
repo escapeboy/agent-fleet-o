@@ -145,6 +145,21 @@ class MemoryExtractionLocalProviderTest extends TestCase
         $this->assertSame(0, $this->stores);
     }
 
+    public function test_lesson_for_an_agent_outside_the_team_makes_no_paid_call(): void
+    {
+        $agent = Agent::factory()->create([
+            'team_id' => Team::factory()->create()->id,
+            'provider' => 'claude-code',
+            'model' => 'sonnet',
+        ]);
+
+        $this->extract('failure', $agent);
+        $this->extract('success', $agent);
+
+        $this->assertCount(0, $this->requests);
+        $this->assertSame(0, $this->stores);
+    }
+
     #[DataProvider('actionCases')]
     public function test_unpaid_extraction_model_still_runs_for_a_local_agent(string $action): void
     {

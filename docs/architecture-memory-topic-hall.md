@@ -44,7 +44,8 @@ The result is then: no topic, no merge (only scores, tags and last-access time a
 
 Fact, failure-lesson and success-pattern extraction use the model in `memory.extraction.model`. No call is
 made when that model is on a paid provider and the agent is not: its own, configured or resolved provider is a
-local CLI agent, a bridge or a self-hosted provider. No call is made either when provider resolution fails.
+local CLI agent, a bridge or a self-hosted provider. No call is made either when the agent is not found in the
+team or when provider resolution fails.
 
 Raw execution memory is not affected. Setting `MEMORY_EXTRACTION_MODEL` to a local, bridge or self-hosted
 `provider/model` turns extraction back on for these agents.

@@ -33,8 +33,8 @@ class MemoryHelperModelResolver
     ) {}
 
     /**
-     * True when the extraction model is on a paid provider and the agent is not, so the
-     * call must not be made. Uses isPaidProvider rather than isLocalProvider: the latter
+     * True when the extraction model is on a paid provider and the agent is not (or was not
+     * found), so the call must not be made. Uses isPaidProvider rather than isLocalProvider: the latter
      * is false for bridge_llm and self-hosted HTTP providers, but the target here is a
      * fixed paid model, so their content would still leave.
      *
@@ -46,8 +46,13 @@ class MemoryHelperModelResolver
             return false;
         }
 
+        // Without the agent its provider is unknown, and the team default would say nothing about it.
+        if ($agent === null) {
+            return true;
+        }
+
         // Checked before resolution, which can reroute a local agent to a cloud provider in a queue job.
-        $own = (string) $agent?->provider;
+        $own = (string) $agent->provider;
         if ($own !== '' && ! $this->subscriptionOnly->isPaidProvider($own)) {
             return true;
         }
