@@ -10,6 +10,7 @@ use App\Domain\Shared\Models\TeamProviderCredential;
 use App\Domain\Shared\Services\SsrfGuard;
 use App\Domain\Tool\Services\GeminiToolSchema;
 use App\Domain\Tool\Services\ToolErrorGuard;
+use App\Domain\Tool\Services\ToolLoopGuard;
 use App\Infrastructure\AI\Contracts\AiGatewayInterface;
 use App\Infrastructure\AI\Contracts\AiMiddlewareInterface;
 use App\Infrastructure\AI\DTOs\AiRequestDTO;
@@ -703,10 +704,20 @@ class PrismAiGateway implements AiGatewayInterface
         }
 
         // Add tool support when tools are provided
+        $loopGuard = null;
         if ($request->hasTools()) {
             $tools = ToolErrorGuard::apply($request->tools);
             if ($request->provider === 'google') {
                 $tools = GeminiToolSchema::apply($tools);
+            }
+
+            // Agent runs stop repeating tool calls while the loop is still running.
+            if ($request->agentId !== null) {
+                $loopGuard = new ToolLoopGuard(
+                    (int) config('agent.tool_loop.semantic_critical_threshold', 5),
+                    (int) config('agent.tool_loop.repeated_error_threshold', 5),
+                );
+                $tools = $loopGuard->wrap($tools);
             }
 
             // Mark the last tool with cache_control so Anthropic caches the entire tools block (Anthropic only)
@@ -769,6 +780,12 @@ class PrismAiGateway implements AiGatewayInterface
         $loopAnalysis = $request->hasTools() && $response->steps->count() > 2
             ? $this->analyseToolCallRepetition($response->steps)
             : null;
+
+        // Reported on the response, not thrown, so usage and cost are still recorded.
+        $tripped = $loopGuard?->tripped();
+        if ($tripped !== null) {
+            $loopAnalysis = ($loopAnalysis ?? ['max_repeat' => 0, 'distribution' => []]) + ['tripped' => $tripped];
+        }
 
         // Some OpenRouter/OpenAI-compatible models wrap plain text in {"text": "..."}
         // when they detect tool schemas in the prompt. Unwrap to get clean content.

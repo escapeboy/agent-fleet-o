@@ -622,6 +622,21 @@ class ExecuteAgentAction
                 ]);
             }
 
+            // The gateway stopped a tool loop mid-run: fail the run, keeping its real cost.
+            $tripped = $response->loopAnalysis['tripped'] ?? null;
+            if ($tripped !== null) {
+                $agent->recordBudgetSpend($response->usage->costCredits);
+                $this->runtimeStateService->recordExecution($agent, $response->usage);
+
+                return $this->failExecution(
+                    $agent, $teamId, $experimentId, $input,
+                    $tripped['reason'],
+                    durationMs: (int) ((hrtime(true) - $startTime) / 1_000_000),
+                    costCredits: $response->usage->costCredits,
+                    lastOutput: ['result' => $response->content],
+                );
+            }
+
             // Tool loop circuit breakers (BroodMind-inspired).
             // Warning threshold: log but continue. Critical threshold: fail fast.
             $warningThreshold = config('agent.tool_loop.warning_threshold', 8);
