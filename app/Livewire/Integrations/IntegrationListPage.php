@@ -7,6 +7,7 @@ use App\Domain\Integration\Actions\DisconnectIntegrationAction;
 use App\Domain\Integration\Actions\OAuthConnectAction;
 use App\Domain\Integration\Actions\PingIntegrationAction;
 use App\Domain\Integration\Models\Integration;
+use App\Domain\Integration\Services\ConnectionHealthResolver;
 use App\Domain\Integration\Services\IntegrationManager;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Component;
@@ -181,8 +182,13 @@ class IntegrationListPage extends Component
         $manager = app(IntegrationManager::class);
 
         $connectedIntegrations = $team
-            ? Integration::where('team_id', $team->getKey())->withTrashed(false)->get()
+            ? Integration::with('credential')->where('team_id', $team->getKey())->withTrashed(false)->get()
             : collect();
+
+        $resolver = app(ConnectionHealthResolver::class);
+        $health = $connectedIntegrations
+            ->mapWithKeys(fn (Integration $integration) => [$integration->id => $resolver->resolve($integration)])
+            ->all();
 
         $allDrivers = config('integrations.drivers', []);
 
@@ -211,6 +217,7 @@ class IntegrationListPage extends Component
 
         return view('livewire.integrations.integration-list-page', [
             'connectedIntegrations' => $connectedIntegrations,
+            'health' => $health,
             'availableDrivers' => $availableDrivers,
             'categories' => $categories,
         ])->layout('layouts.app', ['header' => 'Integrations']);

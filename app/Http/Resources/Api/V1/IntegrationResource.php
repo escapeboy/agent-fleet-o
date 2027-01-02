@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources\Api\V1;
 
+use App\Domain\Integration\Services\ConnectionHealthResolver;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -24,6 +25,7 @@ class IntegrationResource extends JsonResource
             'last_ping_status' => $this->last_ping_status,
             'last_ping_message' => $this->last_ping_message,
             'error_count' => $this->error_count,
+            'connection_health' => app(ConnectionHealthResolver::class)->resolve($this->resource)->toArray(),
             'created_at' => $this->created_at->toISOString(),
             'updated_at' => $this->updated_at->toISOString(),
         ];

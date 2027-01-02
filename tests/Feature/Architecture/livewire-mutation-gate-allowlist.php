@@ -36,7 +36,6 @@ return [
         'App\Livewire\Assistant\AssistantPanel::updatedSelectedProvider' => $followUp,
         'App\Livewire\Chatbots\ChatbotKnowledgeBasePage::reindex' => $followUp,
         'App\Livewire\Integrations\IntegrationDetailPage::ping' => $followUp,
-        'App\Livewire\Integrations\IntegrationDetailPage::reconnect' => $followUp,
         'App\Livewire\Integrations\IntegrationListPage::ping' => $followUp,
         'App\Livewire\KnowledgeGraph\KnowledgeGraphBrowserPage::invalidateFact' => $followUp,
         'App\Livewire\KnowledgeGraph\KnowledgeGraphBrowserPage::updateFact' => $followUp,
