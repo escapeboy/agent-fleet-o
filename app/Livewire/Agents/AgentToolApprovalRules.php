@@ -9,6 +9,8 @@ use App\Domain\Shared\Scopes\TeamScope;
 use App\Domain\Tool\Enums\ToolApprovalMode;
 use App\Domain\Tool\Models\Tool;
 use App\Domain\Tool\Services\ToolApprovalGate;
+use App\Infrastructure\AI\Exceptions\DataClassificationException;
+use App\Infrastructure\AI\Exceptions\ModelNotAllowedException;
 use App\Infrastructure\AI\Services\ProviderResolver;
 use Closure;
 use Illuminate\Contracts\View\View;
@@ -265,16 +267,30 @@ class AgentToolApprovalRules extends Component
         $selected = $tools->first(fn (Tool $tool): bool => (string) $tool->id === $this->selectedToolId);
         $mode = $selected?->getRelationValue('pivot')?->getAttribute('approval_mode');
 
-        $team = auth()->user()->currentTeam;
-        $provider = app(ProviderResolver::class)->resolveWithSource(agent: $agent, team: $team)['provider'];
+        $provider = $this->runProvider($agent);
 
         return view('livewire.agents.agent-tool-approval-rules', [
             'tools' => $tools,
             'selected' => $selected,
             'mode' => $mode instanceof ToolApprovalMode ? $mode : ToolApprovalMode::Auto,
-            'enforced' => ToolApprovalGate::enforcesForProvider($provider),
+            'canRun' => $provider !== null,
+            'enforced' => $provider !== null && ToolApprovalGate::enforcesForProvider($provider),
             'canEdit' => $this->canEdit(),
         ]);
+    }
+
+    /**
+     * The provider a run would use, resolved as ExecuteAgentAction does:
+     * availability and data classification can move an agent from its configured
+     * cloud provider to a local or bridge one. Null when a run would be refused.
+     */
+    private function runProvider(Agent $agent): ?string
+    {
+        try {
+            return app(ProviderResolver::class)->resolve(agent: $agent, team: auth()->user()?->currentTeam)['provider'];
+        } catch (ModelNotAllowedException|DataClassificationException) {
+            return null;
+        }
     }
 
     private function agent(): Agent

@@ -3,8 +3,14 @@
 namespace Tests\Feature\Livewire\Agents;
 
 use App\Domain\Agent\Models\Agent;
+use App\Domain\Bridge\Enums\BridgeConnectionStatus;
+use App\Domain\Bridge\Models\BridgeConnection;
 use App\Domain\Shared\Models\Team;
 use App\Domain\Tool\Models\Tool;
+use App\Infrastructure\AI\Exceptions\DataClassificationException;
+use App\Infrastructure\AI\Exceptions\ModelNotAllowedException;
+use App\Infrastructure\AI\Services\LocalAgentDiscovery;
+use App\Infrastructure\AI\Services\ProviderResolver;
 use App\Livewire\Agents\AgentDetailPage;
 use App\Livewire\Agents\AgentToolApprovalRules;
 use App\Mcp\Tools\Agent\AgentToolApprovalConfigureTool;
@@ -365,6 +371,79 @@ class AgentToolApprovalRulesTest extends TestCase
         foreach (['claude-code' => 'sonnet', 'bridge_agent' => 'some-model'] as $name => $model) {
             $this->agent->update(['provider' => $name, 'model' => $model]);
             $this->rulesComponent()->assertSee($provider);
+        }
+    }
+
+    private function connectBridge(): void
+    {
+        BridgeConnection::create([
+            'team_id' => $this->team->id,
+            'session_id' => 'relay-rules',
+            'priority' => 1,
+            'status' => BridgeConnectionStatus::Connected,
+            'endpoints' => ['agents' => [['key' => 'codex', 'name' => 'Codex', 'found' => true]], 'llm_endpoints' => []],
+            'connected_at' => now(),
+            'last_seen_at' => now(),
+        ]);
+    }
+
+    private function assertRulesShownAsNotEnforced(): void
+    {
+        $this->rulesComponent()
+            ->assertSee('These rules are not enforced there.')
+            ->set('testInput', '{"amount": 2000}')
+            ->call('testRules')
+            ->assertSee('Rule 1 (require_approval) matches.')
+            ->assertSee('The rules have no effect on this agent', false)
+            ->assertDontSee('would hold the call')
+            ->set('testInput', '{"amount": 1}')
+            ->call('testRules')
+            ->assertSee('No enforcing rule matched.')
+            ->assertDontSee('It would run.');
+    }
+
+    public function test_notice_appears_when_data_classification_moves_the_run_to_a_bridge(): void
+    {
+        config(['services.platform_api_keys.anthropic' => 'test-key']);
+        $this->connectBridge();
+        $this->rulesComponent()->assertDontSee('These rules are not enforced there.');
+
+        foreach (['confidential', 'restricted'] as $classification) {
+            $this->agent->forceFill(['data_classification' => $classification])->save();
+            $this->assertRulesShownAsNotEnforced();
+        }
+    }
+
+    public function test_notice_appears_when_a_missing_cloud_key_moves_the_run_to_a_bridge(): void
+    {
+        $this->connectBridge();
+
+        $this->assertRulesShownAsNotEnforced();
+    }
+
+    public function test_notice_appears_when_a_missing_cloud_key_moves_the_run_to_a_local_cli(): void
+    {
+        config(['local_agents.enabled' => true]);
+        $this->partialMock(LocalAgentDiscovery::class)
+            ->shouldReceive('detect')
+            ->andReturn(['codex' => ['name' => 'Codex']]);
+
+        $this->assertRulesShownAsNotEnforced();
+    }
+
+    public function test_notice_appears_when_the_run_would_be_refused(): void
+    {
+        $refusals = [
+            new ModelNotAllowedException('anthropic', 'claude-sonnet-4-5', $this->team->id),
+            new DataClassificationException($this->agent->id, 'restricted'),
+        ];
+
+        foreach ($refusals as $refusal) {
+            $this->mock(ProviderResolver::class)->shouldReceive('resolve')->andThrow($refusal);
+
+            $this->rulesComponent()
+                ->assertSee('This agent cannot run with its current model or data classification settings')
+                ->assertDontSee('These rules are not enforced there.');
         }
     }
 

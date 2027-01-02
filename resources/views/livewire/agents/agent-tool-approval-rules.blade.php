@@ -28,7 +28,9 @@
             @elseif($mode === \App\Domain\Tool\Enums\ToolApprovalMode::Deny)
                 <p class="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">The agent never gets this tool, so these rules have no effect.</p>
             @endif
-            @if(! $enforced)
+            @if(! $canRun)
+                <p class="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">This agent cannot run with its current model or data classification settings, so these rules have no effect.</p>
+            @elseif(! $enforced)
                 <p class="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">This agent runs on a local CLI or bridge provider. These rules are not enforced there.</p>
             @endif
 
@@ -133,13 +135,18 @@
                     <button type="button" wire:click="testRules" class="mt-2 rounded-lg border border-gray-300 px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50">Test rules</button>
 
                     @if($testResult !== null)
+                        @php
+                            $rulesApply = $enforced && $mode === \App\Domain\Tool\Enums\ToolApprovalMode::Auto;
+                        @endphp
                         <div role="status" class="mt-2 space-y-1 text-sm text-gray-700">
                             @if($testResult['logOnly'] !== null)
-                                <p>Log only: rule {{ $testResult['logOnly'] }} would record a match.</p>
+                                <p>Log only: rule {{ $testResult['logOnly'] }} {{ $rulesApply ? 'would record a match.' : 'matches.' }}</p>
                             @endif
                             @if($testResult['number'] !== null)
                                 <p class="font-medium">
-                                    @if($testResult['action'] === 'require_approval')
+                                    @if(! $rulesApply)
+                                        Rule {{ $testResult['number'] }} ({{ $testResult['action'] }}) matches.
+                                    @elseif($testResult['action'] === 'require_approval')
                                         Rule {{ $testResult['number'] }} would hold the call for approval.
                                     @elseif($testResult['action'] === 'require_justification')
                                         Rule {{ $testResult['number'] }} would let the call run only with a written justification.
@@ -148,13 +155,15 @@
                                     @endif
                                 </p>
                                 <p class="text-xs text-gray-500">{{ $testResult['reason'] }}</p>
-                            @elseif($mode === \App\Domain\Tool\Enums\ToolApprovalMode::Auto)
+                            @elseif($rulesApply)
                                 <p class="font-medium">No rule would stop this call. It would run.</p>
                             @else
                                 <p>No enforcing rule matched.</p>
                             @endif
                             @if($mode !== \App\Domain\Tool\Enums\ToolApprovalMode::Auto)
                                 <p>The tool's mode decides the outcome, not the rules.</p>
+                            @elseif(! $enforced)
+                                <p>The rules have no effect on this agent's calls. See the notice above.</p>
                             @endif
                         </div>
                     @endif
