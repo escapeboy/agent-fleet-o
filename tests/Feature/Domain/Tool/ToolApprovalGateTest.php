@@ -853,4 +853,25 @@ class ToolApprovalGateTest extends TestCase
         $this->assertSame(ActionProposalStatus::Pending, $assistant->refresh()->status);
         Queue::assertNothingPushed();
     }
+
+    public function test_split_conditions_separates_log_only_rules_and_keeps_their_indexes(): void
+    {
+        $block = ['arg' => 'a', 'op' => 'eq', 'value' => 1, 'action' => 'block'];
+        $observe = ['arg' => 'a', 'op' => 'eq', 'value' => 1, 'action' => 'log_only'];
+
+        $this->assertSame(
+            ['observe' => [1 => $observe], 'enforce' => [0 => $block, 2 => $block]],
+            ToolApprovalGate::splitConditions([$block, $observe, $block]),
+        );
+    }
+
+    public function test_enforces_for_provider_is_false_for_local_cli_and_bridge_providers(): void
+    {
+        foreach (['local', 'claude-code', 'codex', 'bridge_llm', 'bridge_agent'] as $provider) {
+            $this->assertFalse(ToolApprovalGate::enforcesForProvider($provider), $provider);
+        }
+        foreach (['anthropic', 'openai', 'ollama', 'openai_compatible', 'custom_endpoint:my.host'] as $provider) {
+            $this->assertTrue(ToolApprovalGate::enforcesForProvider($provider), $provider);
+        }
+    }
 }

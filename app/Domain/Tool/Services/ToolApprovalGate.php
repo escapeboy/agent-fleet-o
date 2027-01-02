@@ -10,6 +10,7 @@ use App\Domain\Audit\Models\AuditEntry;
 use App\Domain\Audit\Services\OcsfMapper;
 use App\Domain\Tool\Enums\ApprovalTimeoutAction;
 use App\Domain\Tool\Models\Tool;
+use App\Infrastructure\AI\Exceptions\BridgeNotConnectedException;
 use App\Infrastructure\Telemetry\AttributeRedactor;
 use Closure;
 use Illuminate\Support\Facades\Log;
@@ -119,6 +120,42 @@ final class ToolApprovalGate
     }
 
     /**
+     * Separates log_only rules from enforcing ones, keeping the original
+     * indexes. log_only rules never change the outcome of a call; they are
+     * evaluated on their own so they cannot shadow an enforcing rule listed
+     * after them.
+     *
+     * @param  array<int, mixed>  $conditions
+     * @return array{observe: array<int, mixed>, enforce: array<int, mixed>}
+     */
+    public static function splitConditions(array $conditions): array
+    {
+        $observe = [];
+        $enforce = [];
+        foreach ($conditions as $index => $condition) {
+            if (is_array($condition) && ($condition['action'] ?? null) === 'log_only') {
+                $observe[$index] = $condition;
+            } else {
+                $enforce[$index] = $condition;
+            }
+        }
+
+        return ['observe' => $observe, 'enforce' => $enforce];
+    }
+
+    /**
+     * Whether wrapped tools, and so these rules, run for this provider. Only
+     * PrismAiGateway runs them: local CLI and bridge gateways do not use the
+     * request's tools.
+     */
+    public static function enforcesForProvider(string $provider): bool
+    {
+        return $provider !== 'local'
+            && ! config("llm_providers.{$provider}.local", false)
+            && ! BridgeNotConnectedException::usesBridge($provider);
+    }
+
+    /**
      * Enforces agent_tool.approval_conditions for a tool in approval_mode=auto.
      * A call runs as usual unless its arguments match a rule; a matching rule
      * with action block refuses the call, one with require_approval holds it
@@ -178,17 +215,7 @@ final class ToolApprovalGate
         }
         $positionalIndex = count($paramNames);
 
-        // log_only rules never change the outcome of a call; they are evaluated
-        // on their own so they cannot shadow an enforcing rule listed after them.
-        $observeRules = [];
-        $enforceRules = [];
-        foreach ($conditions as $condition) {
-            if (is_array($condition) && ($condition['action'] ?? null) === 'log_only') {
-                $observeRules[] = $condition;
-            } else {
-                $enforceRules[] = $condition;
-            }
-        }
+        ['observe' => $observeRules, 'enforce' => $enforceRules] = self::splitConditions($conditions);
 
         $gated->using(function (...$args) use ($original, $name, $paramNames, $teamId, $agentId, $toolId, $observeRules, $enforceRules, $minutes, $action, $createProposal, $context, $reserved, $positionalIndex) {
             $justification = null;

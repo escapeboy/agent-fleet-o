@@ -63,6 +63,7 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
+use Livewire\Attributes\On;
 use Livewire\Component;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -1451,8 +1452,13 @@ class AgentDetailPage extends Component
             'approval_timeout_minutes' => $timeout,
             'approval_timeout_action' => ApprovalTimeoutAction::from($timeoutAction),
         ]);
+        $this->dispatch('agent-tool-settings-changed');
         $this->dispatch('notify', message: 'Tool approval settings updated', type: 'success');
     }
+
+    /** Re-renders the page after the argument rules card saved, so the log-only lines are current. */
+    #[On('agent-tool-rules-saved')]
+    public function refreshToolRules(): void {}
 
     public function downloadToolApprovalsYaml(): StreamedResponse
     {
@@ -1505,6 +1511,7 @@ class AgentDetailPage extends Component
         });
 
         $this->toolApprovalYamlImport = '';
+        $this->dispatch('agent-tool-settings-changed');
         $this->dispatch('notify', message: 'Tool approval settings imported', type: 'success');
     }
 

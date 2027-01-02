@@ -1185,6 +1185,7 @@
                     </div>
                 </div>
             </div>
+            <livewire:agents.agent-tool-approval-rules :agent="$agent" :key="'tool-approval-rules-'.$agent->id" />
             <div class="overflow-hidden rounded-xl border border-gray-200 bg-white">
                 <div class="overflow-x-auto">
                 <table class="min-w-full divide-y divide-gray-200">
@@ -1278,7 +1279,7 @@
                                                     <span class="text-gray-500">— would have matched {{ $ruleMatches }} times in the last 7 days</span>
                                                 </p>
                                             @endforeach
-                                            <p class="text-xs text-gray-400">Rules are changed through YAML import or the MCP tool.</p>
+                                            <p class="text-xs text-gray-400">Change rules in the Argument rules card above.</p>
                                         </div>
                                     @endif
                                 </td>
