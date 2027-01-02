@@ -97,24 +97,21 @@
 
     {{-- Install Modal --}}
     @if($canEdit && $showInstallModal && $selectedServer)
-        <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50" wire:click.self="closeInstall">
-            <div class="mx-4 w-full max-w-lg rounded-xl bg-white p-6 shadow-xl">
-                <div class="mb-4 flex items-center justify-between">
-                    <div class="flex items-center gap-3">
+        <x-modal id="mcp-install-modal" :title="'Install '.$selectedServer['name']" max-width="lg" on-close="$wire.closeInstall()">
+                @if(session('error'))
+                    <div role="alert" class="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm break-words text-red-800">{{ session('error') }}</div>
+                @endif
+
+                @if($selectedServer['icon_url'] || $selectedServer['verified'])
+                    <div class="mb-4 flex items-center gap-3">
                         @if($selectedServer['icon_url'])
                             <img src="{{ $selectedServer['icon_url'] }}" alt="" class="h-8 w-8 rounded">
                         @endif
-                        <div>
-                            <h3 class="text-lg font-semibold text-gray-900">Install {{ $selectedServer['name'] }}</h3>
-                            @if($selectedServer['verified'])
-                                <span class="text-xs text-blue-600">Verified</span>
-                            @endif
-                        </div>
+                        @if($selectedServer['verified'])
+                            <span class="text-xs text-blue-600">Verified</span>
+                        @endif
                     </div>
-                    <button wire:click="closeInstall" class="text-gray-400 hover:text-gray-600">
-                        <i class="fa-solid fa-xmark text-lg"></i>
-                    </button>
-                </div>
+                @endif
 
                 @if($selectedServer['description'])
                     <p class="mb-4 text-sm text-gray-500">{{ $selectedServer['description'] }}</p>
@@ -173,15 +170,14 @@
                         </button>
                     </div>
                 </div>
-            </div>
-        </div>
+        </x-modal>
     @endif
 
     {{-- Flash --}}
     @if(session('message'))
         <div class="fixed bottom-4 right-4 z-50 rounded-lg bg-green-100 p-4 text-sm text-green-800 shadow-lg" x-data x-init="setTimeout(() => $el.remove(), 5000)">{{ session('message') }}</div>
     @endif
-    @if(session('error'))
+    @if(session('error') && ! ($canEdit && $showInstallModal && $selectedServer))
         <div class="fixed bottom-4 right-4 z-50 rounded-lg bg-red-100 p-4 text-sm text-red-800 shadow-lg" x-data x-init="setTimeout(() => $el.remove(), 5000)">{{ session('error') }}</div>
     @endif
 </div>
