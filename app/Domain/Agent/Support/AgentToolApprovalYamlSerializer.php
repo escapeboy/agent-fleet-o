@@ -38,12 +38,6 @@ final class AgentToolApprovalYamlSerializer
      */
     public const MAX_NODES = 20000;
 
-    private const OPS = ['gt', 'gte', 'lt', 'lte', 'eq', 'neq', 'contains', 'matches', 'domain_not_in'];
-
-    private const TRANSFORMS = ['length', 'lower', 'upper', 'abs', 'int', 'float'];
-
-    private const ACTIONS = ['block', 'require_approval', 'require_justification', 'log_only'];
-
     private const TOP_LEVEL_KEYS = ['apiVersion', 'kind', 'metadata', 'tools'];
 
     private const METADATA_KEYS = ['agent'];
@@ -168,14 +162,9 @@ final class AgentToolApprovalYamlSerializer
                 'mode' => ['required', 'string', 'in:auto,ask,deny'],
                 'timeout_minutes' => ['required', 'integer:strict', 'min:1', 'max:1440'],
                 'timeout_action' => ['required', 'string', 'in:deny,skip,allow'],
-                'conditions' => ['present', 'array', 'list', 'max:20'],
+                'conditions' => ['present', 'array', 'list', 'max:'.AgentToolApprovalRuleValidator::MAX_RULES],
                 'conditions.*' => ['array'],
-                'conditions.*.arg' => ['required', 'string', 'max:100'],
-                'conditions.*.op' => ['required', 'string', 'in:'.implode(',', self::OPS)],
-                'conditions.*.value' => ['present'],
-                'conditions.*.transform' => ['nullable', 'string', 'in:'.implode(',', self::TRANSFORMS)],
-                'conditions.*.action' => ['nullable', 'string', 'in:'.implode(',', self::ACTIONS)],
-                'conditions.*.reason' => ['nullable', 'string', 'max:300'],
+                ...AgentToolApprovalRuleValidator::rules('conditions.*'),
             ]);
 
             if ($validator->fails()) {
@@ -193,22 +182,13 @@ final class AgentToolApprovalYamlSerializer
             }
             $seen[$slug] = true;
 
-            $normalized = [];
-            /** @var array<string, mixed> $rule */
+            /** @var list<array<string, mixed>> $conditions */
             foreach ($conditions as $rule) {
-                if ($rule['op'] === 'matches' && (! is_string($rule['value']) || @preg_match($rule['value'], '') === false)) {
+                if (AgentToolApprovalRuleValidator::hasInvalidRegex($rule)) {
                     $this->fail('Condition on "'.$rule['arg'].'" for tool "'.$slug.'": value is not a valid regex.');
                 }
-
-                $normalized[] = array_filter([
-                    'arg' => $rule['arg'],
-                    'op' => $rule['op'],
-                    'value' => $rule['value'],
-                    'transform' => $rule['transform'] ?? null,
-                    'action' => $rule['action'] ?? 'require_approval',
-                    'reason' => $rule['reason'] ?? null,
-                ], fn ($v, $k) => $k === 'value' || $v !== null, ARRAY_FILTER_USE_BOTH);
             }
+            $normalized = AgentToolApprovalRuleValidator::normalize($conditions);
 
             $result[] = [
                 'slug' => $slug,
