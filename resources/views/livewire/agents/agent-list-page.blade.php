@@ -193,7 +193,7 @@
                         </td>
                         <td class="hidden md:table-cell px-3 py-3 md:px-6 md:py-4">
                             @if($agent->budget_cap_credits)
-                                @php $pct = min(100, round(($agent->budget_spent_credits / $agent->budget_cap_credits) * 100)); @endphp
+                                @php $pct = min(100, round(($agent->effectiveBudgetSpentCredits() / $agent->budget_cap_credits) * 100)); @endphp
                                 <div class="flex items-center gap-2">
                                     <div class="h-2 w-16 rounded-full bg-gray-200">
                                         <div class="h-2 rounded-full {{ $pct > 80 ? 'bg-red-500' : ($pct > 50 ? 'bg-yellow-500' : 'bg-green-500') }}" style="width: {{ $pct }}%"></div>
