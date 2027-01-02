@@ -5,6 +5,7 @@ namespace App\Domain\Memory\Services;
 use App\Domain\Agent\Models\Agent;
 use App\Domain\Shared\Models\Team;
 use App\Infrastructure\AI\Services\ProviderResolver;
+use App\Infrastructure\AI\Services\SubscriptionOnlyPolicy;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -28,7 +29,43 @@ class MemoryHelperModelResolver
 
     public function __construct(
         private readonly ProviderResolver $providers,
+        private readonly SubscriptionOnlyPolicy $subscriptionOnly,
     ) {}
+
+    /**
+     * True when the extraction model is on a paid provider and the agent is not (or was not
+     * found), so the call must not be made. Uses isPaidProvider rather than isLocalProvider: the latter
+     * is false for bridge_llm and self-hosted HTTP providers, but the target here is a
+     * fixed paid model, so their content would still leave.
+     *
+     * Resolution errors are not caught; the caller decides what to do with them.
+     */
+    public function shouldSkipPaidExtraction(string $targetProvider, ?Agent $agent, ?Team $team): bool
+    {
+        if (! $this->subscriptionOnly->isPaidProvider($targetProvider)) {
+            return false;
+        }
+
+        // Without the agent its provider is unknown, and the team default would say nothing about it.
+        if ($agent === null) {
+            return true;
+        }
+
+        // Checked before resolution, which can reroute a local agent to a cloud provider in a queue job.
+        $own = (string) $agent->provider;
+        if ($own !== '' && ! $this->subscriptionOnly->isPaidProvider($own)) {
+            return true;
+        }
+
+        $configured = $this->providers->resolveWithSource(agent: $agent, team: $team);
+        if (! $this->subscriptionOnly->isPaidProvider($configured['provider'])) {
+            return true;
+        }
+
+        $resolved = $this->providers->resolve(agent: $agent, team: $team);
+
+        return ! $this->subscriptionOnly->isPaidProvider($resolved['provider']);
+    }
 
     /**
      * @return array{provider: string, model: string}|null null means "make no LLM call"

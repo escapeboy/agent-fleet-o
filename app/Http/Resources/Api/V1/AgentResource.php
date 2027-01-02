@@ -28,7 +28,8 @@ class AgentResource extends FleetQResource
             'tool_profile' => $this->tool_profile,
             'environment' => $this->environment?->value,
             'budget_cap_credits' => $this->budget_cap_credits,
-            'budget_spent_credits' => $this->budget_spent_credits,
+            // Spend recorded in an earlier budget period counts as 0.
+            'budget_spent_credits' => $this->resource->effectiveBudgetSpentCredits(),
             'run_cap' => $this->resource->run_cap,
             'run_cap_window_hours' => $this->resource->runCapWindowHours(),
             'run_count' => $this->resource->effectiveRunCount(),

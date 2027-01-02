@@ -19,8 +19,8 @@
     @if($success)
         <div class="rounded-lg bg-green-50 border border-green-200 px-4 py-3 text-sm text-green-800">{{ $success }}</div>
     @endif
-    @if($error)
-        <div class="rounded-lg bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-800">{{ $error }}</div>
+    @if($error && ! $editingFactId)
+        <div role="alert" class="rounded-lg bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-800">{{ $error }}</div>
     @endif
 
     {{-- Filters + Add button --}}
@@ -203,14 +203,7 @@
 
     {{-- View Fact Modal --}}
     @if($viewingFact)
-        <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50" wire:click.self="closeView">
-            <div class="w-full max-w-lg rounded-xl border border-gray-200 bg-white p-6 shadow-xl">
-                <div class="flex items-center justify-between mb-4">
-                    <h3 class="text-base font-semibold text-gray-900">Fact Details</h3>
-                    <button wire:click="closeView" class="text-gray-400 hover:text-gray-600">
-                        <i class="fa-solid fa-xmark text-lg"></i>
-                    </button>
-                </div>
+        <x-modal id="kg-view-modal" title="Fact Details" max-width="lg" on-close="$wire.closeView()">
                 <dl class="space-y-3 text-sm">
                     <div class="grid grid-cols-2 gap-4">
                         <div>
@@ -272,20 +265,15 @@
                 <div class="mt-5 flex justify-end">
                     <button wire:click="closeView" class="rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-700 hover:bg-gray-50">Close</button>
                 </div>
-            </div>
-        </div>
+        </x-modal>
     @endif
 
     {{-- Edit Fact Modal --}}
     @if($editingFactId)
-        <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50" wire:click.self="cancelEdit">
-            <div class="w-full max-w-lg rounded-xl border border-gray-200 bg-white p-6 shadow-xl">
-                <div class="flex items-center justify-between mb-4">
-                    <h3 class="text-base font-semibold text-gray-900">Edit Fact</h3>
-                    <button wire:click="cancelEdit" class="text-gray-400 hover:text-gray-600">
-                        <i class="fa-solid fa-xmark text-lg"></i>
-                    </button>
-                </div>
+        <x-modal id="kg-edit-modal" title="Edit Fact" max-width="lg" on-close="$wire.cancelEdit()">
+                @if($error)
+                    <div role="alert" class="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm break-words text-red-800">{{ $error }}</div>
+                @endif
                 <div class="space-y-4">
                     <div class="grid grid-cols-2 gap-4">
                         <div>
@@ -340,7 +328,6 @@
                     <button wire:click="updateFact"
                             class="rounded-lg bg-primary-600 px-4 py-2 text-sm font-medium text-white hover:bg-primary-700">Save Changes</button>
                 </div>
-            </div>
-        </div>
+        </x-modal>
     @endif
 </div>

@@ -10,6 +10,7 @@ use App\Domain\Memory\Enums\MemoryBeliefType;
 use App\Domain\Memory\Enums\MemoryCategory;
 use App\Domain\Memory\Enums\MemoryPreferenceSubtype;
 use App\Domain\Memory\Enums\MemoryTier;
+use App\Domain\Memory\Services\MemoryHelperModelResolver;
 use App\Domain\Shared\Models\Team;
 use App\Infrastructure\AI\Contracts\AiGatewayInterface;
 use App\Infrastructure\AI\DTOs\AiRequestDTO;
@@ -89,6 +90,7 @@ PROMPT;
         private readonly AiGatewayInterface $gateway,
         private readonly ProviderResolver $providerResolver,
         private readonly StoreMemoryAction $storeMemory,
+        private readonly MemoryHelperModelResolver $helperModels,
     ) {}
 
     public function execute(string $agentId, string $teamId, string $executionId, ?string $userId = null): void
@@ -133,6 +135,15 @@ PROMPT;
             [$extractProvider, $extractModel] = str_contains($configured, '/')
                 ? explode('/', $configured, 2)
                 : [$resolved['provider'], $configured];
+
+            if ($this->helperModels->shouldSkipPaidExtraction($extractProvider, $agent, $team)) {
+                Log::debug('ExtractAndStoreMemoriesAction: agent is not on a paid provider, skipping paid extraction', [
+                    'agent_id' => $agentId,
+                    'execution_id' => $executionId,
+                ]);
+
+                return;
+            }
 
             $prompt = $this->buildExtractionPrompt($execution);
 

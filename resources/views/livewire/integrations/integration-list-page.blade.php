@@ -1,6 +1,8 @@
 <div class="space-y-6">
-    {{-- Flash Messages --}}
-    <x-flash />
+    {{-- Flash Messages (the open connect dialog shows its own error) --}}
+    @unless($showConnectForm)
+        <x-flash />
+    @endunless
 
     {{-- Page Header --}}
     <div>
@@ -155,22 +157,18 @@
 
     {{-- Connect Form Modal --}}
     @if($showConnectForm)
-        <div class="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/50" wire:click.self="closeConnectForm">
-            <div class="mx-4 w-full max-w-md rounded-xl border border-gray-200 bg-white p-6 shadow-xl">
-                <div class="mb-4 flex items-center justify-between">
-                    @php $modalDriver = config("integrations.drivers.{$connectDriver}", []); @endphp
-                    <div class="flex items-center gap-2">
-                        <span class="text-xl">{{ $modalDriver['icon'] ?? '🔌' }}</span>
-                        <h3 class="text-lg font-semibold text-gray-900">Connect {{ $modalDriver['label'] ?? ucfirst($connectDriver) }}</h3>
-                    </div>
-                    <button wire:click="closeConnectForm" class="text-gray-400 hover:text-gray-600">
-                        <i class="fa-solid fa-xmark text-lg"></i>
-                    </button>
-                </div>
-
-                @if(!empty($modalDriver['description']))
-                    <p class="mb-4 text-sm text-gray-500">{{ $modalDriver['description'] }}</p>
+        @php $modalDriver = config("integrations.drivers.{$connectDriver}", []); @endphp
+        <x-modal id="integration-connect-modal" :title="'Connect '.($modalDriver['label'] ?? ucfirst($connectDriver))" max-width="xl" on-close="$wire.closeConnectForm()">
+                @if(session('error'))
+                    <div role="alert" class="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm break-words text-red-700">{{ session('error') }}</div>
                 @endif
+
+                <div class="mb-4 flex items-start gap-2">
+                    <span class="text-xl" aria-hidden="true">{{ $modalDriver['icon'] ?? '🔌' }}</span>
+                    @if(!empty($modalDriver['description']))
+                        <p class="text-sm text-gray-500">{{ $modalDriver['description'] }}</p>
+                    @endif
+                </div>
 
                 <div class="space-y-4">
                     <x-form-input wire:model="connectName" label="Integration Name" type="text"
@@ -240,7 +238,7 @@
                             @foreach($connectCredentials as $key => $value)
                                 <div class="flex items-center justify-between rounded bg-gray-50 px-3 py-1.5 text-sm">
                                     <span class="text-gray-700">{{ $key }}: <span class="text-gray-400">••••••••</span></span>
-                                    <button wire:click="removeCredential('{{ $key }}')" class="text-red-400 hover:text-red-600">&times;</button>
+                                    <button wire:click="removeCredential('{{ $key }}')" aria-label="Remove credential {{ $key }}" class="text-red-400 hover:text-red-600">&times;</button>
                                 </div>
                             @endforeach
                         </div>
@@ -264,7 +262,6 @@
                         </button>
                     @endif
                 </div>
-            </div>
-        </div>
+        </x-modal>
     @endif
 </div>

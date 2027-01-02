@@ -119,6 +119,8 @@ class CompleteHumanTaskAction
             'reviewed_at' => now(),
         ]);
 
+        $answer = $approvalRequest->clarificationAnswer();
+
         $ocsf = OcsfMapper::classify('clarification.completed');
         AuditEntry::withoutGlobalScopes()->create([
             'user_id' => $reviewerId,
@@ -131,7 +133,7 @@ class CompleteHumanTaskAction
             'properties' => [
                 'experiment_id' => $approvalRequest->experiment_id,
                 'step_id' => $approvalRequest->context['step_id'] ?? null,
-                'answer_length' => strlen($formResponse['answer'] ?? ''),
+                'answer_length' => strlen($answer),
             ],
             'created_at' => now(),
         ]);
@@ -139,6 +141,8 @@ class CompleteHumanTaskAction
         $experiment = $approvalRequest->experiment_id
             ? Experiment::withoutGlobalScopes()->find($approvalRequest->experiment_id)
             : null;
+
+        $resumed = false;
 
         if ($experiment) {
             try {
@@ -156,6 +160,7 @@ class CompleteHumanTaskAction
                     toState: ExperimentStatus::Executing,
                     reason: 'Resuming execution after clarification',
                 );
+                $resumed = true;
             } catch (\Throwable $e) {
                 Log::warning('CompleteHumanTaskAction: failed to transition experiment after clarification', [
                     'experiment_id' => $experiment->id,
@@ -165,19 +170,27 @@ class CompleteHumanTaskAction
         }
 
         // Re-dispatch the step with the clarification answer merged into input
-        $stepId = $approvalRequest->context['step_id'] ?? null;
-        $originalInput = $approvalRequest->context['original_input'] ?? [];
+        $context = (array) $approvalRequest->getAttribute('context');
+        $stepId = $context['step_id'] ?? null;
+        $originalInput = (array) ($context['original_input'] ?? []);
 
-        if ($stepId) {
+        // Entering Executing already restarts a run with steps (DispatchNextStageJob),
+        // so a direct dispatch there would queue the step twice.
+        $restarted = $resumed && $stepId && PlaybookStep::withoutGlobalScopes()
+            ->where('experiment_id', $approvalRequest->experiment_id)
+            ->whereKey($stepId)
+            ->exists();
+
+        if ($stepId && ! $restarted) {
             ExecutePlaybookStepJob::dispatch(
                 stepId: $stepId,
                 experimentId: $approvalRequest->experiment_id,
                 teamId: $approvalRequest->team_id,
-                inputOverrides: array_merge($originalInput, ['clarification_answer' => $formResponse['answer'] ?? '']),
+                inputOverrides: array_merge($originalInput, ['clarification_answer' => $answer]),
             );
         }
 
-        Log::info('CompleteHumanTaskAction: clarification completed, step re-dispatched', [
+        Log::info('CompleteHumanTaskAction: clarification completed', [
             'approval_id' => $approvalRequest->id,
             'step_id' => $stepId,
             'experiment_id' => $approvalRequest->experiment_id,

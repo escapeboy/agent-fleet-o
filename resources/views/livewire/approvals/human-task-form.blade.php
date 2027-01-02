@@ -49,6 +49,15 @@
                 }
             @endphp
 
+            @php
+                $isClarification = $task->isClarification();
+                $question = $isClarification ? ($task->context['question'] ?? null) : null;
+            @endphp
+
+            @if($question && ! (count($fields) === 1 && ($fields[0]['label'] ?? null) === $question))
+                <p class="text-sm font-medium text-gray-900">{{ $question }}</p>
+            @endif
+
             @foreach($fields as $field)
                 @php
                     $name = $field['name'] ?? '';
@@ -172,7 +181,7 @@
 
             <x-form-textarea
                 wire:model="reviewerNotes"
-                label="Notes (optional)"
+                :label="$isClarification ? 'Your own answer or details (optional)' : 'Notes (optional)'"
                 rows="2"
                 hint="Additional notes for this task"
             />
@@ -181,7 +190,7 @@
             <div class="flex items-center gap-3 border-t border-gray-100 pt-4">
                 <button type="submit"
                     class="rounded-lg bg-green-600 px-4 py-2 text-sm font-medium text-white hover:bg-green-700">
-                    Complete Task
+                    {{ $isClarification ? 'Send answers' : 'Complete Task' }}
                 </button>
                 <button type="button" wire:click="$set('showRejectModal', true)"
                     class="rounded-lg border border-red-300 px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-50">
@@ -293,7 +302,7 @@
                     @foreach($task->form_response as $key => $value)
                         <div>
                             <dt class="text-xs font-medium text-gray-500">{{ ucfirst(str_replace('_', ' ', $key)) }}</dt>
-                            <dd class="mt-0.5 text-sm text-gray-900">{{ is_bool($value) ? ($value ? 'Yes' : 'No') : $value }}</dd>
+                            <dd class="mt-0.5 text-sm text-gray-900">{{ is_bool($value) ? ($value ? 'Yes' : 'No') : (is_array($value) ? implode(', ', array_filter($value, 'is_scalar')) : $value) }}</dd>
                         </div>
                     @endforeach
                 </dl>

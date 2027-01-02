@@ -18,6 +18,9 @@ use Illuminate\Support\Carbon;
  * @property bool $is_active
  * @property Carbon|null $last_tested_at
  * @property string|null $last_test_status
+ * @property string|null $approval_chat_last_status
+ * @property string|null $approval_chat_last_error
+ * @property Carbon|null $approval_chat_last_at
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property-read string|null $masked_key
@@ -45,6 +48,7 @@ class OutboundConnectorConfig extends Model
             'credentials' => TeamEncryptedArray::class,
             'is_active' => 'boolean',
             'last_tested_at' => 'datetime',
+            'approval_chat_last_at' => 'datetime',
         ];
     }
 

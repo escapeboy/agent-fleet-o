@@ -4,6 +4,8 @@ namespace App\Domain\Experiment\Pipeline;
 
 use App\Domain\Agent\Actions\ExecuteAgentAction;
 use App\Domain\Agent\Actions\ProcessAgentHandoffAction;
+use App\Domain\Approval\Enums\ApprovalStatus;
+use App\Domain\Approval\Models\ApprovalRequest;
 use App\Domain\Experiment\Enums\CheckpointMode;
 use App\Domain\Experiment\Models\Experiment;
 use App\Domain\Experiment\Models\PlaybookStep;
@@ -269,6 +271,23 @@ class ExecutePlaybookStepJob implements HasSentryContext, ShouldQueue
 
         try {
             $input = $this->resolveInput($step, $experiment);
+
+            // A restarted or retried run carries no overrides, so read the answer
+            // from the approved clarification. A looped step reuses its earlier answer.
+            if (! isset($input['clarification_answer'])) {
+                $clarification = ApprovalRequest::withoutGlobalScopes()
+                    ->where('experiment_id', $experiment->id)
+                    ->where('team_id', $experiment->team_id)
+                    ->where('status', ApprovalStatus::Approved)
+                    ->where('context->type', 'clarification')
+                    ->where('context->step_id', $step->id)
+                    ->latest('reviewed_at')
+                    ->first();
+
+                if ($clarification) {
+                    $input['clarification_answer'] = $clarification->clarificationAnswer();
+                }
+            }
 
             // Run guardrail check if a guardrail skill is configured on this workflow node
             if ($step->workflow_node_id) {

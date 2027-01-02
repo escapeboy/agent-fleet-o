@@ -362,6 +362,7 @@ class ExecuteAgentAction
             experimentId: $experimentId,
             project: $project,
             input: $input,
+            canPauseForQuestion: $stepId !== null,
         );
 
         /** @var AgentExecutionContext $ctx */
@@ -621,6 +622,21 @@ class ExecuteAgentAction
                 ]);
             }
 
+            // The gateway stopped a tool loop mid-run: fail the run, keeping its real cost.
+            $tripped = $response->loopAnalysis['tripped'] ?? null;
+            if ($tripped !== null) {
+                $agent->recordBudgetSpend($response->usage->costCredits);
+                $this->runtimeStateService->recordExecution($agent, $response->usage);
+
+                return $this->failExecution(
+                    $agent, $teamId, $experimentId, $input,
+                    $tripped['reason'],
+                    durationMs: (int) ((hrtime(true) - $startTime) / 1_000_000),
+                    costCredits: $response->usage->costCredits,
+                    lastOutput: ['result' => $response->content],
+                );
+            }
+
             // Tool loop circuit breakers (BroodMind-inspired).
             // Warning threshold: log but continue. Critical threshold: fail fast.
             $warningThreshold = config('agent.tool_loop.warning_threshold', 8);
@@ -800,6 +816,10 @@ class ExecuteAgentAction
             }
             if (! empty($input['context'])) {
                 $userPromptParts[] = "## Context from Previous Steps\n".json_encode($input['context'], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+            }
+            $answer = $input['clarification_answer'] ?? null;
+            if (is_string($answer) && $answer !== '') {
+                $userPromptParts[] = "## Answers from a person\n".$answer;
             }
             // Retry feedback goes into the turn message, never the system prompt,
             // so the system prompt (and a resumed Claude Code session) stays stable.

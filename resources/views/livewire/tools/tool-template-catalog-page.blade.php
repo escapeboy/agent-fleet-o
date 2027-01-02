@@ -114,14 +114,10 @@
 
     {{-- Deploy Modal --}}
     @if($showDeployModal && $selectedTemplate)
-        <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50" wire:click.self="closeDeployModal">
-            <div class="mx-4 w-full max-w-lg rounded-xl bg-white p-6 shadow-xl">
-                <div class="mb-4 flex items-center justify-between">
-                    <h3 class="text-lg font-semibold text-gray-900">Deploy {{ $selectedTemplate->name }}</h3>
-                    <button wire:click="closeDeployModal" class="text-gray-400 hover:text-gray-600">
-                        <i class="fa-solid fa-xmark text-lg"></i>
-                    </button>
-                </div>
+        <x-modal id="tool-deploy-modal" :title="'Deploy '.$selectedTemplate->name" max-width="lg" on-close="$wire.closeDeployModal()">
+                @if(session('error'))
+                    <div role="alert" class="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm break-words text-red-800">{{ session('error') }}</div>
+                @endif
 
                 <div class="mb-4 rounded-lg bg-gray-50 p-3">
                     <div class="flex items-center gap-3">
@@ -168,8 +164,7 @@
                         Deploy Tool
                     </button>
                 </div>
-            </div>
-        </div>
+        </x-modal>
     @endif
 
     {{-- Flash messages --}}
@@ -178,7 +173,7 @@
             {{ session('message') }}
         </div>
     @endif
-    @if(session('error'))
+    @if(session('error') && ! ($showDeployModal && $selectedTemplate))
         <div class="fixed bottom-4 right-4 z-50 rounded-lg bg-red-100 p-4 text-sm text-red-800 shadow-lg" x-data x-init="setTimeout(() => $el.remove(), 5000)">
             {{ session('error') }}
         </div>

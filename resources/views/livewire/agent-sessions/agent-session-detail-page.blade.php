@@ -69,9 +69,7 @@
 
     {{-- Cancel confirm --}}
     @if($showCancelConfirm)
-        <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50" wire:click.self="$set('showCancelConfirm', false)">
-            <div class="w-full max-w-md rounded-xl bg-white p-6 shadow-xl">
-                <h3 class="mb-2 text-lg font-semibold text-gray-900">Cancel session?</h3>
+        <x-modal id="session-cancel-modal" title="Cancel session?" on-close="$wire.set('showCancelConfirm', false)">
                 <p class="mb-5 text-sm text-gray-600">This marks the session terminal. It cannot be woken again.</p>
                 <div class="flex justify-end gap-2">
                     <button wire:click="$set('showCancelConfirm', false)"
@@ -83,15 +81,12 @@
                         Cancel Session
                     </button>
                 </div>
-            </div>
-        </div>
+        </x-modal>
     @endif
 
     {{-- Fork --}}
     @if($showForkModal)
-        <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50" wire:click.self="$set('showForkModal', false)">
-            <div class="w-full max-w-md rounded-xl bg-white p-6 shadow-xl">
-                <h3 class="mb-2 text-lg font-semibold text-gray-900">Fork this session</h3>
+        <x-modal id="session-fork-modal" title="Fork this session" on-close="$wire.set('showForkModal', false)">
                 <p class="mb-4 text-sm text-gray-600">
                     Creates a new session under the same agent holding a copy of events 1&ndash;N.
                     This session keeps running and is not changed.
@@ -109,8 +104,7 @@
                         Fork Session
                     </button>
                 </div>
-            </div>
-        </div>
+        </x-modal>
     @endif
 
     {{-- Lineage --}}
