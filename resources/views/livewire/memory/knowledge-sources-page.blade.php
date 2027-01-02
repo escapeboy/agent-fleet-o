@@ -20,11 +20,7 @@
 
     {{-- Create Modal --}}
     @if($showCreateModal)
-    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-        x-data x-on:keydown.escape.window="$wire.set('showCreateModal', false)">
-        <div class="w-full max-w-lg rounded-xl bg-white p-6 shadow-xl">
-            <h3 class="mb-4 text-lg font-semibold text-gray-900">New Knowledge Base</h3>
-
+    <x-modal id="knowledge-base-create-modal" title="New Knowledge Base" max-width="lg" on-close="$wire.set('showCreateModal', false)">
             <div class="space-y-4">
                 <x-form-input wire:model="createName" label="Name" placeholder="e.g. Product Docs Q2"
                     :error="$errors->first('createName')" />
@@ -50,17 +46,12 @@
                     Create
                 </button>
             </div>
-        </div>
-    </div>
+    </x-modal>
     @endif
 
     {{-- Ingest Modal --}}
     @if($ingestKbId)
-    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-        x-data x-on:keydown.escape.window="$wire.set('ingestKbId', null)">
-        <div class="w-full max-w-lg rounded-xl bg-white p-6 shadow-xl">
-            <h3 class="mb-4 text-lg font-semibold text-gray-900">Add Document</h3>
-
+    <x-modal id="knowledge-ingest-modal" title="Add Document" max-width="lg" on-close="$wire.set('ingestKbId', null)">
             <div class="space-y-4">
                 <x-form-input wire:model="ingestSourceName" label="Source Name (optional)"
                     placeholder="e.g. README.md, API guide" />
@@ -81,8 +72,7 @@
                     Ingest
                 </button>
             </div>
-        </div>
-    </div>
+    </x-modal>
     @endif
 
     {{-- Knowledge Base List --}}

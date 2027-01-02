@@ -8,11 +8,13 @@ use App\Domain\Agent\Actions\DryRunAgentAction;
 use App\Domain\Agent\Actions\ExecuteAgentAction;
 use App\Domain\Agent\Actions\ExportAgentWorkspaceAction;
 use App\Domain\Agent\Actions\RecordAgentConfigRevisionAction;
+use App\Domain\Agent\Actions\RollbackAgentConfigAction;
 use App\Domain\Agent\DTOs\AgentHeartbeatTask;
 use App\Domain\Agent\DTOs\CommandRule;
 use App\Domain\Agent\Enums\AgentEnvironment;
 use App\Domain\Agent\Enums\AgentScope;
 use App\Domain\Agent\Enums\AgentStatus;
+use App\Domain\Agent\Enums\CommandRuleAction;
 use App\Domain\Agent\Enums\FeedbackRating;
 use App\Domain\Agent\Enums\ToolJudgeMode;
 use App\Domain\Agent\Jobs\ExecuteAgentHeartbeatJob;
@@ -23,6 +25,8 @@ use App\Domain\Agent\Models\AgentExecution;
 use App\Domain\Agent\Models\AgentFeedback;
 use App\Domain\Agent\Models\AgentHook;
 use App\Domain\Agent\Models\AgentRuntimeState;
+use App\Domain\Agent\Services\CommandRuleMatcher;
+use App\Domain\Agent\Support\AgentConfigDiffPresenter;
 use App\Domain\Agent\Support\AgentToolApprovalYamlSerializer;
 use App\Domain\AgentChatProtocol\Actions\PublishAgentManifestAction;
 use App\Domain\AgentChatProtocol\Actions\RevokeAgentManifestAction;
@@ -46,6 +50,8 @@ use App\Domain\Tool\Models\ToolSearchLog;
 use App\Domain\Tool\Services\ToolApprovalGate;
 use App\Infrastructure\AI\Enums\ReasoningEffort;
 use App\Infrastructure\AI\Exceptions\BridgeNotConnectedException;
+use App\Infrastructure\AI\Gateways\ClaudeCodeSettingsBuilder;
+use App\Infrastructure\AI\Services\ClaudeCodeCommandRuleHook;
 use App\Infrastructure\AI\Services\ProviderResolver;
 use App\Support\LlmDefaults;
 use Cron\CronExpression;
@@ -65,6 +71,10 @@ class AgentDetailPage extends Component
     public Agent $agent;
 
     public string $activeTab = 'overview';
+
+    /** Run linked with ?run=, expanded on the Executions tab. */
+    #[Locked]
+    public ?string $openRunId = null;
 
     /** YAML document pasted into the Tools tab import panel (AgentToolApprovals). */
     public string $toolApprovalYamlImport = '';
@@ -161,6 +171,13 @@ class AgentDetailPage extends Component
     /** Shell command rules, one "allow|ask|block: prefix" per line. */
     public string $editCommandRules = '';
 
+    /** Command typed into the "Test a command" box. It is never run. */
+    public string $commandToTest = '';
+
+    /** @var array{action: string, label: string, matched: list<array{rule: string, granted: bool}>, unverifiable: bool, approvable: bool, enforced: bool}|null */
+    #[Locked]
+    public ?array $commandTestResult = null;
+
     /** @var array<string> */
     public array $editKnowledgeBaseIds = [];
 
@@ -242,6 +259,14 @@ class AgentDetailPage extends Component
     #[Locked]
     public ?array $runTaskResult = null;
 
+    /** Revision whose restore confirmation is open (Config History tab). */
+    #[Locked]
+    public ?string $restoringRevisionId = null;
+
+    /** Hash of the current values the open confirmation compared against. */
+    #[Locked]
+    public ?string $restoreComparedHash = null;
+
     /** How long a run is polled, and how long its lock lives. */
     private const RUN_TASK_WAIT_SECONDS = 900;
 
@@ -268,6 +293,15 @@ class AgentDetailPage extends Component
         $this->editOutputSchemaMaxRetries = $this->agent->output_schema_max_retries;
 
         $this->restoreLatestRunTask();
+
+        // A non-UUID would raise a PostgreSQL 22P02 (500), so check before querying.
+        $runId = request()->query('run');
+        if (is_string($runId) && Str::isUuid($runId)
+            && AgentExecution::where('agent_id', $agent->id)->whereKey($runId)->exists()) {
+            // PostgreSQL matches any case but returns lowercase ids; the view compares strings.
+            $this->openRunId = strtolower($runId);
+            $this->activeTab = 'executions';
+        }
     }
 
     /**
@@ -383,6 +417,7 @@ class AgentDetailPage extends Component
             fn (CommandRule $rule): string => $rule->toLine(),
             CommandRule::listFromConfig($this->agent->config),
         ));
+        $this->reset('commandToTest', 'commandTestResult');
         $this->editKnowledgeBaseIds = $this->agent->knowledgeBases()->pluck('knowledge_bases.id')->map(fn ($id) => (string) $id)->toArray();
         $this->editEvaluationEnabled = (bool) $this->agent->evaluation_enabled;
         $this->editEvaluationSampleRate = $this->agent->evaluation_sample_rate;
@@ -392,7 +427,110 @@ class AgentDetailPage extends Component
     public function cancelEdit(): void
     {
         $this->editing = false;
+        $this->reset('commandToTest', 'commandTestResult');
         $this->resetValidation();
+    }
+
+    public function updatedEditCommandRules(): void
+    {
+        $this->commandTestResult = null;
+    }
+
+    public function updatedCommandToTest(): void
+    {
+        $this->commandTestResult = null;
+    }
+
+    /**
+     * Show what the editor's (unsaved) rules and the agent's approvals decide
+     * for a command. Nothing is run, stored or logged.
+     */
+    public function testCommand(): void
+    {
+        $this->authorize('edit-content');
+
+        $this->commandTestResult = null;
+        $this->resetValidation(['commandToTest', 'editCommandRules']);
+        // Not validate(): it would clear the errors of a failed save on other fields.
+        $this->validateOnly('commandToTest', ['commandToTest' => 'required|string|max:2000']);
+
+        $rules = $this->parseCommandRules();
+        if ($rules === null) {
+            return;
+        }
+
+        if ($rules === []) {
+            // A run without rules installs no command check, so not even a
+            // hidden part is refused (ClaudeCodeSettingsBuilder).
+            $this->commandTestResult = [
+                'action' => CommandRuleAction::Allow->value,
+                'label' => CommandRuleAction::Allow->label(),
+                'matched' => [],
+                'unverifiable' => false,
+                'approvable' => false,
+                'enforced' => false,
+            ];
+
+            return;
+        }
+
+        $config = $this->agent->config ?? [];
+        $result = (new CommandRuleMatcher)->explain(
+            $this->commandToTest,
+            $rules,
+            app(ClaudeCodeCommandRuleHook::class)->grantPrefixes($config),
+        );
+
+        // Same limits as CreatePermissionDenialProposalsAction: no approval
+        // request for a sudo prefix, nor when the agent's shell is off.
+        $approvable = $result['action'] === CommandRuleAction::Ask
+            && ! $result['unverifiable']
+            && ($config['allow_shell'] ?? true) !== false
+            && array_all(
+                $result['rules'],
+                fn (string $prefix): bool => ClaudeCodeSettingsBuilder::isGrantableAllowRule("Bash({$prefix}:*)"),
+            );
+
+        $this->commandTestResult = [
+            'action' => $result['action']->value,
+            'label' => $result['action']->label(),
+            'matched' => $result['matched'],
+            'unverifiable' => $result['unverifiable'],
+            'approvable' => $approvable,
+            'enforced' => true,
+        ];
+    }
+
+    /**
+     * The rules typed in the editor, or null after adding the error.
+     *
+     * @return list<CommandRule>|null
+     */
+    private function parseCommandRules(): ?array
+    {
+        $commandRules = [];
+        $lineNumber = 0;
+        foreach (preg_split('/\r\n|\r|\n/', $this->editCommandRules) ?: [] as $line) {
+            $lineNumber++;
+            $line = trim($line);
+            if ($line === '') {
+                continue;
+            }
+            try {
+                $commandRules[] = CommandRule::fromLine($line);
+            } catch (\InvalidArgumentException $e) {
+                $this->addError('editCommandRules', "Line {$lineNumber}: ".$e->getMessage());
+
+                return null;
+            }
+        }
+        if (count($commandRules) > 100) {
+            $this->addError('editCommandRules', 'At most 100 command rules are allowed.');
+
+            return null;
+        }
+
+        return $commandRules;
     }
 
     public function addFallback(): void
@@ -480,25 +618,8 @@ class AgentDetailPage extends Component
             return;
         }
 
-        $commandRules = [];
-        $lineNumber = 0;
-        foreach (preg_split('/\r\n|\r|\n/', $this->editCommandRules) ?: [] as $line) {
-            $lineNumber++;
-            $line = trim($line);
-            if ($line === '') {
-                continue;
-            }
-            try {
-                $commandRules[] = CommandRule::fromLine($line);
-            } catch (\InvalidArgumentException $e) {
-                $this->addError('editCommandRules', "Line {$lineNumber}: ".$e->getMessage());
-
-                return;
-            }
-        }
-        if (count($commandRules) > 100) {
-            $this->addError('editCommandRules', 'At most 100 command rules are allowed.');
-
+        $commandRules = $this->parseCommandRules();
+        if ($commandRules === null) {
             return;
         }
 
@@ -1387,6 +1508,123 @@ class AgentDetailPage extends Component
         $this->dispatch('notify', message: 'Tool approval settings imported', type: 'success');
     }
 
+    // ── Config history ──
+
+    public function confirmRestoreRevision(string $revisionId): void
+    {
+        $this->authorize('edit-content');
+        abort_unless($this->agent->team_id === auth()->user()->current_team_id, 403);
+
+        $revision = $this->findRevision($revisionId);
+
+        $this->agent->refresh();
+        $this->resetValidation('restoreRevision');
+        $this->restoringRevisionId = $revision->id;
+        $this->restoreComparedHash = app(AgentConfigDiffPresenter::class)->hash($this->currentConfigValues($revision));
+    }
+
+    public function cancelRestoreRevision(): void
+    {
+        $this->restoringRevisionId = null;
+        $this->restoreComparedHash = null;
+        $this->resetValidation('restoreRevision');
+    }
+
+    /**
+     * Put back the configuration from before the revision shown in the confirmation.
+     */
+    public function restoreRevision(): void
+    {
+        $this->authorize('edit-content');
+        abort_unless($this->agent->team_id === auth()->user()->current_team_id, 403);
+
+        if ($this->restoringRevisionId === null) {
+            return;
+        }
+
+        $revision = $this->findRevision($this->restoringRevisionId);
+        $this->agent->refresh();
+        $this->resetValidation('restoreRevision');
+
+        $presenter = app(AgentConfigDiffPresenter::class);
+        $current = $this->currentConfigValues($revision);
+        $changes = $presenter->diff($this->snapshotBefore($revision), $current);
+
+        if ($changes === []) {
+            $this->cancelRestoreRevision();
+            session()->flash('message', 'Nothing to restore: the agent already has these values.');
+
+            return;
+        }
+
+        $hash = $presenter->hash($current);
+        if ($hash !== $this->restoreComparedHash) {
+            $this->restoreComparedHash = $hash;
+            $this->addError('restoreRevision', 'The agent changed since you opened this. Review the updated values and confirm again.');
+
+            return;
+        }
+
+        $changedFields = array_column($changes, 'label');
+        $limitChanged = array_intersect($changedFields, ['budget_cap_credits', 'budget_period', 'run_cap']) !== [];
+        if (in_array('run_cap_window_hours', $changedFields, true)) {
+            // An unset window means the default one, so null and 24 are the same limit, as in save().
+            $restoredWindow = new Agent(['run_cap_window_hours' => $this->snapshotBefore($revision)['run_cap_window_hours']]);
+            $limitChanged = $limitChanged || $restoredWindow->runCapWindowHours() !== $this->agent->runCapWindowHours();
+        }
+        if ($limitChanged && ! BudgetCapPermission::canChange(auth()->user(), $this->agent->team_id)) {
+            $this->addError('restoreRevision', BudgetCapPermission::DENIED_MESSAGE);
+
+            return;
+        }
+
+        app(RollbackAgentConfigAction::class)->execute($this->agent, $revision, auth()->id());
+
+        $this->agent->refresh();
+        // A stale edit form must not overwrite the restored values.
+        $this->editing = false;
+        $this->cancelRestoreRevision();
+        session()->flash('message', 'Configuration restored.');
+    }
+
+    private function findRevision(string $revisionId): AgentConfigRevision
+    {
+        // A non-UUID would raise a PostgreSQL 22P02 (500), so check before querying.
+        $revision = Str::isUuid($revisionId)
+            ? AgentConfigRevision::withoutGlobalScopes()
+                ->where('agent_id', $this->agent->id)
+                ->where('team_id', $this->agent->team_id)
+                ->find($revisionId)
+            : null;
+
+        abort_unless($revision instanceof AgentConfigRevision, 404);
+
+        return $revision;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function snapshotBefore(AgentConfigRevision $revision): array
+    {
+        return (array) $revision->getAttribute('before_config');
+    }
+
+    /**
+     * The agent's current values for the fields stored in a revision.
+     *
+     * @return array<string, mixed>
+     */
+    private function currentConfigValues(AgentConfigRevision $revision): array
+    {
+        $values = [];
+        foreach (array_keys($this->snapshotBefore($revision)) as $key) {
+            $values[$key] = $this->agent->getAttribute($key);
+        }
+
+        return $values;
+    }
+
     // ── Export ──
 
     public function exportWorkspace(): StreamedResponse
@@ -1409,6 +1647,18 @@ class AgentDetailPage extends Component
             ->orderByDesc('created_at')
             ->limit(20)
             ->get();
+
+        // A linked run can be older than the listed ones: add it so the link still opens it.
+        if ($this->openRunId !== null && ! $executions->contains('id', $this->openRunId)) {
+            $linkedRun = AgentExecution::where('agent_id', $this->agent->id)
+                ->with('triggeredBy:id,name')
+                ->whereKey($this->openRunId)
+                ->first();
+
+            if ($linkedRun !== null) {
+                $executions->push($linkedRun);
+            }
+        }
 
         $feedbackByExecution = AgentFeedback::where('agent_id', $this->agent->id)
             ->whereIn('agent_execution_id', $executions->pluck('id'))
@@ -1454,9 +1704,30 @@ class AgentDetailPage extends Component
 
         $revisions = AgentConfigRevision::withoutGlobalScopes()
             ->where('agent_id', $this->agent->id)
+            ->where('team_id', $this->agent->team_id)
             ->orderByDesc('created_at')
             ->limit(20)
             ->get();
+
+        $revisionDiffs = [];
+        $restoreRows = null;
+        if ($this->activeTab === 'history') {
+            $presenter = app(AgentConfigDiffPresenter::class);
+
+            foreach ($revisions as $revision) {
+                $revisionDiffs[$revision->id] = $presenter->diff(
+                    $this->snapshotBefore($revision),
+                    (array) $revision->getAttribute('after_config'),
+                    array_values((array) $revision->getAttribute('changed_keys')),
+                );
+            }
+
+            // The open revision may have dropped out of the listed 20, so look it up on its own.
+            if ($this->restoringRevisionId !== null) {
+                $restoring = $this->findRevision($this->restoringRevisionId);
+                $restoreRows = $presenter->diff($this->snapshotBefore($restoring), $this->currentConfigValues($restoring));
+            }
+        }
 
         $runtimeState = AgentRuntimeState::withoutGlobalScopes()
             ->where('agent_id', $this->agent->id)
@@ -1537,6 +1808,8 @@ class AgentDetailPage extends Component
             'availableSkills' => $availableSkills,
             'availableTools' => $availableTools,
             'revisions' => $revisions,
+            'revisionDiffs' => $revisionDiffs,
+            'restoreRows' => $restoreRows,
             'runtimeState' => $runtimeState,
             'resolvedProvider' => $resolvedProvider,
             'avgSteps' => (float) $avgSteps,

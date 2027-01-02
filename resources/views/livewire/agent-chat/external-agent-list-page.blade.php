@@ -88,11 +88,7 @@
     </div>
 
     @if ($showRegisterModal)
-        <div class="fixed inset-0 bg-gray-900/50 flex items-center justify-center z-50 p-4"
-             wire:click.self="$set('showRegisterModal', false)">
-            <div class="bg-white rounded-xl shadow-xl max-w-lg w-full p-6">
-                <h2 class="text-lg font-semibold text-gray-900 mb-4">Register a remote agent</h2>
-
+        <x-modal id="register-agent-modal" title="Register a remote agent" max-width="lg" on-close="$wire.set('showRegisterModal', false)">
                 <form wire:submit="register" class="space-y-4">
                     <x-form-input label="Name" wire:model="newName" required />
                     <x-form-input label="Endpoint URL" wire:model="newEndpointUrl"
@@ -111,7 +107,6 @@
                         </button>
                     </div>
                 </form>
-            </div>
-        </div>
+        </x-modal>
     @endif
 </div>

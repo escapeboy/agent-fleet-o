@@ -645,14 +645,7 @@
 
     {{-- Edit Modal --}}
     @if($showEditModal)
-        <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" wire:click.self="$set('showEditModal', false)">
-            <div class="w-full max-w-xl rounded-xl border border-gray-200 bg-white p-6 shadow-xl">
-                <div class="mb-4 flex items-center justify-between">
-                    <h3 class="text-base font-semibold text-gray-900">Edit Report</h3>
-                    <button wire:click="$set('showEditModal', false)" class="text-gray-400 hover:text-gray-600">
-                        <i class="fa-solid fa-xmark"></i>
-                    </button>
-                </div>
+        <x-modal id="bug-report-edit-modal" title="Edit Report" max-width="xl" on-close="$wire.set('showEditModal', false)">
                 <div class="space-y-4">
                     <x-form-input
                         wire:model="editTitle"
@@ -697,20 +690,12 @@
                         <span wire:loading wire:target="saveEdit">Saving…</span>
                     </button>
                 </div>
-            </div>
-        </div>
+        </x-modal>
     @endif
 
     {{-- Assign Modal --}}
     @if($showAssignModal)
-        <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" wire:click.self="$set('showAssignModal', false)">
-            <div class="w-full max-w-md rounded-xl border border-gray-200 bg-white p-6 shadow-xl">
-                <div class="mb-4 flex items-center justify-between">
-                    <h3 class="text-base font-semibold text-gray-900">Assign Bug Report</h3>
-                    <button wire:click="$set('showAssignModal', false)" class="text-gray-400 hover:text-gray-600">
-                        <i class="fa-solid fa-xmark"></i>
-                    </button>
-                </div>
+        <x-modal id="bug-report-assign-modal" title="Assign Bug Report" on-close="$wire.set('showAssignModal', false)">
                 <div class="space-y-4">
                     <div>
                         <x-form-select wire:model="assignUserId" label="Assign to">
@@ -734,7 +719,6 @@
                         <span wire:loading wire:target="submitAssign">Saving…</span>
                     </button>
                 </div>
-            </div>
-        </div>
+        </x-modal>
     @endif
 </div>

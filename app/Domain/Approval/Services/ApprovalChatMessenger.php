@@ -4,6 +4,7 @@ namespace App\Domain\Approval\Services;
 
 use App\Domain\Outbound\Models\OutboundConnectorConfig;
 use Illuminate\Http\Client\RequestException;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -24,7 +25,19 @@ class ApprovalChatMessenger
     /** Per-request HTTP timeout; every channel is posted one after another. */
     public const REQUEST_TIMEOUT_SECONDS = 12;
 
+    /** Channel => label, in send order. */
+    public const CHANNELS = [
+        'slack' => 'Slack',
+        'telegram' => 'Telegram',
+        'discord' => 'Discord',
+        'teams' => 'Microsoft Teams',
+        'google_chat' => 'Google Chat',
+        'whatsapp' => 'WhatsApp',
+    ];
+
     private const INBOX_LABEL = 'Open approvals inbox';
+
+    private const HEADING = 'Approval needed';
 
     /**
      * @param  string  $logKey  log context key for $itemId (approval_id or action_proposal_id)
@@ -44,41 +57,70 @@ class ApprovalChatMessenger
             ? ['Approve' => $approveUrl, 'Reject' => $rejectUrl]
             : [];
 
-        $slack = $this->config($teamId, 'slack');
-        if ($slack) {
-            $this->sendSlack($item, $slack, $title, $summary, $inboxUrl, $links);
-        }
-
-        $telegram = $this->config($teamId, 'telegram');
-        if ($telegram) {
-            $this->sendTelegram($item, $telegram, $title, $summary, $inboxUrl, $links);
-        }
-
-        $discord = $this->config($teamId, 'discord');
-        if ($discord) {
-            $this->sendDiscord($item, $discord, $title, $summary, $inboxUrl, $links);
-        }
-
-        $teams = $this->config($teamId, 'teams');
-        if ($teams) {
-            $this->sendTeams($item, $teams, $title, $summary, $inboxUrl, $links);
-        }
-
-        $googleChat = $this->config($teamId, 'google_chat');
-        if ($googleChat) {
-            $this->sendGoogleChat($item, $itemId, $googleChat, $title, $summary, $inboxUrl, $links);
-        }
-
-        $whatsapp = $this->config($teamId, 'whatsapp');
-        if ($whatsapp) {
-            $this->sendWhatsApp($item, $whatsapp, $title, $summary, $inboxUrl, $links);
+        foreach (array_keys(self::CHANNELS) as $channel) {
+            $config = $this->config($teamId, $channel);
+            if ($config) {
+                $this->dispatchToChannel($item, $itemId, $config, $title, $summary, $inboxUrl, $links);
+            }
         }
     }
 
     /**
-     * @return array<string, mixed>|null
+     * Sends a message with an inbox link only, saying it is a test.
+     *
+     * @return array{sent: bool, ok: bool, error: string|null}
      */
-    private function config(string $teamId, string $channel): ?array
+    public function sendTest(string $teamId, string $channel, string $inboxUrl): array
+    {
+        $notSent = ['sent' => false, 'ok' => false, 'error' => null];
+
+        $config = isset(self::CHANNELS[$channel]) ? $this->config($teamId, $channel) : null;
+        if (! $config || ! $this->hasRequiredFields($config)) {
+            return $notSent;
+        }
+
+        $error = $this->dispatchToChannel(
+            ['team_id' => $teamId],
+            'test',
+            $config,
+            'This is a test. No action is needed.',
+            null,
+            $inboxUrl,
+            [],
+            'Test message',
+        );
+
+        return ['sent' => true, 'ok' => $error === null, 'error' => $error];
+    }
+
+    /**
+     * The team's active chat connectors and the result of the last message on
+     * each. Never includes credentials.
+     *
+     * @return list<array{channel: string, label: string, ready: bool, last_status: string|null, last_error: string|null, last_at: Carbon|null}>
+     */
+    public function channelStatuses(string $teamId): array
+    {
+        $statuses = [];
+        foreach (self::CHANNELS as $channel => $label) {
+            $config = $this->config($teamId, $channel, ignoreUnreadable: true);
+            if (! $config) {
+                continue;
+            }
+            $statuses[] = [
+                'channel' => $channel,
+                'label' => $label,
+                'ready' => $this->hasRequiredFields($config),
+                'last_status' => $config->approval_chat_last_status,
+                'last_error' => $config->approval_chat_last_error,
+                'last_at' => $config->approval_chat_last_at,
+            ];
+        }
+
+        return $statuses;
+    }
+
+    private function config(string $teamId, string $channel, bool $ignoreUnreadable = false): ?OutboundConnectorConfig
     {
         $config = OutboundConnectorConfig::withoutGlobalScopes()
             ->where('team_id', $teamId)
@@ -86,24 +128,107 @@ class ApprovalChatMessenger
             ->where('is_active', true)
             ->first();
 
-        $credentials = $config?->credentials;
+        if (! $config) {
+            return null;
+        }
 
-        return is_array($credentials) ? $credentials : null;
+        try {
+            return is_array($config->credentials) ? $config : null;
+        } catch (Throwable $e) {
+            if ($ignoreUnreadable) {
+                return $config;
+            }
+
+            throw $e;
+        }
+    }
+
+    /**
+     * Whether the connector has the fields its channel needs to send.
+     */
+    private function hasRequiredFields(OutboundConnectorConfig $config): bool
+    {
+        try {
+            $credentials = $config->getAttribute('credentials') ?? [];
+        } catch (Throwable) {
+            return false;
+        }
+
+        $filled = fn (string $field): bool => is_string($credentials[$field] ?? null) && $credentials[$field] !== '';
+
+        return match ($config->channel) {
+            'slack', 'discord', 'teams', 'google_chat' => $filled('webhook_url'),
+            'telegram' => $filled('bot_token') && ($credentials['chat_id'] ?? '') !== '',
+            'whatsapp' => $filled('access_token')
+                && ctype_digit($this->phoneNumberId($credentials))
+                && preg_match('/^[1-9]\d{5,14}$/', $this->whatsAppRecipient($credentials)) === 1,
+            default => false,
+        };
+    }
+
+    /**
+     * @param  array<string, mixed>  $credentials
+     */
+    private function phoneNumberId(array $credentials): string
+    {
+        $phoneNumberId = $credentials['phone_number_id'] ?? null;
+
+        return is_string($phoneNumberId) || is_int($phoneNumberId) ? (string) $phoneNumberId : '';
+    }
+
+    /**
+     * Credentials saved through the API or MCP tool may hold the number as an int or with a leading "+".
+     *
+     * @param  array<string, mixed>  $credentials
+     */
+    private function whatsAppRecipient(array $credentials): string
+    {
+        $to = $credentials['approvals_to'] ?? null;
+
+        return is_string($to) || is_int($to) ? ltrim(trim((string) $to), '+') : '';
+    }
+
+    /**
+     * Posts to the connector's channel if it has the required fields.
+     *
+     * @param  array<string, string>  $item
+     * @param  array<string, string>  $links
+     * @return string|null safe error text of a failed post
+     */
+    private function dispatchToChannel(
+        array $item,
+        string $itemId,
+        OutboundConnectorConfig $config,
+        string $title,
+        ?string $summary,
+        string $inboxUrl,
+        array $links,
+        string $heading = self::HEADING,
+    ): ?string {
+        if (! $this->hasRequiredFields($config)) {
+            return null;
+        }
+
+        return match ($config->channel) {
+            'slack' => $this->sendSlack($item, $config, $title, $summary, $inboxUrl, $links, $heading),
+            'telegram' => $this->sendTelegram($item, $config, $title, $summary, $inboxUrl, $links, $heading),
+            'discord' => $this->sendDiscord($item, $config, $title, $summary, $inboxUrl, $links, $heading),
+            'teams' => $this->sendTeams($item, $config, $title, $summary, $inboxUrl, $links, $heading),
+            'google_chat' => $this->sendGoogleChat($item, $itemId, $config, $title, $summary, $inboxUrl, $links, $heading),
+            'whatsapp' => $this->sendWhatsApp($item, $config, $title, $summary, $inboxUrl, $links, $heading),
+            default => null,
+        };
     }
 
     /**
      * @param  array<string, string>  $item
-     * @param  array<string, mixed>  $credentials
      * @param  array<string, string>  $links  decision label => signed URL; empty for inbox only
      */
-    private function sendSlack(array $item, array $credentials, string $title, ?string $summary, string $inboxUrl, array $links): void
+    private function sendSlack(array $item, OutboundConnectorConfig $config, string $title, ?string $summary, string $inboxUrl, array $links, string $heading): ?string
     {
-        $webhookUrl = $credentials['webhook_url'] ?? null;
-        if (! is_string($webhookUrl) || $webhookUrl === '') {
-            return;
-        }
+        $webhookUrl = (string) ($config->credentials['webhook_url'] ?? '');
 
-        $text = '*Approval needed:* '.$this->escapeMrkdwn($title);
+        $text = '*'.$heading.':* '.$this->escapeMrkdwn($title);
         if ($summary !== null) {
             $text .= "\n".$this->escapeMrkdwn($summary);
         }
@@ -120,8 +245,8 @@ class ApprovalChatMessenger
             ? [$button(self::INBOX_LABEL, $inboxUrl)]
             : [$button('Approve', $links['Approve'], 'primary'), $button('Reject', $links['Reject'], 'danger')];
 
-        $this->postWebhook($item, 'slack', $webhookUrl, [
-            'text' => 'Approval needed: '.$title,
+        return $this->postWebhook($item, $config, $webhookUrl, [
+            'text' => $heading.': '.$title,
             'blocks' => [
                 ['type' => 'section', 'text' => ['type' => 'mrkdwn', 'text' => $text]],
                 ['type' => 'actions', 'elements' => $elements],
@@ -131,18 +256,14 @@ class ApprovalChatMessenger
 
     /**
      * @param  array<string, string>  $item
-     * @param  array<string, mixed>  $credentials
      * @param  array<string, string>  $links
      */
-    private function sendTelegram(array $item, array $credentials, string $title, ?string $summary, string $inboxUrl, array $links): void
+    private function sendTelegram(array $item, OutboundConnectorConfig $config, string $title, ?string $summary, string $inboxUrl, array $links, string $heading): ?string
     {
-        $botToken = $credentials['bot_token'] ?? null;
-        $chatId = $credentials['chat_id'] ?? null;
-        if (! is_string($botToken) || $botToken === '' || $chatId === null || $chatId === '') {
-            return;
-        }
+        $botToken = (string) ($config->credentials['bot_token'] ?? '');
+        $chatId = $config->credentials['chat_id'] ?? null;
 
-        $text = '<b>Approval needed:</b> '.e($title);
+        $text = '<b>'.$heading.':</b> '.e($title);
         if ($summary !== null) {
             $text .= "\n".e($summary);
         }
@@ -153,7 +274,7 @@ class ApprovalChatMessenger
             $buttons[] = ['text' => $label, 'url' => $url];
         }
 
-        $this->postWebhook($item, 'telegram', "https://api.telegram.org/bot{$botToken}/sendMessage", [
+        return $this->postWebhook($item, $config, "https://api.telegram.org/bot{$botToken}/sendMessage", [
             'chat_id' => $chatId,
             'text' => $text,
             'parse_mode' => 'HTML',
@@ -168,15 +289,11 @@ class ApprovalChatMessenger
      * components, so the links are markdown links.
      *
      * @param  array<string, string>  $item
-     * @param  array<string, mixed>  $credentials
      * @param  array<string, string>  $links
      */
-    private function sendDiscord(array $item, array $credentials, string $title, ?string $summary, string $inboxUrl, array $links): void
+    private function sendDiscord(array $item, OutboundConnectorConfig $config, string $title, ?string $summary, string $inboxUrl, array $links, string $heading): ?string
     {
-        $webhookUrl = $credentials['webhook_url'] ?? null;
-        if (! is_string($webhookUrl) || $webhookUrl === '') {
-            return;
-        }
+        $webhookUrl = (string) ($config->credentials['webhook_url'] ?? '');
 
         $escapedTitle = $this->escapeDiscordMarkdown(Str::limit($title, 300));
         $description = $escapedTitle;
@@ -190,11 +307,11 @@ class ApprovalChatMessenger
         }
         $description .= "\n\n".implode(' · ', $markdownLinks);
 
-        $this->postWebhook($item, 'discord', $webhookUrl, [
-            'content' => 'Approval needed: '.$escapedTitle,
+        return $this->postWebhook($item, $config, $webhookUrl, [
+            'content' => $heading.': '.$escapedTitle,
             'allowed_mentions' => ['parse' => []],
             'embeds' => [[
-                'title' => 'Approval needed',
+                'title' => $heading,
                 'description' => $description,
             ]],
         ]);
@@ -205,15 +322,11 @@ class ApprovalChatMessenger
      * never renders markdown, so untrusted text cannot inject links.
      *
      * @param  array<string, string>  $item
-     * @param  array<string, mixed>  $credentials
      * @param  array<string, string>  $links
      */
-    private function sendTeams(array $item, array $credentials, string $title, ?string $summary, string $inboxUrl, array $links): void
+    private function sendTeams(array $item, OutboundConnectorConfig $config, string $title, ?string $summary, string $inboxUrl, array $links, string $heading): ?string
     {
-        $webhookUrl = $credentials['webhook_url'] ?? null;
-        if (! is_string($webhookUrl) || $webhookUrl === '') {
-            return;
-        }
+        $webhookUrl = (string) ($config->credentials['webhook_url'] ?? '');
 
         $plainText = fn (string $text): array => [
             'type' => 'RichTextBlock',
@@ -221,7 +334,7 @@ class ApprovalChatMessenger
         ];
 
         $body = [
-            ['type' => 'TextBlock', 'text' => 'Approval needed', 'weight' => 'Bolder', 'size' => 'Medium'],
+            ['type' => 'TextBlock', 'text' => $heading, 'weight' => 'Bolder', 'size' => 'Medium'],
             $plainText($title),
         ];
         if ($summary !== null) {
@@ -233,7 +346,7 @@ class ApprovalChatMessenger
             $actions[] = ['type' => 'Action.OpenUrl', 'title' => $label, 'url' => $url];
         }
 
-        $this->postWebhook($item, 'teams', $webhookUrl, [
+        return $this->postWebhook($item, $config, $webhookUrl, [
             'type' => 'message',
             'attachments' => [[
                 'contentType' => 'application/vnd.microsoft.card.adaptive',
@@ -254,22 +367,18 @@ class ApprovalChatMessenger
      * links, so angle brackets in the title are neutralised there.
      *
      * @param  array<string, string>  $item
-     * @param  array<string, mixed>  $credentials
      * @param  array<string, string>  $links
      */
-    private function sendGoogleChat(array $item, string $itemId, array $credentials, string $title, ?string $summary, string $inboxUrl, array $links): void
+    private function sendGoogleChat(array $item, string $itemId, OutboundConnectorConfig $config, string $title, ?string $summary, string $inboxUrl, array $links, string $heading): ?string
     {
-        $webhookUrl = $credentials['webhook_url'] ?? null;
-        if (! is_string($webhookUrl) || $webhookUrl === '') {
-            return;
-        }
+        $webhookUrl = (string) ($config->credentials['webhook_url'] ?? '');
 
         $paragraph = e($title);
         if ($summary !== null) {
             $paragraph .= '<br>'.e($summary);
         }
 
-        $fallback = 'Approval needed: '.str_replace(['<', '>'], ['‹', '›'], $title);
+        $fallback = $heading.': '.str_replace(['<', '>'], ['‹', '›'], $title);
         foreach ($links === [] ? [self::INBOX_LABEL => $inboxUrl] : $links as $label => $url) {
             $fallback .= "\n{$label}: {$url}";
         }
@@ -279,12 +388,12 @@ class ApprovalChatMessenger
             $buttons[] = ['text' => $label, 'onClick' => ['openLink' => ['url' => $url]]];
         }
 
-        $this->postWebhook($item, 'google_chat', $webhookUrl, [
+        return $this->postWebhook($item, $config, $webhookUrl, [
             'text' => $fallback,
             'cardsV2' => [[
                 'cardId' => 'approval-'.$itemId,
                 'card' => [
-                    'header' => ['title' => 'Approval needed'],
+                    'header' => ['title' => $heading],
                     'sections' => [[
                         'widgets' => [
                             ['textParagraph' => ['text' => $paragraph]],
@@ -306,30 +415,14 @@ class ApprovalChatMessenger
      * bearer header.
      *
      * @param  array<string, string>  $item
-     * @param  array<string, mixed>  $credentials
      * @param  array<string, string>  $links
      */
-    private function sendWhatsApp(array $item, array $credentials, string $title, ?string $summary, string $inboxUrl, array $links): void
+    private function sendWhatsApp(array $item, OutboundConnectorConfig $config, string $title, ?string $summary, string $inboxUrl, array $links, string $heading): ?string
     {
-        $phoneNumberId = $credentials['phone_number_id'] ?? null;
-        if (is_int($phoneNumberId)) {
-            $phoneNumberId = (string) $phoneNumberId;
-        }
-        $accessToken = $credentials['access_token'] ?? null;
-        // Credentials saved through the API or MCP tool may hold the number as an int or with a leading "+".
-        $to = $credentials['approvals_to'] ?? null;
-        if (is_int($to)) {
-            $to = (string) $to;
-        }
-        if (is_string($to)) {
-            $to = ltrim(trim($to), '+');
-        }
-
-        if (! is_string($phoneNumberId) || $phoneNumberId === '' || ! ctype_digit($phoneNumberId)
-            || ! is_string($accessToken) || $accessToken === ''
-            || ! is_string($to) || preg_match('/^[1-9]\d{5,14}$/', $to) !== 1) {
-            return;
-        }
+        $credentials = $config->credentials ?? [];
+        $phoneNumberId = $this->phoneNumberId($credentials);
+        $accessToken = (string) ($credentials['access_token'] ?? '');
+        $to = $this->whatsAppRecipient($credentials);
 
         $template = $credentials['approvals_template'] ?? null;
 
@@ -361,7 +454,7 @@ class ApprovalChatMessenger
                 ],
             ];
         } else {
-            $body = 'Approval needed: '.Str::limit($title, 300)
+            $body = $heading.': '.Str::limit($title, 300)
                 .($summary !== null ? "\n".Str::limit($summary, 1500) : '')
                 ."\n\n"
                 .($links === []
@@ -376,7 +469,7 @@ class ApprovalChatMessenger
             ];
         }
 
-        $this->postWebhook($item, 'whatsapp', "https://graph.facebook.com/v21.0/{$phoneNumberId}/messages", $payload, $accessToken);
+        return $this->postWebhook($item, $config, "https://graph.facebook.com/v21.0/{$phoneNumberId}/messages", $payload, $accessToken);
     }
 
     /**
@@ -386,9 +479,12 @@ class ApprovalChatMessenger
      *
      * @param  array<string, string>  $item  log context identifying the item
      * @param  array<string, mixed>  $payload
+     * @return string|null null on success, otherwise the safe error text
      */
-    private function postWebhook(array $item, string $channel, string $url, array $payload, ?string $bearerToken = null): void
+    private function postWebhook(array $item, OutboundConnectorConfig $config, string $url, array $payload, ?string $bearerToken = null): ?string
     {
+        $error = null;
+
         try {
             $request = Http::timeout(self::REQUEST_TIMEOUT_SECONDS);
             if ($bearerToken !== null) {
@@ -396,12 +492,44 @@ class ApprovalChatMessenger
             }
             $request->post($url, $payload)->throw();
         } catch (Throwable $e) {
+            $error = $e instanceof RequestException
+                ? 'HTTP '.$e->response->status()
+                : class_basename($e);
             Log::warning('Approval chat link delivery failed', [
                 ...$item,
-                'channel' => $channel,
-                'error' => $e instanceof RequestException
-                    ? 'HTTP '.$e->response->status()
-                    : class_basename($e),
+                'channel' => $config->channel,
+                'error' => $error,
+            ]);
+        }
+
+        $this->recordResult($item, $config, $error);
+
+        return $error;
+    }
+
+    /**
+     * A query-builder update: credentials are not re-encrypted, updated_at does
+     * not move and no model events fire. A failure here never blocks sending.
+     *
+     * @param  array<string, string>  $item
+     */
+    private function recordResult(array $item, OutboundConnectorConfig $config, ?string $error): void
+    {
+        try {
+            OutboundConnectorConfig::withoutGlobalScopes()
+                ->whereKey($config->id)
+                ->where('team_id', $config->team_id)
+                ->toBase()
+                ->update([
+                    'approval_chat_last_status' => $error === null ? 'succeeded' : 'failed',
+                    'approval_chat_last_error' => $error,
+                    'approval_chat_last_at' => now(),
+                ]);
+        } catch (Throwable $e) {
+            Log::warning('Approval chat delivery result not recorded', [
+                ...$item,
+                'channel' => $config->channel,
+                'error' => class_basename($e),
             ]);
         }
     }
