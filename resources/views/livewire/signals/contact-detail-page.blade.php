@@ -138,9 +138,7 @@
 
     {{-- Merge modal --}}
     @if($canEdit && $showMergeModal)
-        <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-            <div class="w-full max-w-md rounded-xl bg-white p-6 shadow-xl">
-                <h3 class="mb-2 text-lg font-semibold text-gray-900">Merge Contact</h3>
+        <x-modal id="contact-merge-modal" title="Merge Contact" on-close="$wire.set('showMergeModal', false)">
                 <p class="mb-4 text-sm text-gray-500">
                     Enter the ID of the contact to merge into this one. All channels from the source will move here and the source will be deleted.
                 </p>
@@ -149,7 +147,6 @@
                     <button wire:click="toggleMergeModal" class="rounded-lg border border-gray-300 px-4 py-2 text-sm text-gray-600 hover:bg-gray-50">Cancel</button>
                     <button wire:click="merge" class="rounded-lg bg-indigo-600 px-4 py-2 text-sm text-white hover:bg-indigo-700">Merge</button>
                 </div>
-            </div>
-        </div>
+        </x-modal>
     @endif
 </div>

@@ -60,6 +60,7 @@ class ModalTest extends TestCase
     {
         $this->assertStringContainsString('max-w-md', $this->renderModal());
         $this->assertStringContainsString('max-w-lg', $this->renderModal('max-width="lg"'));
+        $this->assertStringContainsString('max-w-xl', $this->renderModal('max-width="xl"'));
         $this->assertStringContainsString('max-w-md', $this->renderModal('max-width="bogus"'));
     }
 

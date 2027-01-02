@@ -296,10 +296,9 @@
 
     {{-- Inline rejection reason modal --}}
     @if($rejectingApprovalId)
-        <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40" wire:click.self="$set('rejectingApprovalId', '')">
-            <div class="mx-4 w-full max-w-md rounded-xl bg-white p-6 shadow-xl">
-                <h3 class="mb-3 text-base font-semibold text-gray-900">Reject Approval</h3>
+        <x-modal id="reject-approval-modal" title="Reject Approval" on-close="$wire.set('rejectingApprovalId', '')">
                 <textarea
+                    aria-label="Reason for rejection"
                     wire:model="rejectReason"
                     rows="3"
                     placeholder="Reason for rejection (required, min 10 chars)..."
@@ -320,7 +319,6 @@
                         Confirm Reject
                     </button>
                 </div>
-            </div>
-        </div>
+        </x-modal>
     @endif
 </div>

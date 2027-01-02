@@ -86,9 +86,7 @@
 
     {{-- Create Modal --}}
     @if($showCreateModal)
-        <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-            <div class="w-full max-w-md rounded-xl border border-gray-200 bg-white p-6 shadow-xl">
-                <h3 class="mb-4 text-lg font-semibold text-gray-900">Create Email Theme</h3>
+        <x-modal id="email-theme-create-modal" title="Create Email Theme" on-close="$wire.set('showCreateModal', false)">
 
                 <x-form-input wire:model="newName" label="Theme Name" placeholder="e.g. Brand Default" />
 
@@ -102,7 +100,6 @@
                         Create
                     </button>
                 </div>
-            </div>
-        </div>
+        </x-modal>
     @endif
 </div>

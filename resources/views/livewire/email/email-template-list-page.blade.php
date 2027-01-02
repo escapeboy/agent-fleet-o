@@ -93,9 +93,7 @@
 
     {{-- Create modal --}}
     @if($showCreateModal)
-        <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-            <div class="w-full max-w-md rounded-xl bg-white p-6 shadow-xl">
-                <h2 class="mb-4 text-lg font-semibold text-gray-900">New Email Template</h2>
+        <x-modal id="email-template-create-modal" title="New Email Template" on-close="$wire.set('showCreateModal', false)">
                 <x-form-input
                     wire:model="newName"
                     label="Template name"
@@ -111,7 +109,6 @@
                         Create & Open Editor
                     </button>
                 </div>
-            </div>
-        </div>
+        </x-modal>
     @endif
 </div>
