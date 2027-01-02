@@ -3,7 +3,9 @@
 namespace App\Mcp\Tools\Integration;
 
 use App\Domain\Integration\Models\Integration;
+use App\Domain\Integration\Services\ConnectionHealthResolver;
 use App\Domain\Integration\Services\IntegrationManager;
+use App\Domain\Shared\Scopes\TeamScope;
 use App\Mcp\Attributes\AssistantTool;
 use App\Mcp\Concerns\HasStructuredErrors;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
@@ -22,7 +24,7 @@ class IntegrationListTool extends Tool
 
     protected string $name = 'integration_list';
 
-    protected string $description = 'List connected integrations and available drivers (GitHub, Slack, Notion, Linear, etc.).';
+    protected string $description = 'List connected integrations and available drivers (GitHub, Slack, Notion, Linear, etc.). Each integration has connection_health: state (ok, expiring_soon, reconnect_required, missing_permissions), expires_at and missing_scopes.';
 
     public function __construct(private readonly IntegrationManager $manager) {}
 
@@ -45,7 +47,12 @@ class IntegrationListTool extends Tool
             return $this->permissionDeniedError('No team context.');
         }
 
-        $query = Integration::withoutGlobalScopes()->where('team_id', $teamId);
+        // Integrations are filtered by team_id, so the credential loads without the team scope.
+        $query = Integration::withoutGlobalScopes()
+            ->with(['credential' => fn ($relation) => $relation->withoutGlobalScope(TeamScope::class)])
+            ->where('team_id', $teamId);
+
+        $resolver = app(ConnectionHealthResolver::class);
 
         if ($driver = $request->get('driver')) {
             $query->where('driver', $driver);
@@ -58,6 +65,7 @@ class IntegrationListTool extends Tool
             'status' => $i->status->value,
             'error_count' => $i->error_count,
             'last_pinged_at' => $i->last_pinged_at?->toIso8601String(),
+            'connection_health' => $resolver->resolve($i)->toArray(),
         ]);
 
         $payload = ['integrations' => $integrations, 'total' => $integrations->count()];

@@ -12,19 +12,21 @@ use Illuminate\Support\Facades\Log;
  *
  * Validates the state token, exchanges the authorization code for
  * access/refresh tokens, then delegates to ConnectIntegrationAction
- * to persist the Credential and Integration records.
+ * to persist the Credential and Integration records, or to
+ * ReconnectIntegrationAction when the flow was started for an existing one.
  */
 class OAuthCallbackAction
 {
     public function __construct(
         private readonly ConnectIntegrationAction $connectAction,
+        private readonly ReconnectIntegrationAction $reconnectAction,
     ) {}
 
     public function execute(string $driver, string $code, string $state, ?string $authenticatedTeamId = null): Integration
     {
         $cacheKey = "integration_oauth_state:{$state}";
 
-        /** @var array{team_id: string, driver: string, name: string, subdomain: string|null, code_verifier: string|null}|null $stateData */
+        /** @var array{team_id: string, driver: string, name: string, subdomain: string|null, code_verifier: string|null, integration_id?: string|null}|null $stateData */
         $stateData = Cache::store('redis')->get($cacheKey);
 
         if (! $stateData || $stateData['driver'] !== $driver) {
@@ -43,12 +45,45 @@ class OAuthCallbackAction
 
         $credentials = $this->buildCredentials($driver, $tokens, $stateData);
 
-        return $this->connectAction->execute(
-            teamId: $stateData['team_id'],
-            driver: $driver,
-            name: $stateData['name'],
-            credentials: $credentials,
-        );
+        $integration = empty($stateData['integration_id'])
+            ? $this->connectAction->execute(
+                teamId: $stateData['team_id'],
+                driver: $driver,
+                name: $stateData['name'],
+                credentials: $credentials,
+            )
+            : $this->reconnectAction->execute(
+                integrationId: $stateData['integration_id'],
+                teamId: $stateData['team_id'],
+                driver: $driver,
+                credentials: $credentials,
+            );
+
+        $this->storeGrantedScopes($integration, $tokens['scope'] ?? null);
+
+        return $integration;
+    }
+
+    /**
+     * Save the scopes the provider reports as granted; drop stale ones when it reports none.
+     */
+    private function storeGrantedScopes(Integration $integration, mixed $scope): void
+    {
+        if (is_string($scope)) {
+            $scope = preg_split('/[\s,]+/', $scope, -1, PREG_SPLIT_NO_EMPTY);
+        }
+
+        $scopes = array_values(array_filter((array) $scope, 'is_string'));
+
+        $meta = (array) ($integration->meta ?? []);
+
+        if ($scopes !== []) {
+            $meta['oauth']['granted_scopes'] = $scopes;
+        } else {
+            unset($meta['oauth']['granted_scopes']);
+        }
+
+        $integration->update(['meta' => $meta]);
     }
 
     /**
